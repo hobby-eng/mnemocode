@@ -96,6 +96,18 @@ fn a_command_under_a_tracer_asks_for_no_secret() {
     assert!(errors.contains("traces MnemoCode"), "{errors}");
 }
 
+// M-NO-TERMINAL: a test's terminal makes the program the first of its session, which keeps the
+// terminal; the command runs in a copy of the program, which gives the terminal up and says so.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_command_gives_up_its_controlling_terminal() {
+    let mut session = Session::start(PROGRAM, &["self-test"]);
+    session.wait_for("no controlling terminal");
+    session.wait_for("PASS");
+    let (status, written) = session.end();
+    assert_eq!(status, 0, "{written}");
+}
+
 #[test]
 fn colour_follows_the_environment() {
     const STYLE: &str = "\x1b[";

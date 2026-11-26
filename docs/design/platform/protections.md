@@ -24,7 +24,8 @@ who carries them out changed:
   and three steps added that day: descriptors inherited from the launcher closed at start, an
   AppImage's own kept open for reading and named to the census (`os/inherited.rs`); the
   controlling terminal given up on macOS at start, read back by /dev/tty no longer opening
-  (M-NO-TERMINAL, `os/macos.rs`), which the sandbox does not cover; and on Windows the whole secret
+  (M-NO-TERMINAL, `os/macos.rs`), which the sandbox does not cover, the first program of a session
+  running its command in a copy of itself, as it cannot give the terminal up; and on Windows the whole secret
   command run in an AppContainer worker that the program answers for console and files
   (`os/relay.rs`), as a Windows process cannot keep itself off the network and the files.
 

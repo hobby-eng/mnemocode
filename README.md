@@ -31,9 +31,11 @@ chmod +x mnemocode-0.2.0-linux-x64
 ./mnemocode-0.2.0-linux-x64
 ```
 
+Releases after 0.2.0 also hold each Linux executable as an AppImage, `mnemocode-<version>-linux-x64.AppImage` and `mnemocode-<version>-linux-arm64.AppImage`, verified and run the same way.
+
 The executable includes its artwork, fonts and SSKR engine. It draws PDFs, PNGs and JPEGs itself; Node.js and Poppler are not needed.
 
-On Windows, MnemoCode does the work on the seed phrase in a sandboxed process (an AppContainer), which may run only a program from a folder it is allowed to read. Program Files is such a folder. For another folder, allow it once in a Command Prompt, with your folder's path: `icacls "C:\Tools\MnemoCode" /grant *S-1-15-2-2:(OI)(CI)RX`. Until then every command that reads a secret stops and names this step.
+On Windows, MnemoCode does the work on the seed phrase in a sandboxed process (an AppContainer), which may run only a program it is allowed to read. A copy in Program Files is. For a copy elsewhere, allow that one file once in a Command Prompt, with its path: `icacls "C:\Tools\mnemocode.exe" /grant *S-1-15-2-2:RX`. Until then every command that reads a secret stops and names this step. Grant the file, not its folder: a grant on a folder would let every sandboxed app read what you save there later. The sandboxed process reads and saves only on local drives, so copy a file from a network share first, and it saves only .txt, .pdf, .png, .jpg, .jpeg and .age files or files without an extension.
 
 The macOS executables are signed with the hardened runtime, which macOS needs before it keeps other programs out of MnemoCode's memory. A copy you build yourself needs the same signature, or commands that read a secret stop: `codesign --sign - --force --options runtime target/release/mnemocode`.
 
@@ -156,7 +158,7 @@ You can also show the masked phrase as English words with `--show-masked-words`,
 
 A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes. They are computed from the codes, one code each, so that Decode puts a few wrong or unreadable codes right without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong, or six unreadable. The codes before them stay the backup as it would be without them. The menu asks after Seedshift; on the command line, add `--repair 3` or `--repair 6` to Encode. Colors, shares, cards and patterns take none.
 
-Decode needs to be told that the codes end with repair words, as the saved codes say nothing about them: the menu asks when the number of codes fits, and the command line takes `--repair` with the same number and `--mode` with the backup's mode, as the repair words depend on it. Type `?` for a code you cannot read, in its place. Decode then names the places it replaced and filled, and how many codes were left to check the result with. Beyond the repair words' reach it may find nothing, or another seed phrase: compare the result with the wallet. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names its repair words itself.
+Decode needs to be told that the codes end with repair words, as the saved codes say nothing about them: the menu asks when the number of codes fits, and the command line takes `--repair` with the same number and, for a Seedshift backup, `--mode seedshift`, as the repair words depend on the mode. Type `?` for a code you cannot read, in its place. Decode then names the places it replaced and filled, and how many codes were left to check the result with. Beyond the repair words' reach it may find nothing, or another seed phrase: compare the result with the wallet. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names its repair words itself.
 
 ```bash
 mnemocode encode --mode seedshift --ask-secrets --format unicode --repair 3 \

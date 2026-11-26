@@ -1,7 +1,9 @@
 //! `release appimage`: a Linux executable of a release as an AppImage (docs/RELEASING.md). The file
 //! is a type 2 runtime pinned by SHA-256, then a squashfs of the executable as AppRun with its
-//! desktop entry, made the same way on every run: owners, times and order fixed. The runtime makes
-//! no namespace, so the program's isolation and its strict checks hold inside it.
+//! desktop entry, made the same way on every run of one mksquashfs: owners, times and order fixed.
+//! The release's second build does not repeat it: its bytes follow the runner's squashfs-tools and
+//! are attested as built. The runtime makes no namespace, so the program's isolation and its strict
+//! checks hold inside it.
 
 use std::fs;
 use std::path::Path;

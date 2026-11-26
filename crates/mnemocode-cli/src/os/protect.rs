@@ -177,7 +177,9 @@ impl Protection {
         let required = required(!folders.is_empty());
         // With a worker, which only the tests start on Unix, another thread is there:
         // secret-protection-core's waiter of the worker. The layer and the filter go onto every
-        // thread where the kernel can (Landlock's TSYNC), and the check counts the calling thread.
+        // thread where the kernel can (Landlock's TSYNC), and the check counts the calling thread
+        // alone: weaker than the process-wide check of a release, so the tests' worker path proves
+        // the relay, not the Linux isolation, which the tests in one process prove.
         let checked = if self.worker.is_some() {
             super::prepared::with_folders(folders, enter_beside_worker).require(&required)
         } else {
@@ -390,7 +392,8 @@ fn enter_beside_worker(folders: &[&super::prepared::Granted]) -> Isolation {
     enter(folders)
 }
 
-/// Enters the isolation; Windows grants no folder, so files are written as before.
+/// Enters the isolation, which lowers this process to low integrity: it makes files only in the
+/// folders labelled low when they were made (prepared.rs) and writes the files reserved before.
 #[cfg(not(unix))]
 fn enter(_folders: &[&super::prepared::Granted]) -> Isolation {
     Isolation::enter_with(options())

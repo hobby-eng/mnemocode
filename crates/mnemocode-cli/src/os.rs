@@ -22,7 +22,16 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-pub(crate) use child::{CommandEnd, run_own_process, start_failure};
+/// Whether this process keeps a controlling terminal it cannot give up, as the first program of a
+/// session on macOS: a command then runs in a copy of it (main.rs).
+pub(crate) fn leads_session() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::leads_session();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+pub(crate) use child::{CommandEnd, run_own_command, run_own_process, start_failure};
 pub(crate) use console::{
     RawMode, Stream, drop_typed_ahead, input_within, is_terminal, prepare, read_input, restore,
     same_terminal, terminal_size, without_echo, write_error, write_output,

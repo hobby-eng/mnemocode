@@ -88,6 +88,32 @@ jobs:
       - name: Run the features gate
         run: cargo xtask features
 
+  # RUST-18: every fuzz target of fuzz/ for 90 seconds, with the pinned nightly and cargo-fuzz, on
+  # the fuzz workspace's own lockfile.
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned nightly toolchain and cargo-fuzz
+        run: |
+          rustup toolchain install nightly-2026-11-13 --profile minimal
+          cargo +nightly-2026-11-13 install cargo-fuzz --locked --version 0.13.2
+      - name: Run every fuzz target for 90 seconds
+        run: |
+          set -euo pipefail
+          # The fuzz workspace's own lockfile, unchanged: cargo-fuzz has no --locked of its own.
+          cargo +nightly-2026-11-13 fetch --locked --manifest-path fuzz/Cargo.toml
+          targets=$(sed -n '/^\[\[bin\]\]$/,/^path/ s/^name = "\(.*\)"$/\1/p' fuzz/Cargo.toml)
+          test -n "$targets"
+          for target in $targets; do
+            cargo +nightly-2026-11-13 fuzz run --fuzz-dir fuzz --target x86_64-unknown-linux-gnu "$target" -- -max_total_time=90
+          done
+          # cargo-fuzz could have resolved anew: the results count only for the checked-in graph.
+          git diff --exit-code -- fuzz/Cargo.lock
+
   # Each executable run on its own system, away from the checkout.
   linux:
     needs: canonical
@@ -183,10 +209,14 @@ jobs:
           path: canonical
       - name: Install the pinned Rust toolchain
         run: rustup show
-      # A secret command runs in an AppContainer, which runs only a program in a folder that ALL
-      # RESTRICTED APPLICATION PACKAGES (S-1-15-2-2) may read, as Program Files is.
-      - name: Let the sandboxed worker read the executable's folder
-        run: icacls canonical /grant "*S-1-15-2-2:(OI)(CI)RX" /T /Q
+      # A secret command runs in an AppContainer, which runs only a program that ALL RESTRICTED
+      # APPLICATION PACKAGES (S-1-15-2-2) may read: the executable alone, as the README says.
+      - name: Let the sandboxed worker read the executable
+        shell: pwsh
+        run: |
+          $program = (Resolve-Path canonical/mnemocode-*-win-x64.exe).Path
+          icacls $program /grant "*S-1-15-2-2:RX"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Run the executable on its own
         shell: bash
         run: cargo xtask verify-executable canonical/mnemocode-*-win-x64.exe
@@ -234,7 +264,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [checks, canonical, rebuild, slow, linux, appimage, windows, macos]
+    needs: [checks, canonical, rebuild, slow, fuzz, linux, appimage, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

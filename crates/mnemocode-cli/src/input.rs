@@ -202,8 +202,12 @@ pub(crate) fn read_picture(path: &Path) -> Result<Vec<u8>, InputError> {
     )?)
 }
 
-/// Standard input, read to its end within `limit`.
+/// Standard input, read to its end within `limit`: a secret, read only once the isolation holds, as
+/// every reader of one asks (os/protect.rs).
 fn read_standard_input(limit: usize) -> Result<SecretBytes, InputError> {
+    if !os::may_read_secret() {
+        return Err(InputError::File(FileError::NotIsolated));
+    }
     struct Standard;
     impl std::io::Read for Standard {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {

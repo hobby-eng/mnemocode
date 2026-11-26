@@ -770,6 +770,7 @@ fn encode_checked(
             mode: backup.mode(),
             codes: mnemocode::modes::seedshift::Indexes::new(backup.indexes().to_vec()),
             dates: mnemocode::dates::Dates::new(&dates),
+            repair,
         },
         &mut || {
             print_result(

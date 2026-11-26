@@ -56,7 +56,7 @@ The tag runs `.github/workflows/release.yml`: the executables for Linux and Wind
 page's WebAssembly file in the canonical container (`packaging/Dockerfile.reproducible`), a second
 build from no cache compared byte for byte (`cargo xtask reproducible`), the macOS executables on
 macOS runners, each of the five executables run on its own system, `cargo xtask features`, every
-check of CI on the tagged commit, then a draft release with `SHA256SUMS` and build attestations. The
+fuzz target of `fuzz/` for 90 seconds, every check of CI on the tagged commit, then a draft release with `SHA256SUMS` and build attestations. The
 imports of the Windows executable are checked on the file that ships. Run by hand on another commit
 (`workflow_dispatch`), the workflow does the same and makes no draft. To compare a release with a
 build of your own, run `cargo xtask reproducible` on the tagged commit with its files in
@@ -73,10 +73,10 @@ cargo xtask sign v<version> --publish
 
 `cargo xtask sign` needs the tag in this clone and a `gh` whose `attestation verify` takes
 `--source-digest` (2.104.0 does). It refuses a draft of more than 32 files or with a file over 512
-MiB and downloads it into `release-signing-v<version>/`. `SHA256SUMS` must list exactly the eleven
-files of a release, each once: the five executables, their five licence files and
-`mnemocode-<version>-wasm.tar`; the draft may hold nothing else but an earlier run's signature and
-key. Every file must match `SHA256SUMS`. The tag here must name the same commit as GitHub's tag, and
+MiB and downloads it into `release-signing-v<version>/`. `SHA256SUMS` must list exactly the
+thirteen files of a release, each once: the five executables, their five licence files, the two
+Linux AppImages and `mnemocode-<version>-wasm.tar`; the draft may hold nothing else but an earlier
+run's signature and key. Every file must match `SHA256SUMS`. The tag here must name the same commit as GitHub's tag, and
 every file and `SHA256SUMS` must have a build attestation of the release workflow for that tag and
 commit, made on a GitHub-hosted runner. The task then signs `SHA256SUMS`, checks the signature and
 uploads it with the public key. GnuPG asks for the passphrase in the terminal; the task never reads
