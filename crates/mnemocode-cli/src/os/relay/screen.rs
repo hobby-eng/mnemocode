@@ -36,8 +36,8 @@ enum State {
     String,
     /// After ESC inside a string sequence: `\` ends it.
     StringEscape,
-    /// After 0xC2, which leads U+0080 to U+00BF in UTF-8.
-    Lead,
+    /// Inside a UTF-8 sequence: its bytes so far and how many it takes.
+    Utf8(Vec<u8>, usize),
 }
 
 impl Screen {
@@ -59,17 +59,18 @@ impl Screen {
 fn step(state: &mut State, byte: u8, shown: &mut Vec<u8>) {
     *state = match std::mem::take(state) {
         State::Text => text(byte, shown),
-        State::Lead => match byte {
-            // U+009B is CSI; U+0090, U+0098, U+009D to U+009F begin strings; the other C1
-            // controls are dropped.
-            0x9B => State::Csi(Vec::new()),
-            0x90 | 0x98 | 0x9D..=0x9F => State::String,
-            0x80..=0x9A | 0x9C => State::Text,
-            _ => {
-                shown.push(0xC2);
-                text(byte, shown)
+        State::Utf8(mut sequence, length) => {
+            if !(0x80..=0xBF).contains(&byte) {
+                // A sequence cut short is dropped, and the byte read as text.
+                return *state = text(byte, shown);
             }
-        },
+            sequence.push(byte);
+            if sequence.len() < length {
+                State::Utf8(sequence, length)
+            } else {
+                character(&sequence, shown)
+            }
+        }
         State::Escape => match byte {
             b'[' => State::Csi(Vec::new()),
             b']' | b'P' | b'X' | b'^' | b'_' => State::String,
@@ -112,18 +113,38 @@ fn step(state: &mut State, byte: u8, shown: &mut Vec<u8>) {
     };
 }
 
-/// `byte` as text: printable bytes, tab, line feed, carriage return and backspace pass.
+/// `byte` as text: printable ASCII, tab, line feed, carriage return and backspace pass; a byte
+/// that begins a UTF-8 sequence waits for it; any other is dropped, a lone continuation byte too.
 fn text(byte: u8, shown: &mut Vec<u8>) -> State {
     match byte {
         ESC => State::Escape,
-        0xC2 => State::Lead,
-        b'\t' | b'\n' | b'\r' | 0x08 => {
+        b'\t' | b'\n' | b'\r' | 0x08 | 0x20..=0x7E => {
             shown.push(byte);
             State::Text
         }
-        0x00..=0x1F | 0x7F => State::Text,
+        0xC2..=0xDF => State::Utf8(vec![byte], 2),
+        0xE0..=0xEF => State::Utf8(vec![byte], 3),
+        0xF0..=0xF4 => State::Utf8(vec![byte], 4),
+        _ => State::Text,
+    }
+}
+
+/// A whole UTF-8 `sequence`: a character passes; U+009B begins a CSI sequence, U+0090, U+0098 and
+/// U+009D to U+009F begin strings, and the other C1 controls are dropped; bytes that make no
+/// character are dropped.
+fn character(sequence: &[u8], shown: &mut Vec<u8>) -> State {
+    let Some(character) = std::str::from_utf8(sequence)
+        .ok()
+        .and_then(|text| text.chars().next())
+    else {
+        return State::Text;
+    };
+    match u32::from(character) {
+        0x9B => State::Csi(Vec::new()),
+        0x90 | 0x98 | 0x9D..=0x9F => State::String,
+        0x80..=0x9F => State::Text,
         _ => {
-            shown.push(byte);
+            shown.extend_from_slice(sequence);
             State::Text
         }
     }
@@ -171,6 +192,9 @@ mod tests {
         assert_eq!(shown(b"a\x1b[?2004hb\x1b[20hc"), b"abc");
         assert_eq!(shown("a\u{9d}52;c;x\u{7}b\u{9b}6nc".as_bytes()), b"abc");
         assert_eq!(shown(b"a\x07b\x00c\x7fd"), b"abcd");
+        // A lead byte cut short, then a lone continuation byte, make no C1 control.
+        assert_eq!(shown(b"a\xc2\x1bA\x9db"), b"ab");
+        assert_eq!(shown(b"a\x9d\xe7\x9a\x84b"), "a的b".as_bytes());
         let long = [b"\x1b[".as_slice(), &[b'1'; 40], b"m"].concat();
         assert_eq!(shown(&long), b"");
     }

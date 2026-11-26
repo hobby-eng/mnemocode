@@ -45,7 +45,7 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   made for the outputs carries a low integrity label, the counterpart of Landlock's grants. The
   parent opens only paths on local drives for the worker (no share, device or mapped drive, which
   its network would reach), lets it make only files of the kinds MnemoCode writes (.txt, .pdf,
-  .png, .jpg, .jpeg, .age, or none), and passes on to the console only text and the sequences the
+  .png, .jpg, .jpeg, .age), and passes on to the console only text and the sequences the
   program writes (no OSC, which sets the clipboard and the title). The program file must let ALL RESTRICTED APPLICATION
   PACKAGES read and run it, as Program Files does; elsewhere `icacls <mnemocode.exe> /grant
   *S-1-15-2-2:RX` on the file alone, as a grant on its folder would reach what is saved there.
@@ -62,7 +62,8 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   and every parser of what is read. A compromised worker can ask the parent to read any file of the
   person's, but after the isolation it can write only into the outputs made before it: those the
   person's answers name. A worker taken over before the isolation, through what it reads first (a
-  picture's header, a folder's listing), decides when the isolation comes and can make empty files
-  and new folders anywhere the account may write, whose names can carry what it learned. The parent
-  cannot tell an output the person named from one the worker chose. The worker can write any bytes
-  to the console, as any terminal program can.
+  picture's header, a folder's listing), decides when the isolation comes, can reserve files of those
+  kinds and make new folders anywhere local, and fills the files after the isolation: their names
+  and contents can carry what it learned. The parent
+  cannot tell an output the person named from one the worker chose. The worker can show any text on
+  the console, a question of its own included.
