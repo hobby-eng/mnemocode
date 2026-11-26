@@ -46,7 +46,7 @@ pub(super) fn repair_entries(
         dates(),
         js(&codes),
         dates(),
-        JsValue::from(3.0),
+        Some(3.0),
     );
     met.ok("check repair backup", checked);
 }

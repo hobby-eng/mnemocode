@@ -221,6 +221,8 @@ fn main() -> ExitCode {
             if let Stop::Refused(refusal) = stop {
                 terminal::failure(&refusal.to_string());
             }
+            os::restore();
+            os::cleanup_done();
             return ExitCode::from(1);
         }
         return ExitCode::from(in_worker(&mut protection));
@@ -234,8 +236,9 @@ fn main() -> ExitCode {
 }
 
 /// Runs the command line in a copy of this program, which can give up the terminal that the first
-/// program of a session keeps (os/macos.rs); its exit status. The terminal's signals reach both; one
-/// sent to this process alone stays with it.
+/// program of a session keeps (os/macos.rs); its exit status. The signals of the keys reach both; a
+/// hang-up or a signal sent to this process alone stays with it, and the copy ends when its reads
+/// from the terminal end.
 fn in_own_process() -> u8 {
     match os::run_own_command() {
         Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),

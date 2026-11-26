@@ -247,7 +247,7 @@ impl Relay<'_> {
     /// afterwards the one made there is given back and no other is made.
     pub(super) fn may_make_task(&self, chosen: &Path, name: &str) -> bool {
         plain_name(name)
-            && local(chosen)
+            && local(&chosen.join(name))
             && (!self.protection.entered() || prepared::task_folder_in(chosen).is_some())
     }
 
@@ -468,8 +468,8 @@ mod tests {
         // Before the isolation: made anywhere, filled nowhere.
         assert!(may_make(false, &elsewhere));
         assert!(!may_fill(false, &made.join("codes.txt")));
-        // After it: made and filled beneath the folder alone, in plain absolute paths, as the
-        // kinds the program writes.
+        // After it: made and filled beneath the folder alone, in plain absolute paths; the kind
+        // of a file is checked by the call that makes it.
         assert!(may_make(true, &made.join("sub")));
         assert!(!may_make(true, &elsewhere));
         assert!(may_fill(true, &made.join("codes.txt")));
