@@ -35,6 +35,7 @@ The README's "Linux" is glibc on x86-64 and ARM64: musl, 32-bit and big-endian L
 - The command line's tests start the built executable, many on a pseudo-terminal, which makes it the first program of its session.
 - On Linux the gate runs the command line's tests twice: in one process, and with every secret command in a worker, which is the Windows path (debug builds only).
 - The protection tests that read the system's view of the process are Linux's; macOS has the controlling-terminal test; Windows is covered by every secret command running in the worker.
+- Every successful save in the command line's tests checks that no drive warning was given, which a refused volume query would set off on any system. The warning itself is tested only by a unit test that changes a file's mode on Linux: a FAT32 or exFAT drive on Windows or Linux and an external drive on macOS are not tested natively.
 
 ## Fuzzing, coverage and release
 

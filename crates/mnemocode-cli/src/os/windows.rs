@@ -153,11 +153,15 @@ fn keeps_labels(path: &Path) -> io::Result<bool> {
     Ok(flags & FILE_PERSISTENT_ACLS != 0)
 }
 
-/// Whether the volume of the open file `handle` keeps access lists, asked of the handle, not a path.
-pub(super) fn handle_keeps_labels(handle: std::os::windows::io::RawHandle) -> io::Result<bool> {
+/// Whether the volume of the open file `handle` keeps access lists, asked of the handle.
+pub(super) fn handle_keeps_labels(
+    handle: std::os::windows::io::BorrowedHandle<'_>,
+) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
     let mut flags = 0_u32;
     let (none, no_name) = (ptr::null_mut(), ptr::null_mut());
-    // SAFETY: the caller holds the file open for the call; only the flags are written.
+    let handle = handle.as_raw_handle();
+    // SAFETY: a borrowed handle of an open file, live for the call; only the flags are written.
     let read = unsafe {
         GetVolumeInformationByHandleW(handle, no_name, 0, none, none, &raw mut flags, no_name, 0)
     };

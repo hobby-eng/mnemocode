@@ -105,11 +105,11 @@ fn errno() -> i32 {
 /// Whether the volume of the open file `descriptor` is mounted to ignore owners and modes, as macOS
 /// mounts external drives by default: there every account counts as the owner. Unknown counts as
 /// ignored.
-pub(super) fn owners_ignored(descriptor: std::os::fd::RawFd) -> bool {
+pub(super) fn owners_ignored(descriptor: std::os::fd::BorrowedFd<'_>) -> bool {
+    use std::os::fd::AsRawFd;
     let mut volume = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: fstatfs takes a descriptor the caller holds open and fills the statfs when it
-    // succeeds.
-    if unsafe { libc::fstatfs(descriptor, volume.as_mut_ptr()) } != 0 {
+    // SAFETY: fstatfs takes a borrowed, open descriptor and fills the statfs when it succeeds.
+    if unsafe { libc::fstatfs(descriptor.as_raw_fd(), volume.as_mut_ptr()) } != 0 {
         return true;
     }
     // SAFETY: filled by the call that just succeeded.
