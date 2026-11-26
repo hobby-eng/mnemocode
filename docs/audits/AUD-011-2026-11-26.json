@@ -5,7 +5,7 @@
   "date": "2026-11-26",
   "title": "MnemoCode full audit after the secret-protection-core switch, repair words and AppImages",
   "reviewer": {
-    "name": "Claude Code with one CORE-53 reviewer agent",
+    "name": "Claude Code with read-only CORE-53 reviewer agents",
     "model": "claude-opus-5-5",
     "reasoningEffort": null
   },
@@ -16,9 +16,16 @@
     "remediationCommits": [
       "571fd0b0428abe9036852c374d73bce39cac8998",
       "e1b0a6f7c6241a7da1463b5f610f95cd767cc4b0",
-      "24f46bf6bb1e2ba95455ae99efc305bed7e25af0"
+      "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "07bebd82dd520568e34a802eb0cd06d12a322040",
+      "1ae2552da4f8a9698def0959039ecbaff279171c",
+      "923083507f80079fa8f4e83d6d71066ae90fca7d",
+      "8f67ce19d0c60ebe6fd181c16c9f6029779c9fbb",
+      "7c2dada1c15fd58c46859aab74ee779269f4d648",
+      "b7919ae8fdf6a91df9d54c4d3331657193d4cce9",
+      "c15c9645d0025bbac050272841af8456ddb10a66"
     ],
-    "cargoLockSha256": "0ecab6d0fbb1466e31a169c6b161760950f6eb5c35422562e737bdc0ec1e3925"
+    "cargoLockSha256": "fb7d2b5398358e9374e1de079bfbf102f4792fee453d0c113a6285e93db2ef0c"
   },
   "scope": "The whole repository at the baseline commit: the library `mnemocode`, the cards and embroidery crates, the command line `mnemocode-cli` with its os module, the binding `mnemocode-wasm`, `xtask`, the workflows, vectors, vendored crates and documents. Depth follows the change since origin/main: the switch to secret-protection-core (os/protect.rs, inherited.rs, macos.rs, windows.rs, linux.rs), the Windows worker and its relay (os/relay and every os function that dispatches to it), the repair words (repair.rs, the MNC2 record, forms, reading, the CLI and menu paths, the binding, the vectors and the manual helper), the hidden QR block correction on reed-solomon-core, the AppImage and macOS signing in xtask and release.yml, and every document that claims their behaviour were read line by line, by the auditor and by an independent CORE-53 reviewer agent, which only read. Unchanged code was covered by the gates, the coding-rule gate on all 664 files, the extra Clippy lints and the earlier audits AUD-007 to AUD-010, not reread line by line; this is stated as a limitation. Upstream secret-protection-core and reed-solomon-core were read where MnemoCode calls them (isolation outcomes, lower_integrity, Worker::call, Code and CyclicCode), not audited. Only public test data were used (the abandon … about phrases, the vectors of the repository). Heavy work ran under run-capped on the auditor's laptop (Ubuntu 26.04.1, Linux 7.0.0-44, x86-64, 16 threads, 14 GiB). Windows and macOS were linted and compiled here but not run: those rows wait for CI, which needs a push.",
   "auditKind": "ordinary",
@@ -33,11 +40,11 @@
     "code-core.instructions.md": "85716fe32793b1e2bb684ff9123de7342611ff172ced4a0a19d2688a604367a1",
     "code-rust.instructions.md": "df5664c7b1687d0ade7af51334f0035052e7a19e09464bd220e90c4e8320aff6",
     "code-tooling.instructions.md": "abefa3feb6f521165fe7d50935824724a6edb08696937788cac59389e7b1fc41",
-    "TARGETS.md": "38da1c7bfcb27e06618e1f60c7c6a824669c98b48257da1ee435a272c79103bd"
+    "TARGETS.md": "14fa5eb09c3b82391c82d85ed4c69321022a3c765cf3e146963b26cc89d239c2"
   },
   "targetMatrix": [
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "workspace (mnemocode, cards, embroidery, cli, wasm host tests, xtask)",
       "target": "x86_64-unknown-linux-gnu",
       "profile": "dev",
@@ -48,8 +55,8 @@
       "link": "passed",
       "run": "passed",
       "runner": "native",
-      "checks": "cargo xtask check: 950 tests passed, 0 failed (the CLI suite twice, once through the worker); RustSec step failed (AUD-011-BLD003)",
-      "evidence": "local xtask-check.log 5465399fb41b2ae0"
+      "checks": "cargo xtask check: 954 tests passed, 0 failed (the CLI suite twice, once through the worker); RustSec step failed (AUD-011-BLD003)",
+      "evidence": "local xtask-check-9230835.log missing"
     },
     {
       "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
@@ -67,7 +74,7 @@
       "evidence": "local release-library-tests.log 74097d920885fbe1"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "workspace",
       "target": "aarch64-unknown-linux-gnu",
       "profile": "dev",
@@ -82,7 +89,7 @@
       "evidence": "gap: needs a push to run ci.yml"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "mnemocode-cli",
       "target": "x86_64-pc-windows-gnu",
       "profile": "dev",
@@ -97,7 +104,7 @@
       "evidence": "gap: needs a push to run ci.yml; release verify-executable at the tag"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "workspace",
       "target": "x86_64-pc-windows-msvc",
       "profile": "dev",
@@ -112,7 +119,7 @@
       "evidence": "gap: needs a push to run ci.yml"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "workspace",
       "target": "aarch64-apple-darwin",
       "profile": "dev",
@@ -127,7 +134,7 @@
       "evidence": "gap: needs a push to run ci.yml"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "workspace",
       "target": "x86_64-apple-darwin",
       "profile": "dev",
@@ -142,7 +149,7 @@
       "evidence": "gap: needs a push to run ci.yml"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "mnemocode-wasm",
       "target": "wasm32-unknown-unknown",
       "profile": "wasm",
@@ -154,10 +161,10 @@
       "run": "passed",
       "runner": "wasmi 2.0.0 (yanked, AUD-011-BLD003)",
       "checks": "804 entry returns searched for 179 secrets; 29 self-test rows",
-      "evidence": "local xtask-check.log 5465399fb41b2ae0"
+      "evidence": "local xtask-check-9230835.log missing"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "mnemocode-fuzz",
       "target": "x86_64-unknown-linux-gnu",
       "profile": "fuzz (nightly-2026-11-13, ASan)",
@@ -172,7 +179,7 @@
       "evidence": "local fuzz-*.log"
     },
     {
-      "revision": "24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
+      "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
       "package": "AppImage linux-x64 and linux-arm64",
       "target": "x86_64-unknown-linux-gnu / aarch64-unknown-linux-gnu",
       "profile": "release",
@@ -190,6 +197,13 @@
   "checks": [
     {
       "check": "cargo xtask check (fmt, dprint, Clippy x86-64 Linux, Windows GNU, macOS ARM64 and every wasm module set, rustdoc, tests, CLI tests through the worker, code rules, copies, Markdown, notices, action pins, wasm build and verify, RustSec)",
+      "snapshot": "c15c9645d002",
+      "outcome": "failed at its last step only",
+      "counts": "954 tests passed, 0 failed; every step but RustSec passed",
+      "evidence": "local xtask-check-c15c964.log 65afe655b731659e"
+    },
+    {
+      "check": "cargo xtask check, the same, on the third fix commit",
       "snapshot": "24f46bf6bb1e",
       "outcome": "failed at its last step only",
       "counts": "950 tests passed, 0 failed; every step but RustSec passed",
@@ -199,7 +213,7 @@
       "check": "cargo xtask check, the same, on the second fix commit",
       "snapshot": "e1b0a6f",
       "outcome": "failed at wasm verify",
-      "counts": "950 tests passed; the probe file imported __wbindgen_is_null (from checkBackup's new argument), which the check does not emulate; fixed in the candidate",
+      "counts": "950 tests passed; the probe file imported __wbindgen_is_null (from checkBackup's new argument), which the check does not emulate; fixed in the third fix",
       "evidence": "local xtask-check-e1b0a6f.log 2fac02254b1efcbc"
     },
     {
@@ -304,15 +318,57 @@
       "check": "CORE-53 review of the second fix commit (agent, read-only)",
       "snapshot": "e1b0a6f",
       "outcome": "7 points",
-      "counts": "3 low, 4 nits; closed in the candidate or recorded",
+      "counts": "3 low, 4 nits; closed in the third fix or recorded",
       "evidence": "core53-fix2-review.md (workspace tmp, local)"
     },
     {
-      "check": "CORE-53 review of the candidate (agent, read-only)",
+      "check": "CORE-53 review of the third fix commit (agent, read-only)",
       "snapshot": "24f46bf6bb1e",
       "outcome": "6 points",
       "counts": "3 low, 3 nits; none breaks the code around it; recorded as AUD-011-API004, AUD-011-DOC005 and the narrowed SEC010",
       "evidence": "core53-fix3-review.md (workspace tmp, local)"
+    },
+    {
+      "check": "code-rules, notices and the repair-word and hidden QR tests after reed-solomon-core moved to crates.io",
+      "snapshot": "07bebd82dd52",
+      "outcome": "passed",
+      "counts": "lock checksum 0dd77e56…f9b91 equals the signed release file; the package's sources equal git rev 74c8053",
+      "evidence": "local, before the commit"
+    },
+    {
+      "check": "CORE-53 review of the crates.io switch and the fourth fix (agent, read-only)",
+      "snapshot": "07bebd82dd52, 1ae2552da4f8",
+      "outcome": "4 points",
+      "counts": "2 low and 2 nits, none brought in by these commits",
+      "evidence": "core53-fix4-review.md (workspace tmp, local)"
+    },
+    {
+      "check": "CORE-53 review of the fifth fix (agent, read-only)",
+      "snapshot": "923083507f80",
+      "outcome": "6 points",
+      "counts": "1 low and 5 nits, none brought in by that commit",
+      "evidence": "core53-fix5-review.md (workspace tmp, local)"
+    },
+    {
+      "check": "CORE-53 review of the sixth fix (agent, read-only)",
+      "snapshot": "8f67ce19d0c6",
+      "outcome": "5 points",
+      "counts": "1 low and 4 nits; two older notes on the CHANGELOG and CLI.md",
+      "evidence": "core53-fix6-review.md (workspace tmp, local)"
+    },
+    {
+      "check": "CORE-53 review of the seventh fix (agent, read-only)",
+      "snapshot": "7c2dada1c15f",
+      "outcome": "6 points",
+      "counts": "1 low and 5 nits",
+      "evidence": "core53-fix7-review.md (workspace tmp, local)"
+    },
+    {
+      "check": "CORE-53 review of the eighth fix (agent, read-only)",
+      "snapshot": "b7919ae8fdf6",
+      "outcome": "3 points",
+      "counts": "3 nits, no high, medium or low",
+      "evidence": "core53-fix8-review.md (workspace tmp, local)"
     }
   ],
   "coverageLedger": [
@@ -1050,6 +1106,33 @@
       "tags": []
     },
     {
+      "id": "AUD-011-SEC011",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "On Windows a worker that stops leaves the private screen up, with the parent's messages on it",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/relay/host.rs (run)",
+        "crates/mnemocode-cli/src/os/relay/screen.rs (Screen)"
+      ],
+      "evidence": "fifth CORE-53 review (of 07bebd8 and 1ae2552), finding 2; present since the baseline",
+      "reproduction": "Source reading: decode shows the phrase on the private screen and the worker aborts (panic = abort, the memory cap, a malformed call); host::run gives back the input modes only, then main writes its messages and exits.",
+      "expected": "The private screen is cleared and left, and the cursor shown, whatever way the worker ends (SECURITY.md: the private screen clears what it showed when it is left).",
+      "observed": "The parent wrote onto the private screen and left it up, the cursor hidden if the worker had hidden it; the alternate buffer has no scrollback to push the phrase off.",
+      "impact": "A phrase shown on the private screen stays on the terminal after the program has ended.",
+      "recommendedFix": "The output filter remembers whether the worker left the private screen up or the cursor hidden, and host::run clears and leaves the screen and shows the cursor before main's messages; a unit test.",
+      "requiredVerification": "A Windows run with a worker that aborts on the private screen.",
+      "fixCommit": "923083507f80079fa8f4e83d6d71066ae90fca7d",
+      "afterFixReview": null,
+      "tags": [
+        "windows",
+        "relay"
+      ]
+    },
+    {
       "id": "AUD-011-FUN001",
       "category": "FUN",
       "kind": "finding",
@@ -1172,6 +1255,61 @@
       "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
       "afterFixReview": null,
       "tags": []
+    },
+    {
+      "id": "AUD-011-FUN006",
+      "category": "FUN",
+      "kind": "finding",
+      "title": "On Windows an output folder on FAT32 or exFAT gets no warning",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/prepared.rs (Granted, make, not_private)",
+        "crates/mnemocode-cli/src/os/windows.rs (label_low)",
+        "crates/mnemocode-cli/src/gate.rs (warn_of_shared_folders)"
+      ],
+      "evidence": "fifth CORE-53 review (of 07bebd8 and 1ae2552), finding 1; present since the baseline",
+      "reproduction": "Source reading: Windows' not_private was always empty; on Linux and macOS the same choice names the folder in a warning before the seed phrase.",
+      "expected": "The person is told before the seed phrase that the files go where every account can read them, on every system (CORE-55: the residual beside the grant).",
+      "observed": "Nothing was printed on Windows, and three comments said Windows makes no folder others may reach.",
+      "impact": "A person saving cards to an exFAT stick on a shared computer is not told that every account can read them.",
+      "recommendedFix": "The folder records whether its drive took the low integrity label; not_private lists those that did not, on Windows too, and the comments are corrected.",
+      "requiredVerification": "A Windows run with an output folder on a FAT32 drive.",
+      "fixCommit": "923083507f80079fa8f4e83d6d71066ae90fca7d",
+      "afterFixReview": null,
+      "tags": [
+        "windows"
+      ]
+    },
+    {
+      "id": "AUD-011-FUN007",
+      "category": "FUN",
+      "kind": "finding",
+      "title": "A file reserved on a drive without private permissions gets no warning, on any system",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/prepared.rs (not_private)",
+        "crates/mnemocode-cli/src/gate.rs (warn_of_shared_folders)"
+      ],
+      "evidence": "sixth CORE-53 review (of 9230835), finding 1, and seventh (of 8f67ce1), finding 1; present since the baseline",
+      "reproduction": "Source reading: decode --output E:\\phrase.txt on an exFAT stick; not_private listed folders only.",
+      "expected": "A file made for the results where other accounts can read it is named before the seed phrase, as a folder is.",
+      "observed": "Silence, while SECURITY.md said such places are named.",
+      "impact": "A phrase saved to a USB stick on a shared computer without a word that other accounts can read it.",
+      "recommendedFix": "not_private lists reserved files too: on Unix one that lost its owner-only mode, and on macOS one on a volume mounted to ignore owners, as external drives are (seventh review); on Windows one whose drive keeps no access lists, asked of the held handle; the warning names a folder or a file as not private to the account, which other accounts or anyone who opens its drive may read and change (eighth review); every successful save in the command line's tests checks that no such warning came; a unit test. On macOS an access list the file takes from its folder is not read, as SECURITY.md says.",
+      "requiredVerification": "A run with an output file on a FAT32 drive, on Windows and on Linux, and on an external drive on macOS.",
+      "fixCommit": "8f67ce19d0c60ebe6fd181c16c9f6029779c9fbb, 7c2dada1c15fd58c46859aab74ee779269f4d648, b7919ae8fdf6a91df9d54c4d3331657193d4cce9, c15c9645d0025bbac050272841af8456ddb10a66",
+      "afterFixReview": null,
+      "tags": [
+        "windows",
+        "unix",
+        "macos"
+      ]
     },
     {
       "id": "AUD-011-API001",
@@ -1349,7 +1487,7 @@
       "kind": "finding",
       "title": "On Windows the parent gives the console back before its last messages",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "releaseBlocking": false,
       "releaseBlockingReason": null,
       "affected": [
@@ -1361,9 +1499,9 @@
       "expected": "Messages are written while the console is in UTF-8; it is given back last.",
       "observed": "The notice that names a folder which may hold a copy of the export comes out garbled.",
       "impact": "A person may not find the folder to delete.",
-      "recommendedFix": "Remove the two restores in host::run; main.rs restores after the messages on every branch.",
+      "recommendedFix": "The two restores in host::run are removed; main.rs restores after the messages on every branch.",
       "requiredVerification": "A Windows run with a non-UTF-8 code page.",
-      "fixCommit": null,
+      "fixCommit": "1ae2552da4f8a9698def0959039ecbaff279171c",
       "afterFixReview": null,
       "tags": [
         "windows",
@@ -1376,7 +1514,7 @@
       "kind": "finding",
       "title": "SECURITY.md does not say what a FAT32 or exFAT output drive admits",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "releaseBlocking": false,
       "releaseBlockingReason": null,
       "affected": [
@@ -1388,9 +1526,9 @@
       "expected": "Each grant's residual is written (CORE-55).",
       "observed": "Files saved on FAT32 or exFAT have no access list, so every program of every account can read and change them; whether the AppContainer worker can open files there itself is not established.",
       "impact": "A person saving to a USB stick does not learn that the files are open to every account.",
-      "recommendedFix": "A sentence in SECURITY.md and ADR 0014; the worker's reach on FAT checked on Windows.",
-      "requiredVerification": "Review; a Windows run with a FAT32 drive.",
-      "fixCommit": null,
+      "recommendedFix": "SECURITY.md and ADR 0014 now say that such files have no access list, so every account's programs can read and change them, and that whether the worker can open them by itself is not yet checked on Windows.",
+      "requiredVerification": "Review; a Windows run with a FAT32 drive, which settles the worker's reach.",
+      "fixCommit": "1ae2552da4f8a9698def0959039ecbaff279171c",
       "afterFixReview": null,
       "tags": [
         "windows"
@@ -1571,6 +1709,13 @@
       "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
     },
     {
+      "id": "AUD-011-SEC011",
+      "status": "fixed",
+      "fixCommit": "923083507f80079fa8f4e83d6d71066ae90fca7d",
+      "verificationCommit": null,
+      "evidence": "A Windows run with a worker that aborts on the private screen."
+    },
+    {
       "id": "AUD-011-FUN001",
       "status": "fixed",
       "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998, e1b0a6f7c6241a7da1463b5f610f95cd767cc4b0, 24f46bf6bb1e2ba95455ae99efc305bed7e25af0",
@@ -1604,6 +1749,20 @@
       "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
       "verificationCommit": null,
       "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-FUN006",
+      "status": "fixed",
+      "fixCommit": "923083507f80079fa8f4e83d6d71066ae90fca7d",
+      "verificationCommit": null,
+      "evidence": "A Windows run with an output folder on a FAT32 drive."
+    },
+    {
+      "id": "AUD-011-FUN007",
+      "status": "fixed",
+      "fixCommit": "8f67ce19d0c60ebe6fd181c16c9f6029779c9fbb, 7c2dada1c15fd58c46859aab74ee779269f4d648, b7919ae8fdf6a91df9d54c4d3331657193d4cce9, c15c9645d0025bbac050272841af8456ddb10a66",
+      "verificationCommit": null,
+      "evidence": "A run with an output file on a FAT32 drive, on Windows and on Linux, and on an external drive on macOS."
     },
     {
       "id": "AUD-011-API001",
@@ -1656,17 +1815,17 @@
     },
     {
       "id": "AUD-011-API004",
-      "status": "open",
-      "fixCommit": null,
+      "status": "fixed",
+      "fixCommit": "1ae2552da4f8a9698def0959039ecbaff279171c",
       "verificationCommit": null,
       "evidence": "A Windows run with a non-UTF-8 code page."
     },
     {
       "id": "AUD-011-DOC005",
-      "status": "open",
-      "fixCommit": null,
+      "status": "fixed",
+      "fixCommit": "1ae2552da4f8a9698def0959039ecbaff279171c",
       "verificationCommit": null,
-      "evidence": "Review; a Windows run with a FAT32 drive."
+      "evidence": "Review; a Windows run with a FAT32 drive, which settles the worker's reach."
     },
     {
       "id": "AUD-011-DOC001",
@@ -1698,6 +1857,6 @@
     }
   ],
   "limitations": "What the evidence shows: on Linux x86-64 the whole test suite passes in one process and through the worker, the WebAssembly files pass their memory probe with every secret entry, the fuzz targets ran without a crash, Miri found no undefined behavior where it runs, and Clippy passes for every target of the matrix. What it does not show: any run on Windows, macOS or Linux ARM64, so the Windows relay rules, the low integrity labels, the file-only icacls grant and the macOS session-leader path are verified by reading and by the Linux worker mode only; a release build of the command line and the AppImages; the canonical container; cargo xtask features. Unchanged code was not reread line by line and rests on AUD-007 to AUD-010 and the gates. secret-protection-core and reed-solomon-core were read where MnemoCode calls them, not audited. Residual risks the program cannot close are in SECURITY.md: on Windows a worker taken over before the isolation can name files and folders it makes and decides when the isolation comes; low integrity programs may change the outputs; a link on a local drive to a share is followed; on macOS and Linux reads by name can reach network mounts; a hung worker ends with its window. This is a tested-coverage statement, not a certification.",
-  "observationsText": "- Secret bytes cross the Windows relay in ordinary vectors (keystrokes, outputs, screen text); the zeroing allocator wipes each when it is freed, but they are not locked and may reach swap, which the program warns about. A future change could hold relay messages in locked buffers.\n- Typed secret vectors (`SecretVec`) keep MnemoCode's own page locks (secret/pages.rs), as secret-protection-core offers only byte secrets; ADR 0014 says so.\n- Miri cannot run the repair-word tests, because their buffers lock pages through system calls; a Miri-only path is not added, by the workspace's rule.\n- The fuzz target `file` reaches little code in 30 seconds (coverage 177), as random bytes stop at the file signatures; a seed corpus of a card PDF, a pattern PDF and a QR image would take it into the readers.\n- The four CORE-53 reviews (of the baseline and of each fix commit) were checked against the source before their points became findings or follow-ups here; none was withdrawn. The fourth found no high or medium point; its lows are AUD-011-API004 and AUD-011-DOC005 (open) and the narrowed AUD-011-SEC010.\n- Left to the next round: a secret question would be read with the console's echo on if raw mode were refused, which only a worker taken over can bring about now that held modes reuse their slots (keys.rs); and the open findings above.",
+  "observationsText": "- Secret bytes cross the Windows relay in ordinary vectors (keystrokes, outputs, screen text); the zeroing allocator wipes each when it is freed, but they are not locked and may reach swap, which the program warns about. A future change could hold relay messages in locked buffers.\n- Typed secret vectors (`SecretVec`) keep MnemoCode's own page locks (secret/pages.rs), as secret-protection-core offers only byte secrets; ADR 0014 says so.\n- Miri cannot run the repair-word tests, because their buffers lock pages through system calls; a Miri-only path is not added, by the workspace's rule.\n- The fuzz target `file` reaches little code in 30 seconds (coverage 177), as random bytes stop at the file signatures; a seed corpus of a card PDF, a pattern PDF and a QR image would take it into the readers.\n- The nine CORE-53 reviews (of the baseline and of each fix commit) were checked against the source before their points became findings or follow-ups here; none was withdrawn. The fourth found no high or medium point; its lows are AUD-011-API004 and AUD-011-DOC005, fixed in `1ae2552da4f8`, and the narrowed AUD-011-SEC010. The fifth, of the crates.io switch and that fix, found 2 low and 2 nits, none brought in by these commits: its lows are AUD-011-SEC011 and AUD-011-FUN006, fixed in `923083507f80` with its nits. The sixth, of that commit, found 1 low and 5 nits, none brought in by that commit: its low is AUD-011-FUN007, fixed in `8f67ce19d0c6` with four of its nits; the fifth nit, a folder given up in Re-encode after a refused answer that the warning can still name, is left (a warning too many, never one too few). The seventh, of that commit, found 1 low and 4 nits; two older notes on the CHANGELOG and CLI.md: its low, a file on a macOS volume that ignores owners, completes AUD-011-FUN007 in `7c2dada1c15f`, with its nits. The eighth, of that commit, found 1 low and 5 nits: its low, a CHANGELOG clause that said the warning had covered folders before, and its nits are closed in `b7919ae8fdf6`. The ninth, of that commit, found 3 nits, no high, medium or low; they are closed in `c15c9645d002`, which changes only comments and documents and had no review of its own.\n- Left to the next round: a secret question would be read with the console's echo on if raw mode were refused, which only a worker taken over can bring about now that held modes reuse their slots (keys.rs).",
   "startedUtc": "2026-11-26T06:21:19Z"
 }
