@@ -100,7 +100,9 @@ impl From<super::sizes::SizesError> for PhraseError {
 
 /// The tokens of `text` as English words: NFKD and lower case, split at white space.
 pub fn english_tokens(text: &str) -> Vec<String> {
-    let normalized: String = text.nfkd().collect::<String>().to_lowercase();
+    // The normalized copies of what was typed are wiped once the tokens are taken.
+    let decomposed = zeroize::Zeroizing::new(text.nfkd().collect::<String>());
+    let normalized = zeroize::Zeroizing::new(decomposed.to_lowercase());
     tokens(&normalized).map(str::to_owned).collect()
 }
 

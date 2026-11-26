@@ -166,10 +166,11 @@ pub(super) fn on_local_drive(path: &Path) -> bool {
         _ => return false,
     };
     // No Win32 name holds a `?`: `\??\` begins an NT path, which CreateFileW opens as it is,
-    // a share included, while absolute() reads it as a folder of the current drive.
+    // a share included, while absolute() reads it as a folder of the current drive. A `:` names
+    // a stream of a file, or a device as in `LPT1:x`; MnemoCode writes neither.
     if parts.any(|part| {
         matches!(part, Component::Normal(name)
-            if device_name(name) || name.to_string_lossy().contains(['?', '*']))
+            if device_name(name) || name.to_string_lossy().contains(['?', '*', ':']))
     }) {
         return false;
     }
@@ -304,6 +305,8 @@ mod tests {
             r"\??\UNC\attacker.example\share\x.txt",
             r"\??\C:\x.txt",
             "/??/UNC/attacker.example/share/x.txt",
+            r"C:\x\x.cmd:stream.txt",
+            r"C:\x\LPT1:x.txt",
         ] {
             assert!(!on_local_drive(Path::new(remote)), "{remote}");
         }
