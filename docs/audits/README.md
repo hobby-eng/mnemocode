@@ -11,9 +11,12 @@ record; the harnesses that made its evidence stay beside it.
 | [AUD-008](AUD-008-2026-11-17.md) | 2026-11-17 | 0.2.0 at `19addd5` plus recorded working-tree changes; recovery, file discovery, bindings, all current documentation and help | Hold: 34 new findings (12 medium, 22 low), 14 release blockers. Earlier DOC004 has a residual documentation gap. [JSON](AUD-008-2026-11-17.json) |
 | [AUD-009](AUD-009-2026-11-17.md) | 2026-11-17 | AUD-008 remediation on `19addd5` plus working-tree diff `89b75c35` | 25 original findings verified, 5 source-fixed awaiting specific checks, 4 still open; 4 additional Low discovery/navigation defects. Current full source checks pass, but new binding acceptance remains incomplete. [JSON](AUD-009-2026-11-17.json) |
 | [AUD-010](AUD-010-2026-11-18.md) | 2026-11-18 | AUD-009 fixes on `19addd5` plus working-tree diff `b181b946` | Seven of eight claimed fixes verified; Unicode export collision remains. Three older acceptance gaps remain. Fresh navigation checks pass; no full release acceptance. [JSON](AUD-010-2026-11-18.json) |
+| [AUD-011](AUD-011-2026-11-26.md) | 2026-11-26 | Full scope after the switch to secret-protection-core, the Windows worker, repair words on reed-solomon-core and AppImages, at `10d1e31`; fixes in `571fd0b` | INCOMPLETE: 26 findings (2 high, 6 medium, 18 low), 24 fixed and 2 deferred; the Linux gate, worker-mode suite, wasm probe, fuzz and Miri pass, Windows, macOS and Linux ARM64 runs wait for a push. [JSON](AUD-011-2026-11-26.json) |
 
 Current dispositions, fix identities and verification evidence are in the
 [AUD-010 remediation register](AUD-010-2026-11-18.md#remediation-and-follow-up) and the
 [remediation after AUD-010](AUD-010-2026-11-18.md#remediation-after-this-audit): the fixes are in
 `f371180`, which 0.2.0 contains.
+The dispositions of AUD-011 are in its
+[remediation table](AUD-011-2026-11-26.md#remediation-and-follow-up).
 Earlier report verdicts describe their original snapshots.
