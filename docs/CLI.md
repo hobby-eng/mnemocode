@@ -115,6 +115,11 @@ mnemocode encode --mode direct --mnemonic-file output/public-mnemonic.txt \
   --format unicode --template business-it --cards-dir output/public-unicode-cards \
   --image-format jpg
 mnemocode decode --input-file output/public-unicode-cards --words 12
+
+# Direct Unicode with three repair words; Decode is told they are there.
+mnemocode encode --mode direct --mnemonic-file output/public-mnemonic.txt \
+  --format unicode --repair 3 --output output/public-repair.txt
+mnemocode decode --input-file output/public-repair.txt --repair 3
 ```
 
 Images are drawn by MnemoCode itself at 300 dpi. PNG keeps text and QR codes sharp; JPEG uses quality 90. Separate-card corners are transparent in PNG and white in JPEG.
@@ -169,6 +174,8 @@ printf '%s\n' addict > output/public-last-word.txt
 mnemocode decode --mode seedshift-legacy --input-file output/public-legacy.txt \
   --dates-file output/public-dates.txt --last-word-file output/public-last-word.txt
 ```
+
+Codes with [repair words](../README.md#repair-words) are read with `--repair 3` or `--repair 6`, the number Encode wrote; `--mode` and `--format` name the mode and the form, as the repair words depend on the mode. A `?` stands for an unreadable code, in its place. With `--words`, the codes after the words and the repair words are decoys; without it, every code but the repair words is a word. Decode writes on standard error the places it replaced and filled, and how many codes were left to check the result with, then reads the corrected codes as any other. An MNC2 record names its repair words, and `--repair` must agree with it; an MNC1 record takes none. Encode refuses `--repair` with the Original Seedshift, colors, `--sskr` and cards.
 
 One material source may come from standard input. Then the keyboard cannot reach the private screen, so the result must not go to a terminal either: send standard output to a file or a pipe. This public example writes the same direct Unicode record without a mnemonic input file:
 

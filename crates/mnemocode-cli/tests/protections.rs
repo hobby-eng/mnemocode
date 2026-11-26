@@ -62,11 +62,18 @@ fn the_system_sees_a_command_at_its_first_question_protected() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_report_says_that_the_probes_of_the_kernel_held() {
+fn the_report_says_what_the_isolation_holds() {
     let report = piped(&["self-test"], &[]);
     assert!(report.contains("no core dumps"), "{report}");
-    assert!(report.contains("no sockets"), "{report}");
     assert!(report.contains("memory cap"), "{report}");
+    for held in [
+        "Isolation",
+        "no new sockets",
+        "no file changes",
+        "no reading of the memory",
+    ] {
+        assert!(report.contains(held), "{held}: {report}");
+    }
 }
 
 #[cfg(target_os = "linux")]

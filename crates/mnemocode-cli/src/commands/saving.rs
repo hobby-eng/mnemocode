@@ -98,7 +98,7 @@ fn left_behind(folder: bool, error: FileError) -> (FileError, Vec<String>) {
     }
     if let FileError::FailedSaveLeftCopy { staging, cause } = failure {
         notices.push(format!(
-            "Its private staging folder {}, which may hold a copy, could not be removed: delete it.",
+            "Its private staged copy {}, which may hold part of the result, could not be removed: delete it.",
             printable(&staging.to_string_lossy())
         ));
         failure = *cause;

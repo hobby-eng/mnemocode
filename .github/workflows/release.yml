@@ -121,6 +121,54 @@ jobs:
         if: matrix.file == 'linux-x64'
         run: cargo xtask windows-imports canonical/mnemocode-*-win-x64.exe --check
 
+  # Each Linux executable as an AppImage: the pinned type 2 runtime, then a squashfs made the same
+  # way on every run (cargo xtask release appimage), run extracted on its own system.
+  appimage:
+    needs: canonical
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            file: linux-x64
+            runtime: runtime-x86_64
+          - os: ubuntu-24.04-arm
+            file: linux-arm64
+            runtime: runtime-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canonical
+          path: dist/release
+      - name: Install the pinned Rust toolchain and squashfs-tools
+        run: |
+          rustup show
+          sudo apt-get install --yes --no-install-recommends squashfs-tools
+      # Release 20251108 of AppImage/type2-runtime; xtask checks each file's SHA-256.
+      - name: Download the pinned type 2 runtime
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' \
+            --output "$RUNNER_TEMP/$RUNTIME" \
+            "https://github.com/AppImage/type2-runtime/releases/download/20251108/$RUNTIME"
+      - name: Make the AppImage and run it on its own
+        env:
+          FILE: ${{ matrix.file }}
+          RUNTIME: ${{ matrix.runtime }}
+        run: |
+          cargo xtask release appimage "$FILE" "$RUNNER_TEMP/$RUNTIME"
+          APPIMAGE_EXTRACT_AND_RUN=1 cargo xtask verify-executable dist/release/mnemocode-*-"$FILE".AppImage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage-${{ matrix.file }}
+          path: dist/release/*.AppImage*
+          if-no-files-found: error
+
   windows:
     needs: canonical
     runs-on: windows-2025
@@ -135,6 +183,10 @@ jobs:
           path: canonical
       - name: Install the pinned Rust toolchain
         run: rustup show
+      # A secret command runs in an AppContainer, which runs only a program in a folder that ALL
+      # RESTRICTED APPLICATION PACKAGES (S-1-15-2-2) may read, as Program Files is.
+      - name: Let the sandboxed worker read the executable's folder
+        run: icacls canonical /grant "*S-1-15-2-2:(OI)(CI)RX" /T /Q
       - name: Run the executable on its own
         shell: bash
         run: cargo xtask verify-executable canonical/mnemocode-*-win-x64.exe
@@ -182,7 +234,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [checks, canonical, rebuild, slow, linux, windows, macos]
+    needs: [checks, canonical, rebuild, slow, linux, appimage, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

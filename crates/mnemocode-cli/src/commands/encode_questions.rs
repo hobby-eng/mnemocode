@@ -466,8 +466,12 @@ static LAST_TICKS: std::sync::Mutex<Option<(Vec<Place>, Vec<bool>)>> = std::sync
 /// Asks where the result goes besides the screen, as a checklist, then every ticked place's own
 /// questions, the folder among them, then the QR code on a page of its own: within the cards'
 /// questions, after their layout, where cards are ticked. None ticked keeps the result on the
-/// screen only.
-fn ask_destination(question: &str, places: &[Place]) -> Result<Option<Vec<String>>, Stop> {
+/// screen only. With `no_cards`, the cards stay greyed with that reason.
+fn ask_destination(
+    question: &str,
+    places: &[Place],
+    no_cards: Option<&str>,
+) -> Result<Option<Vec<String>>, Stop> {
     let qr_place = places.iter().copied().find(|place| place.is_qr());
     let listed: Vec<Place> = places
         .iter()
@@ -476,7 +480,13 @@ fn ask_destination(question: &str, places: &[Place]) -> Result<Option<Vec<String
         .collect();
     let choices: Vec<Choice<Place>> = listed
         .iter()
-        .map(|place| Choice::noted(&upper_first(place.name()), place.note(), *place))
+        .map(|place| match (place, no_cards) {
+            (Place::Cards(_), Some(reason)) => Choice {
+                enabled: false,
+                ..Choice::noted(&upper_first(place.name()), reason, *place)
+            },
+            _ => Choice::noted(&upper_first(place.name()), place.note(), *place),
+        })
         .collect();
     // Shift+Tab after the list, at a place's own question or the QR code, comes back to it with
     // its ticks, the files those claimed given back; so does a later step of the task.
@@ -538,11 +548,16 @@ fn upper_first(text: &str) -> String {
     })
 }
 
-/// Where one copy of a backup is saved besides the screen: a checklist of `places`.
-pub(crate) fn ask_copy_destination(places: &[Place]) -> Result<Option<Vec<String>>, Stop> {
+/// Where one copy of a backup is saved besides the screen: a checklist of `places`, the cards
+/// greyed with the reason `no_cards` where they cannot take it.
+pub(crate) fn ask_copy_destination(
+    places: &[Place],
+    no_cards: Option<&str>,
+) -> Result<Option<Vec<String>>, Stop> {
     ask_destination(
         "Where should the result be saved? The screen shows it in any case.",
         places,
+        no_cards,
     )
 }
 
@@ -581,6 +596,7 @@ fn share_places(set: ShareSetChoice, places: &[Place]) -> Result<Option<Vec<Stri
     let Some(outputs) = ask_destination(
         "Where should the shares be saved? The screen shows them in any case.",
         places,
+        None,
     )?
     else {
         return Ok(None);
@@ -618,11 +634,13 @@ pub(crate) fn shares_explanation() -> Explanation {
 
 /// How many Shamir shares, and how many of them restore the seed phrase: one of the usual sets, or
 /// Other, which takes any that SSKR allows. `Some(None)` for No, which Encode offers first
-/// (`with_no`); none at all for back.
+/// (`with_no`); none at all for back. With `blocked`, every set stays greyed with that reason, as
+/// repair words go with no shares.
 pub(crate) fn ask_share_set(
     question: &str,
     explanation: &Explanation,
     with_no: bool,
+    blocked: Option<&str>,
 ) -> Result<Option<Option<ShareSetChoice>>, Stop> {
     let mut choices = Vec::new();
     if with_no {
@@ -635,15 +653,20 @@ pub(crate) fn ask_share_set(
     for preset in ShareSetChoice::PRESETS {
         choices.push(Choice::noted(
             &preset.label(),
-            &preset.note(),
+            blocked.unwrap_or(&preset.note()),
             SetAnswer::Set(preset),
         ));
     }
     choices.push(Choice::noted(
         "Other",
-        &format!("type the numbers, up to {MAX_SHARES} shares"),
+        blocked.unwrap_or(&format!("type the numbers, up to {MAX_SHARES} shares")),
         SetAnswer::Other,
     ));
+    if blocked.is_some() {
+        for choice in choices.iter_mut().skip(usize::from(with_no)) {
+            choice.enabled = false;
+        }
+    }
     Ok(
         match ask_list(question, "Shares", &choices, Some(explanation))? {
             None => None,
@@ -873,6 +896,7 @@ pub(crate) fn ask_splitting(finish: &mut super::new_backup::Finish<'_>) -> Resul
                 "How many shares, and how many of them restore the seed phrase?",
                 &explanation,
                 false,
+                None,
             )? {
                 Some(Some(chosen)) => {
                     set = Some(chosen);

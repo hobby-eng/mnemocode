@@ -20,6 +20,7 @@ use super::encode_questions::{
 };
 use super::given::format_number;
 use super::output_questions::{claims_back_to, claims_now, folder_chosen};
+use super::repair_questions::{NOT_WITH_REPAIR, ask_repair};
 use crate::gate::Stop;
 use crate::terminal::{Channel, paint, screen_title, set_progress, set_screen_title, style};
 
@@ -46,6 +47,16 @@ impl Way {
         match self {
             Self::Form(form) => super::encode_questions::form_label(form),
             Self::Embroidery => "Embroidery",
+        }
+    }
+
+    /// Whether it takes repair words in `mode`: codes of one word each, in direct or seedshift.
+    const fn takes_repair(self, mode: Mode) -> bool {
+        match self {
+            Self::Form(form) => {
+                !form.written_in_colors() && matches!(mode, Mode::Direct | Mode::Seedshift)
+            }
+            Self::Embroidery => false,
         }
     }
 
@@ -267,15 +278,17 @@ pub(crate) fn ask_new_backup(way: Way, finish: &mut Finish<'_>) -> Result<bool, 
     } else {
         "Old backup"
     };
-    let pattern_step = match way {
+    let repair = Cell::new(false);
+    // The way's own step: the pattern, or the repair words of codes that take them.
+    let own_step = || match way {
         Way::Embroidery => Some("Pattern"),
-        Way::Form(_) => None,
+        Way::Form(_) => way.takes_repair(mode.get()).then_some("Repair"),
     };
     // Dates only where Seedshift is chosen.
     let names = || {
         vec![
             Some("Seedshift"),
-            pattern_step,
+            own_step(),
             Some("Shares"),
             Some("Heirs"),
             Some("Saving"),
@@ -295,18 +308,37 @@ pub(crate) fn ask_new_backup(way: Way, finish: &mut Finish<'_>) -> Result<bool, 
                 Way::Embroidery => {
                     answered(super::pattern_questions::ask_pattern_own()?.map(|asked| own = asked))
                 }
+                Way::Form(_) if way.takes_repair(mode.get()) => {
+                    answered(ask_repair()?.map(|chosen| {
+                        repair.set(chosen.is_some());
+                        own = chosen
+                            .map(|words| vec!["--repair".to_owned(), words.words().to_string()])
+                            .unwrap_or_default();
+                    }))
+                }
                 Way::Form(_) => {
                     own = Vec::new();
+                    repair.set(false);
                     Answered::Nothing
                 }
             },
-            2 => answered(
-                ask_share_set("Split it into Shamir shares?", &shares_explanation(), true)?
+            2 => {
+                let blocked = repair.get().then_some(NOT_WITH_REPAIR);
+                answered(
+                    ask_share_set(
+                        "Split it into Shamir shares?",
+                        &shares_explanation(),
+                        true,
+                        blocked,
+                    )?
                     .map(|chosen| set = chosen),
-            ),
+                )
+            }
             3 => answered(ask_heir_sheet()?.map(|size| heir_size = size)),
             // Where it is saved, the last of the settings.
-            4 => answered(saved_where(way, mode.get(), &own, set)?.map(|saved| run = saved)),
+            4 => answered(
+                saved_where(way, mode.get(), &own, set, repair.get())?.map(|saved| run = saved),
+            ),
             // The files the answers above ask for, named in the same folder.
             5 => {
                 let (asked, step) = named_file(|| heir_sheet_files(heir_size))?;
@@ -339,9 +371,11 @@ fn saved_where(
     mode: Mode,
     own: &[String],
     set: Option<ShareSetChoice>,
+    repair: bool,
 ) -> Result<Option<Vec<String>>, Stop> {
+    let no_cards = repair.then_some(NOT_WITH_REPAIR);
     Ok(match (set, way) {
-        (None, _) => ask_copy_destination(&way.places())?.map(|saved| {
+        (None, _) => ask_copy_destination(&way.places(), no_cards)?.map(|saved| {
             let mut run = way.command(mode);
             run.extend(own.iter().cloned());
             run.extend(saved);

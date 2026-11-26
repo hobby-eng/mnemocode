@@ -1,4 +1,7 @@
-//! ISO/IEC 18004 level M block layout and Reed–Solomon correction over GF(256), primitive 0x11d.
+//! ISO/IEC 18004 level M block layout, and each block put right by reed-solomon-core's cyclic code
+//! over GF(256), primitive 0x11d.
+use reed_solomon_core::{Correction, CyclicCode, Field};
+
 use super::super::QrError;
 use crate::secret::SecretBytes;
 
@@ -30,121 +33,18 @@ pub(super) fn capacity(version: u8) -> usize {
     raw - blocks * parity
 }
 
-fn mul(mut a: u8, mut b: u8) -> u8 {
-    let mut result = 0;
-    for _ in 0..8 {
-        if b & 1 != 0 {
-            result ^= a;
-        }
-        a = (a << 1) ^ if a & 128 != 0 { 0x1d } else { 0 };
-        b >>= 1;
-    }
-    result
-}
-fn power(mut a: u8, mut n: usize) -> u8 {
-    let mut result = 1;
-    while n != 0 {
-        if n & 1 != 0 {
-            result = mul(result, a);
-        }
-        a = mul(a, a);
-        n >>= 1;
-    }
-    result
-}
-fn div(a: u8, b: u8) -> u8 {
-    mul(a, power(b, 254))
-}
-fn eval(poly: &[u8], x: u8) -> u8 {
-    poly.iter().rev().fold(0, |sum, &c| mul(sum, x) ^ c)
-}
-fn syndromes(bytes: &[u8], parity: usize) -> Vec<u8> {
-    (0..parity)
-        .map(|i| bytes.iter().fold(0, |s, &b| mul(s, power(2, i)) ^ b))
-        .collect()
-}
-
-/// Berlekamp–Massey finds error positions; a small Vandermonde system finds their magnitudes.
+/// Puts one block right in place with reed-solomon-core's cyclic code in QR's parameters: GF(256)
+/// with 0x11D, the generator's roots from α^0 on (ISO/IEC 18004, 7.5.2); a block past its bound is
+/// refused and left as it was.
 fn repair(bytes: &mut [u8], parity: usize) -> Result<(), QrError> {
-    let s = syndromes(bytes, parity);
-    if s.iter().all(|&b| b == 0) {
-        return Ok(());
+    let data = bytes.len().saturating_sub(parity);
+    let code = CyclicCode::new(Field::Gf256, data, parity, 0, 1)
+        .map_err(|_| QrError::VerificationFailed)?;
+    let mut shards: Vec<&mut [u8]> = bytes.iter_mut().map(core::slice::from_mut).collect();
+    match code.correct(&mut shards, &[]) {
+        Ok(Correction::Agrees | Correction::Corrected(_)) => Ok(()),
+        _ => Err(QrError::VerificationFailed),
     }
-    let mut locator = vec![0; parity + 1];
-    locator[0] = 1;
-    let mut previous = locator.clone();
-    let (mut degree, mut shift, mut last) = (0, 1, 1);
-    for n in 0..parity {
-        let mut discrepancy = s[n];
-        for j in 1..=degree {
-            discrepancy ^= mul(locator[j], s[n - j]);
-        }
-        if discrepancy == 0 {
-            shift += 1;
-            continue;
-        }
-        let before = locator.clone();
-        let scale = div(discrepancy, last);
-        for i in 0..=parity - shift {
-            locator[i + shift] ^= mul(scale, previous[i]);
-        }
-        if 2 * degree <= n {
-            degree = n + 1 - degree;
-            previous = before;
-            last = discrepancy;
-            shift = 1;
-        } else {
-            shift += 1;
-        }
-    }
-    if degree == 0 || degree * 2 > parity {
-        return Err(QrError::VerificationFailed);
-    }
-    let positions: Vec<usize> = (0..bytes.len())
-        .filter(|&i| {
-            let x = power(2, bytes.len() - 1 - i);
-            eval(&locator[..=degree], div(1, x)) == 0
-        })
-        .collect();
-    if positions.len() != degree {
-        return Err(QrError::VerificationFailed);
-    }
-    let mut equations = SecretBytes::zeroed("QR error magnitudes", degree * (degree + 1));
-    for row in 0..degree {
-        for col in 0..degree {
-            equations[row * (degree + 1) + col] =
-                power(power(2, bytes.len() - 1 - positions[col]), row);
-        }
-        equations[row * (degree + 1) + degree] = s[row];
-    }
-    for col in 0..degree {
-        let pivot = (col..degree)
-            .find(|&r| equations[r * (degree + 1) + col] != 0)
-            .ok_or(QrError::VerificationFailed)?;
-        for j in 0..=degree {
-            equations.swap(col * (degree + 1) + j, pivot * (degree + 1) + j);
-        }
-        let factor = equations[col * (degree + 1) + col];
-        for j in col..=degree {
-            equations[col * (degree + 1) + j] = div(equations[col * (degree + 1) + j], factor);
-        }
-        for row in 0..degree {
-            if row == col {
-                continue;
-            }
-            let factor = equations[row * (degree + 1) + col];
-            for j in col..=degree {
-                equations[row * (degree + 1) + j] ^= mul(factor, equations[col * (degree + 1) + j]);
-            }
-        }
-    }
-    for (i, &at) in positions.iter().enumerate() {
-        bytes[at] ^= equations[i * (degree + 1) + degree];
-    }
-    if syndromes(bytes, parity).iter().any(|&b| b != 0) {
-        return Err(QrError::VerificationFailed);
-    }
-    Ok(())
 }
 
 pub(super) fn corrected(raw: &[u8], version: u8) -> Result<SecretBytes, QrError> {

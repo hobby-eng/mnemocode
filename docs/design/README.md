@@ -19,4 +19,4 @@ downloaded sources that stay outside the repository. Paths of other repositories
 
 ## Subsequent decisions
 
-[SeedStitch](architect/adr/0010-seedstitch.md) describes the cross-stitch format, its crate and the review of its patterns. [Hidden QR records](architect/adr/0012-hidden-qr-records.md) describes the optional filler-byte format and its front-end boundaries.
+[SeedStitch](architect/adr/0010-seedstitch.md) describes the cross-stitch format, its crate and the review of its patterns. [Hidden QR records](architect/adr/0012-hidden-qr-records.md) describes the optional filler-byte format and its front-end boundaries. [Repair words](architect/adr/0013-repair-words.md) describes the MNC2 record and the Reed–Solomon code of its repair words. [secret-protection-core](architect/adr/0014-secret-protection-core.md) describes the protection that replaced the program's own layer, and the worker that runs each secret command on Windows.

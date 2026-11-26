@@ -19,8 +19,9 @@ use super::asking::{AfterFailure, WHAT_NOW, after_failure, or_back_or_cancel, va
 use super::found::report_fingerprint;
 use super::given::{
     ENCODED_INPUT_FILE, PATH_LIMIT, SHARE_READER, SHARE_SET_LIMIT, detected_form, encoded_input,
-    encoded_input_from_question, given_form, given_mode, phrase_words,
+    encoded_input_from_question, given_form, given_mode, phrase_words, report_repair,
 };
+use super::repair_questions::asked_layout;
 use crate::args::{Given, Parsed, choice_option};
 use crate::gate::Stop;
 use crate::input::{Ask, dropped_path, secret_ask};
@@ -406,7 +407,9 @@ pub(crate) fn ask_encoded_backup(question: BackupQuestion<'_>) -> Result<ReadBac
             }
             Err(stop) => return Err(stop),
         };
-        match checked_backup(&read, question, &source)? {
+        // A legend's phrase has no repair words.
+        let repairable = typed.is_none();
+        match checked_backup(&read, question, &source, repairable)? {
             // The legend goes to the restore as typed, which checks what it says of Seedshift.
             Ok(ReadBackup::Share(_, from_qr)) if let Some(typed) = typed => {
                 return Ok(ReadBackup::Share(typed, from_qr));
@@ -520,6 +523,7 @@ fn checked_backup(
     text: &str,
     question: BackupQuestion<'_>,
     source: &BackupSource<'_>,
+    repairable: bool,
 ) -> Result<Result<ReadBackup, Again>, Stop> {
     if question.shares && question.input_kind != Some(InputKind::Codes) {
         match again_of(offered_restore(text, source, question.input_kind))? {
@@ -547,8 +551,16 @@ fn checked_backup(
             Ok(reading) => reading,
             Err(again) => return Ok(Err(again)),
         };
-        let Some(settled) = settled_mode(&reading, question, source)? else {
+        let Some(mut settled) = settled_mode(&reading, question, source)? else {
             return Ok(Err(Again(None)));
+        };
+        let reading = if repairable {
+            match with_repair_words(reading, text, &mut settled, question)? {
+                Ok(reading) => reading,
+                Err(again) => return Ok(Err(again)),
+            }
+        } else {
+            reading
         };
         if reading.marked() {
             return marked_backup(&reading, settled, question, source);
@@ -602,6 +614,47 @@ fn checked_backup(
             Err(error) => return Err(error.into()),
         }
     }
+}
+
+/// `reading` put right by its repair words: those its record names, or those the person says the
+/// codes end with, asked where their count allows it; the mode is asked first then, as the repair
+/// words depend on it. Codes without repair words come back as they are.
+fn with_repair_words(
+    reading: BackupReading,
+    text: &str,
+    settled: &mut Settled,
+    question: BackupQuestion<'_>,
+) -> Result<Result<BackupReading, Again>, Stop> {
+    if let Some(report) = reading.repair() {
+        report_repair(report);
+        return Ok(Ok(reading));
+    }
+    if reading.has_record() {
+        return Ok(Ok(reading));
+    }
+    let Some(form) = given_form(question.parsed)?.or_else(|| Form::of_places(text)) else {
+        return Ok(Ok(reading));
+    };
+    let Some(layout) = asked_layout(text, form)? else {
+        return Ok(Err(Again(None)));
+    };
+    let Some(layout) = layout else {
+        return Ok(Ok(reading));
+    };
+    let mode = match *settled {
+        Settled::Mode(mode) => mode,
+        Settled::Ask => match asked_mode(question.seedshift_only)? {
+            Some(mode) => mode,
+            None => return Ok(Err(Again(None))),
+        },
+    };
+    *settled = Settled::Mode(mode);
+    let repaired = again_of(BackupReading::repaired(text, mode, form, layout).map_err(Stop::from))?;
+    Ok(repaired.inspect(|reading| {
+        if let Some(report) = reading.repair() {
+            report_repair(report);
+        }
+    }))
 }
 
 /// Codes marked with ? where the question takes them; elsewhere they are asked for again.

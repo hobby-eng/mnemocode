@@ -81,7 +81,7 @@ pub(crate) fn run_configured(
                 // going back needs the task started again.
                 if !ruled {
                     protection.rule_writes(&needs.folders);
-                    crate::terminal::show_protection(&protection.report());
+                    crate::gate::isolated(protection)?;
                     ruled = true;
                 }
                 crate::output::warn_of_cloud_copies(&fresh);

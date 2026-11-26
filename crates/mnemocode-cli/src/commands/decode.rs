@@ -68,7 +68,7 @@ const SCREEN_ANSWERS: [&str; 6] = [
 ];
 
 /// The options `decode` takes.
-pub(crate) const OPTIONS: [&str; 31] = [
+pub(crate) const OPTIONS: [&str; 32] = [
     "ask-secrets",
     "find",
     "last-word-file",
@@ -80,6 +80,7 @@ pub(crate) const OPTIONS: [&str; 31] = [
     "dates-file",
     "format",
     "words",
+    "repair",
     "encoded-fingerprint",
     "list-candidates",
     "max-candidates",
@@ -273,8 +274,9 @@ const LAST_WORD_NOTE: &str = "Encode named it when it made this backup with the 
 
 /// What the question of the last word gave.
 pub(crate) enum LastWordAnswer {
-    /// The phrase the codes, the dates and the word give, and the word's index.
-    Phrase(Unmasked, u16),
+    /// The phrase the codes, the dates and the word give (boxed: large beside the others), and the
+    /// word's index.
+    Phrase(Box<Unmasked>, u16),
     /// No word: Enter alone.
     Without,
     /// The person went back.
@@ -313,7 +315,7 @@ pub(crate) fn ask_original_last_word(
         },
     )?;
     Ok(match read {
-        Ok(Some((result, word))) => LastWordAnswer::Phrase(result, word),
+        Ok(Some((result, word))) => LastWordAnswer::Phrase(Box::new(result), word),
         Ok(None) => LastWordAnswer::Without,
         Err(Left::Cancelled) => return Err(Stop::Cancelled),
         Err(Left::Back) => LastWordAnswer::Back,
@@ -709,7 +711,7 @@ fn decode_and_show(
     let (mode, form) = (backup.mode(), backup.form());
     let result = if backup.gives_several() {
         match ask_original_last_word(backup, &known)? {
-            LastWordAnswer::Phrase(result, _) => result,
+            LastWordAnswer::Phrase(result, _) => *result,
             LastWordAnswer::Without => return purpose.several(backup, &known),
             LastWordAnswer::Back => return Ok(Step::Dates),
         }

@@ -127,6 +127,10 @@ fn encrypted(root: &Path, name: &str, depth: usize) -> bool {
 
 /// The warning that comes before a secret, or `None` when there is no swap or all of it is safe.
 pub(crate) fn unprotected_swap() -> Option<String> {
+    // A worker reads no file of the system: its parent looks (relay.rs).
+    if super::relay::remote() {
+        return super::relay::parent::unprotected_swap();
+    }
     if cfg!(target_os = "linux") {
         warning_under(Path::new("/"))
     } else {

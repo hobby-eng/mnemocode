@@ -1,7 +1,8 @@
 //! What a command makes before the seed phrase so that its saves need no right to change the
 //! folders they lie in (CORE-55): files reserved by name and held open, new folders of outputs, and
-//! the new folder of a task's files. A save writes into what was made for it; what stays unused is
-//! removed when the command ends, or named where the rules on writes keep it.
+//! the new folder of a task's files, made by secret-protection-core and held for its isolation,
+//! which grants them alone. A save writes into what was made for it; what stays unused is removed
+//! when the command ends, or named where the isolation keeps it.
 
 #![expect(
     clippy::disallowed_methods,
@@ -14,7 +15,30 @@ use std::io::{self, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::files::{FileError, Identity, identity_of, private_file, private_folder};
+use super::files::{FileError, Identity, identity_of, private_file};
+
+// In a worker what was made is the parent's, which runs each public call here (relay.rs).
+use super::relay::{in_parent, parent};
+
+/// A folder made for the isolation to grant: secret-protection-core's, held open until then.
+#[cfg(unix)]
+pub(super) type Granted = secret_protection_core::WritableFolder;
+/// Windows grants no folder: the folder is only made, and nothing is held.
+#[cfg(not(unix))]
+#[derive(Debug)]
+pub(super) struct Granted;
+
+/// Makes the new folder `path`, private, for the isolation to grant.
+#[cfg(unix)]
+fn make(path: &Path) -> io::Result<Granted> {
+    secret_protection_core::WritableFolder::create(path)
+}
+
+/// Makes the new folder `path`, private.
+#[cfg(not(unix))]
+fn make(path: &Path) -> io::Result<Granted> {
+    super::files::private_folder(path).map(|()| Granted)
+}
 
 /// What was made for an output or a task.
 #[derive(Debug)]
@@ -22,9 +46,12 @@ enum Made {
     /// A file reserved by name, empty and open for writing.
     File(File),
     /// A new folder of an output; for QR images, the PDF they go with.
-    Folder { beside: Option<PathBuf> },
+    Folder {
+        beside: Option<PathBuf>,
+        held: Granted,
+    },
     /// The new folder of a task's files, made in the folder that was chosen.
-    Task { chosen: PathBuf },
+    Task { chosen: PathBuf, held: Granted },
 }
 
 /// One thing made, with the identity it was made with and whether a save used it.
@@ -59,6 +86,7 @@ fn record(path: &Path, made: Made) {
 /// Reserves the new file `path`: made empty and private, and held open, so that its save writes
 /// into it when no folder is open to writing. Fails where something is there.
 pub(crate) fn reserve_file(path: &Path) -> Result<(), FileError> {
+    in_parent!(parent::reserve_file(path.to_path_buf()));
     let file = private_file(path)?;
     record(path, Made::File(file));
     Ok(())
@@ -67,11 +95,16 @@ pub(crate) fn reserve_file(path: &Path) -> Result<(), FileError> {
 /// Makes the new private folder `path` of an output; `beside` names the PDF whose QR images it
 /// holds, where it holds them. Fails where something is there.
 pub(crate) fn prepare_folder(path: &Path, beside: Option<&Path>) -> Result<(), FileError> {
-    private_folder(path)?;
+    in_parent!(parent::prepare_folder(
+        path.to_path_buf(),
+        beside.map(Path::to_path_buf)
+    ));
+    let held = make(path)?;
     record(
         path,
         Made::Folder {
             beside: beside.map(Path::to_path_buf),
+            held,
         },
     );
     Ok(())
@@ -80,6 +113,7 @@ pub(crate) fn prepare_folder(path: &Path, beside: Option<&Path>) -> Result<(), F
 /// The new folder of the files of a task saved in `chosen`: `name`, or its first numbered name that
 /// nothing takes, made now and private; the one made for `chosen` already, where there is one.
 pub(crate) fn task_folder(chosen: &Path, name: &str) -> Result<PathBuf, FileError> {
+    in_parent!(parent::task_folder(chosen.to_path_buf(), name.to_owned()));
     if let Some(made) = task_folder_in(chosen) {
         return Ok(made);
     }
@@ -89,12 +123,13 @@ pub(crate) fn task_folder(chosen: &Path, name: &str) -> Result<PathBuf, FileErro
         } else {
             chosen.join(format!("{name}-{number}"))
         };
-        match private_folder(&folder) {
-            Ok(()) => {
+        match make(&folder) {
+            Ok(held) => {
                 record(
                     &folder,
                     Made::Task {
                         chosen: chosen.to_path_buf(),
+                        held,
                     },
                 );
                 return Ok(folder);
@@ -110,14 +145,18 @@ pub(crate) fn task_folder(chosen: &Path, name: &str) -> Result<PathBuf, FileErro
 
 /// The folder made for the files of a task saved in `chosen`, where one was made.
 pub(crate) fn task_folder_in(chosen: &Path) -> Option<PathBuf> {
+    in_parent!(parent::task_folder_in(chosen.to_path_buf()));
     prepared().iter().find_map(|entry| match &entry.made {
-        Made::Task { chosen: made_in } if made_in == chosen => Some(entry.path.clone()),
+        Made::Task {
+            chosen: made_in, ..
+        } if made_in == chosen => Some(entry.path.clone()),
         _ => None,
     })
 }
 
 /// Whether `path` is a file reserved for a save that has not written it yet.
 pub(crate) fn is_reserved(path: &Path) -> bool {
+    in_parent!(parent::is_reserved(path.to_path_buf()));
     prepared()
         .iter()
         .any(|entry| entry.path == path && !entry.used && matches!(entry.made, Made::File(_)))
@@ -125,16 +164,28 @@ pub(crate) fn is_reserved(path: &Path) -> bool {
 
 /// Whether `path` is a new folder made for an output that no save has filled yet.
 pub(crate) fn is_prepared_folder(path: &Path) -> bool {
+    in_parent!(parent::is_prepared_folder(path.to_path_buf()));
     prepared()
         .iter()
         .any(|entry| entry.path == path && !entry.used && matches!(entry.made, Made::Folder { .. }))
 }
 
+/// Whether `path` is a folder made for an output or a task, or lies beneath one: where a worker
+/// may write once the isolation holds (relay.rs), as Landlock lets this process.
+pub(super) fn beneath_prepared(path: &Path) -> bool {
+    prepared().iter().any(|entry| {
+        matches!(entry.made, Made::Folder { .. } | Made::Task { .. })
+            && path.starts_with(&entry.path)
+    })
+}
+
 /// The folder made for the QR images that go with the PDF `pdf`, where one was made.
 pub(crate) fn qr_folder_of(pdf: &Path) -> Option<PathBuf> {
+    in_parent!(parent::qr_folder_of(pdf.to_path_buf()));
     prepared().iter().find_map(|entry| match &entry.made {
         Made::Folder {
             beside: Some(sheet),
+            ..
         } if sheet == pdf => Some(entry.path.clone()),
         _ => None,
     })
@@ -187,12 +238,60 @@ pub(super) fn mark_saved(path: &Path, saved: bool) {
     }
 }
 
-/// Whether a file is reserved and still held, for the report of the rules on writes.
-#[cfg(target_os = "linux")]
-pub(crate) fn holds_reservations() -> bool {
+/// What `work` gives with the folders made at `folders`, for the isolation to grant them.
+pub(super) fn with_folders<R>(folders: &[PathBuf], work: impl FnOnce(&[&Granted]) -> R) -> R {
+    let list = prepared();
+    let granted: Vec<&Granted> = list
+        .iter()
+        .filter(|entry| folders.contains(&entry.path))
+        .filter_map(|entry| match &entry.made {
+            Made::Folder { held, .. } | Made::Task { held, .. } => Some(held),
+            Made::File(_) => None,
+        })
+        .collect();
+    work(&granted)
+}
+
+/// The descriptors of what was made and is held open, which the strict check after the isolation
+/// takes as the program's own: the reserved files and the folders granted.
+#[cfg(unix)]
+pub(super) fn held_descriptors() -> Vec<i32> {
+    use std::os::fd::AsRawFd;
     prepared()
         .iter()
-        .any(|entry| matches!(entry.made, Made::File(_)))
+        .map(|entry| match &entry.made {
+            Made::File(file) => file.as_raw_fd(),
+            Made::Folder { held, .. } | Made::Task { held, .. } => held.as_raw_fd(),
+        })
+        .collect()
+}
+
+/// Windows lists no descriptors.
+#[cfg(not(unix))]
+pub(super) const fn held_descriptors() -> Vec<i32> {
+    Vec::new()
+}
+
+/// The folders made on a drive that keeps no private permissions, where the drive's own access
+/// applies, for the person to be told.
+#[cfg(unix)]
+pub(crate) fn not_private() -> Vec<PathBuf> {
+    in_parent!(parent::not_private());
+    prepared()
+        .iter()
+        .filter_map(|entry| match &entry.made {
+            Made::Folder { held, .. } | Made::Task { held, .. } if !held.is_private() => {
+                Some(entry.path.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Windows uses the access list of the folder above.
+#[cfg(not(unix))]
+pub(crate) const fn not_private() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// Whether the folder `path` holds nothing.
@@ -216,6 +315,7 @@ pub(crate) enum Left {
 /// file reserved and not written, a folder that holds nothing. Returns what stays. Something that
 /// another program put at the name since is left alone.
 pub(crate) fn remove_unused() -> Vec<Left> {
+    in_parent!(parent::remove_unused());
     remove_unused_within(|_| true)
 }
 

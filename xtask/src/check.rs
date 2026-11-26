@@ -89,6 +89,20 @@ pub(crate) fn run(root: &Path) -> Result<(), Failure> {
         return Err(Failure("cargo doc failed".to_owned()));
     }
     run_tool(root, "cargo", &["test", "--locked", "--workspace"])?;
+    // Windows runs each secret command in a worker, and these runs take the same way here, through
+    // every test of the command line (the CLI's os/relay.rs).
+    if cfg!(target_os = "linux") {
+        let status = Command::new("cargo")
+            .args(["test", "--locked", "-p", "mnemocode-cli"])
+            .env("MNEMOCODE_TEST_WORKER", "1")
+            .current_dir(root)
+            .status()?;
+        if !status.success() {
+            return Err(Failure(
+                "cargo test of the command line in a worker failed".to_owned(),
+            ));
+        }
+    }
     // The binding's modules are features off by default: their tests run with every one.
     run_tool(
         root,

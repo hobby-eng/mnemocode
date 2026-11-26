@@ -4,6 +4,7 @@
 //! them, in `JsValue`s that Rust reads (ARCHITECTURE.md §6); the copies are wiped once an entry
 //! returns, and the stack after it.
 
+use mnemocode::backup::record::{Layout, serialize_repair_record};
 use mnemocode::backup::{Backup, Encoding};
 use mnemocode::bip32::{ExtendedKey, fingerprint_hex};
 use mnemocode::bip39::phrase::Phrase;
@@ -11,6 +12,7 @@ use mnemocode::bip39::table::english;
 use mnemocode::checks::Part;
 use mnemocode::forms::Form;
 use mnemocode::modes::Mode;
+use mnemocode::repair::{Redundancy, repair_words};
 use wasm_bindgen::prelude::*;
 
 use crate::host::{after_secret, name, optional_text, phrase_and_dates, refused, self_check, text};
@@ -26,6 +28,30 @@ pub struct EncodedBackup {
 }
 
 impl EncodedBackup {
+    /// The codes with `repair` repair words after them, and the layout.
+    fn with_repair(&self, repair: f64) -> Result<(String, Layout), JsValue> {
+        let backup = &self.encoding.backup;
+        let redundancy = Redundancy::of(crate::host::place(repair))
+            .ok_or_else(|| JsValue::from_str("Repair words are 3 or 6."))?;
+        let words = repair_words(backup.indexes(), backup.mode(), redundancy)
+            .map_err(|refusal| refused(&refusal))?;
+        let all: Vec<u16> = backup
+            .indexes()
+            .iter()
+            .chain(words.iter())
+            .copied()
+            .collect();
+        let all = mnemocode::secret::SecretVec::new(all);
+        let codes = backup.form().word_codes(&all).ok_or_else(|| {
+            JsValue::from_str("Repair words go with the forms english, indexes and unicode.")
+        })?;
+        let layout = Layout {
+            words: backup.words(),
+            redundancy,
+        };
+        Ok((codes.as_str().to_owned(), layout))
+    }
+
     /// [`EncodedBackup::encode`] of the text read: the form and the mode refused first.
     fn encode_text(form: &str, mode: &str, phrase: &str, dates: &str) -> Result<Self, JsValue> {
         let form = Form::named(form).map_err(|refusal| refused(&refusal))?;
@@ -85,6 +111,25 @@ impl EncodedBackup {
                 .backup
                 .record()
                 .map(|record| record.as_str().to_owned())
+                .map_err(|refusal| refused(&refusal))
+        })
+    }
+
+    /// The codes followed by `repair` repair words (3 or 6), apart: for the modes direct and
+    /// seedshift and the forms english, indexes and unicode.
+    #[wasm_bindgen(js_name = repairCodes)]
+    pub fn repair_codes(&self, repair: f64) -> Result<String, JsValue> {
+        after_secret(|| self.with_repair(repair).map(|(codes, _)| codes))
+    }
+
+    /// The MNC2 record of the codes and `repair` repair words, which names the mode, the form, the
+    /// words and the repair words.
+    #[wasm_bindgen(js_name = repairRecord)]
+    pub fn repair_record(&self, repair: f64) -> Result<String, JsValue> {
+        after_secret(|| {
+            let (codes, layout) = self.with_repair(repair)?;
+            let backup = &self.encoding.backup;
+            serialize_repair_record(backup.mode(), backup.form(), layout, &codes)
                 .map_err(|refusal| refused(&refusal))
         })
     }

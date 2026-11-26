@@ -10,149 +10,22 @@
     reason = "files are opened, read, written and removed here, in the os module, and nowhere else"
 )]
 
-use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use mnemocode::random::Random;
-use mnemocode::refusal::Refusal;
 use mnemocode::secret::SecretBytes;
-use mnemocode::text::display::safe_display;
 use mnemocode::text::limits::InputTooLarge;
 
 use super::random::SystemRandom;
 
-/// Why a file could not be read or a result could not be published.
-#[derive(Debug)]
-pub(crate) enum FileError {
-    /// The file named, at the start of a sentence, is missing or cannot be read.
-    Unreadable(&'static str),
-    /// The regular file grew or shrank after its size was admitted.
-    Changed(&'static str),
-    /// The file named is a folder, a device or a pipe.
-    NotRegular(&'static str),
-    /// The file named, which holds no text, is a folder, a device or a pipe.
-    NotAFile(&'static str),
-    /// The file is longer than its limit.
-    TooLarge(InputTooLarge),
-    /// Something is at a new file's or folder's name already, said by the caller's message.
-    Taken(String),
-    /// A new folder's path is blank.
-    BlankPath,
-    /// The file system refused, in its own words.
-    System(io::Error),
-    /// The result was saved, but its staging folder, which may hold a copy, stayed.
-    LeftStagingCopy {
-        /// The result saved.
-        saved: PathBuf,
-        /// The staging folder that stayed.
-        staging: PathBuf,
-    },
-    /// The save failed, and its staging folder, which may hold a copy, stayed too.
-    FailedSaveLeftCopy {
-        /// The staging folder that stayed.
-        staging: PathBuf,
-        /// Why the save failed.
-        cause: Box<FileError>,
-    },
-    /// The save failed, and the name it reserved stayed.
-    FailedSaveLeftReservation {
-        /// The reserved file or folder that stayed.
-        reservation: PathBuf,
-        /// Why the save failed.
-        cause: Box<FileError>,
-    },
-    /// A step of the save that is not the file system's failed, in its own words.
-    Step(Box<dyn Refusal + Send + Sync>),
-    /// The file made for a save before the seed phrase was removed or replaced since.
-    ReservationGone,
-}
+mod error;
 
-/// A path for a message: control characters replaced (CAP-CLI-SAFE-DISPLAY-TEXT).
-fn shown(path: &Path) -> String {
-    safe_display(&path.to_string_lossy())
-}
-
-impl fmt::Display for FileError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unreadable(what) => write!(
-                f,
-                "{what} could not be read. Check that the file exists and is readable."
-            ),
-            Self::Changed(what) => write!(
-                f,
-                "{what} changed size while being read. Choose a stable file copy and try again."
-            ),
-            Self::NotRegular(what) => write!(f, "{what} must be a regular text file."),
-            Self::NotAFile(what) => write!(f, "{what} must be a regular file."),
-            Self::TooLarge(error) => error.fmt(f),
-            Self::Taken(message) => f.write_str(message),
-            Self::BlankPath => f.write_str("A new folder needs a path; an empty one is refused."),
-            Self::System(error) => error.fmt(f),
-            Self::LeftStagingCopy { saved, staging } => write!(
-                f,
-                "Saved {}, but its private staging folder {}, which may still hold a copy of it, could not be removed: delete it.",
-                shown(saved),
-                shown(staging)
-            ),
-            Self::FailedSaveLeftCopy { staging, cause } => write!(
-                f,
-                "The save failed ({}), and its private staging folder {}, which may hold a copy, could not be removed: delete it.",
-                clause(cause),
-                shown(staging)
-            ),
-            Self::FailedSaveLeftReservation { reservation, cause } => write!(
-                f,
-                "The save failed ({}), and {}, reserved for it, could not be removed: delete it.",
-                clause(cause),
-                shown(reservation)
-            ),
-            Self::Step(error) => error.fmt(f),
-            Self::ReservationGone => f.write_str(
-                "The empty file made for it before the seed phrase was read was removed or replaced meanwhile.",
-            ),
-        }
-    }
-}
-
-/// A failure's message as a clause inside another: without its final full stop, its first letter
-/// lowered.
-fn clause(error: &FileError) -> String {
-    let text = error.to_string();
-    let text = text.strip_suffix('.').unwrap_or(&text);
-    mnemocode::text::words::lower_first(text)
-}
-
-impl std::error::Error for FileError {}
-
-impl Refusal for FileError {
-    fn code(&self) -> &'static str {
-        match self {
-            Self::Unreadable(_) => "cli.bounded-read.file-unreadable",
-            Self::Changed(_) => "cli.bounded-read.file-changed",
-            Self::NotRegular(_) => "cli.bounded-read.regular-file-required",
-            Self::NotAFile(_) => "cli.bounded-read.not-a-file",
-            Self::TooLarge(error) => error.code(),
-            Self::Taken(_) => "export.private-file.absent-path-refused",
-            Self::BlankPath => "export.private-file.new-folder-path-empty-one-refused",
-            Self::System(_) => "cli.file-system",
-            Self::LeftStagingCopy { .. } => "left-staging-copy",
-            Self::FailedSaveLeftCopy { .. } => "failed-save-left-staging-copy",
-            Self::FailedSaveLeftReservation { .. } => "failed-save-left-reservation",
-            Self::Step(error) => error.code(),
-            Self::ReservationGone => "cli.file-system.reservation-gone",
-        }
-    }
-}
-
-impl From<io::Error> for FileError {
-    fn from(error: io::Error) -> Self {
-        Self::System(error)
-    }
-}
+pub(crate) use error::FileError;
+// In a worker the files are the parent's, which runs each public call here (relay.rs).
+use super::relay::{in_parent, parent, remote};
 
 /// `path` made absolute against `current` and its `.` and `..` removed by their names, as
 /// Node.js's `path.resolve` does; links are not followed.
@@ -189,6 +62,7 @@ pub(crate) enum Entry {
 
 /// What is at `path`; a failure to look, other than nothing there, is the file system's own.
 pub(crate) fn entry_at(path: &Path) -> io::Result<Entry> {
+    in_parent!(parent::entry_at(path.to_path_buf()));
     match fs::symlink_metadata(path) {
         Ok(found) if found.is_dir() => Ok(Entry::Folder),
         Ok(_) => Ok(Entry::Other),
@@ -199,6 +73,7 @@ pub(crate) fn entry_at(path: &Path) -> io::Result<Entry> {
 
 /// `path` with its links resolved, which must exist.
 pub(crate) fn real_path(path: &Path) -> io::Result<PathBuf> {
+    in_parent!(parent::real_path(path.to_path_buf()));
     fs::canonicalize(path)
 }
 
@@ -217,6 +92,7 @@ pub(crate) enum FileLook {
 
 /// What is at `path`, without reading it; any other failure leaves that unknown.
 pub(crate) fn look_at_file(path: &Path) -> io::Result<FileLook> {
+    in_parent!(parent::look_at_file(path.to_path_buf()));
     let found = match fs::metadata(path) {
         Ok(found) => found,
         Err(error)
@@ -244,6 +120,10 @@ pub(crate) fn look_at_file(path: &Path) -> io::Result<FileLook> {
 /// The ordinary files directly in `folder` whose names end in one of `endings`, in any case, sorted
 /// by name: its subfolders and links are left out.
 pub(crate) fn files_ending(folder: &Path, endings: &[&str]) -> io::Result<Vec<PathBuf>> {
+    if remote() {
+        let endings = endings.iter().map(|ending| (*ending).to_owned()).collect();
+        return parent::files_ending(folder.to_path_buf(), endings);
+    }
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
@@ -262,6 +142,7 @@ pub(crate) fn files_ending(folder: &Path, endings: &[&str]) -> io::Result<Vec<Pa
 
 /// The folders directly in `folder`, sorted by name: its files and links are left out.
 pub(crate) fn folders_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    in_parent!(parent::folders_in(folder.to_path_buf()));
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
@@ -276,6 +157,7 @@ pub(crate) fn folders_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
 /// Whether this program may make a file in `folder`, its protections counted: tried with a private
 /// folder that is removed at once, as a look at the permissions would not see them.
 pub(crate) fn may_write(folder: &Path) -> bool {
+    in_parent!(parent::may_write(folder.to_path_buf()));
     make_staging(&folder.join(".mnemocode-check-"))
         .is_ok_and(|staging| remove_staging(&staging, false).is_ok())
 }
@@ -283,6 +165,7 @@ pub(crate) fn may_write(folder: &Path) -> bool {
 /// Makes `folder` with every missing folder above it, each private like the folders of exports, as
 /// the preflight does for each output's parent before any secret (ARCHITECTURE.md §5).
 pub(crate) fn make_folders(folder: &Path) -> io::Result<()> {
+    in_parent!(parent::make_folders(folder.to_path_buf()));
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -304,6 +187,15 @@ pub(crate) fn read_secret_file(
     what: &'static str,
     regular_only: bool,
 ) -> Result<SecretBytes, FileError> {
+    if !super::protect::may_read_secret() {
+        return Err(FileError::NotIsolated);
+    }
+    in_parent!(parent::read_secret_file(
+        path.to_path_buf(),
+        limit,
+        what.to_owned(),
+        regular_only
+    ));
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -330,6 +222,11 @@ pub(crate) fn read_public_file(
     limit: usize,
     what: &'static str,
 ) -> Result<Vec<u8>, FileError> {
+    in_parent!(parent::read_public_file(
+        path.to_path_buf(),
+        limit,
+        what.to_owned()
+    ));
     let file = open_regular(path, what)?;
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1)
@@ -349,6 +246,14 @@ pub(crate) fn read_large_secret_file(
     limit: usize,
     what: &'static str,
 ) -> Result<SecretBytes, FileError> {
+    if !super::protect::may_read_secret() {
+        return Err(FileError::NotIsolated);
+    }
+    in_parent!(parent::read_large_secret_file(
+        path.to_path_buf(),
+        limit,
+        what.to_owned()
+    ));
     let file = open_regular(path, what)?;
     let size = file
         .metadata()
@@ -392,6 +297,10 @@ fn read_fixed_large(
 
 /// Whether the regular file at `path` begins with `prefix`; reads no more than `prefix`'s length.
 pub(crate) fn file_starts_with(path: &Path, prefix: &[u8]) -> bool {
+    in_parent!(parent::file_starts_with(
+        path.to_path_buf(),
+        prefix.to_vec()
+    ));
     let Ok(file) = open_regular(path, "The file") else {
         return false;
     };
@@ -510,13 +419,14 @@ fn forget(path: &Path) {
 /// still being filled while it is still the one made, for a process about to end; returns those
 /// that could not be removed, which may still hold a private copy.
 pub(crate) fn remove_left() -> Vec<PathBuf> {
+    in_parent!(parent::remove_left());
     let Ok(mut temporary) = TEMPORARY.lock() else {
         return Vec::new();
     };
     let mut left = Vec::new();
     for (folder, made) in temporary.drain(..) {
         let still = made.is_none_or(|made| identity_of(&folder) == Some(made));
-        if still && fs::remove_dir_all(&folder).is_err() && folder.exists() {
+        if still && remove_any(&folder).is_err() && folder.exists() {
             left.push(folder);
         }
     }
@@ -529,17 +439,8 @@ const SUFFIX: &[u8; 36] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 /// A new private staging folder whose name is `prefix` and six random characters, recorded until
 /// [`remove_staging`].
 fn make_staging(prefix: &Path) -> io::Result<PathBuf> {
-    let mut random = SystemRandom;
     loop {
-        let mut name = prefix.as_os_str().to_owned();
-        for _ in 0..6 {
-            let index = random
-                .below(36)
-                .map_err(|error| io::Error::other(error.to_string()))?;
-            let at = usize::try_from(index).unwrap_or(0);
-            name.push(char::from(SUFFIX.get(at).copied().unwrap_or(b'x')).to_string());
-        }
-        let folder = PathBuf::from(name);
+        let folder = random_name(prefix)?;
         match private_folder(&folder) {
             Ok(()) => {
                 note(&folder, None);
@@ -551,16 +452,55 @@ fn make_staging(prefix: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// Removes the staging `folder` with all it holds, or only when it is `empty`; one that cannot be
-/// removed stays recorded.
+/// Removes the staging `folder` with all it holds, or only when it is `empty`, or the staged file
+/// at that name, which may not have been made yet; one that cannot be removed stays recorded.
 fn remove_staging(folder: &Path, empty: bool) -> io::Result<()> {
-    if empty {
-        fs::remove_dir(folder)?;
-    } else {
-        fs::remove_dir_all(folder)?;
+    match fs::symlink_metadata(folder) {
+        Ok(metadata) if metadata.is_dir() && empty => fs::remove_dir(folder)?,
+        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(folder)?,
+        Ok(_) => fs::remove_file(folder)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
     forget(folder);
     Ok(())
+}
+
+/// Removes the file or the folder, with all it holds, at `path`.
+fn remove_any(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+/// `prefix` followed by six random characters.
+fn random_name(prefix: &Path) -> io::Result<PathBuf> {
+    let mut random = SystemRandom;
+    let mut name = prefix.as_os_str().to_owned();
+    for _ in 0..6 {
+        let index = random
+            .below(36)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        let at = usize::try_from(index).unwrap_or(0);
+        name.push(char::from(SUFFIX.get(at).copied().unwrap_or(b'x')).to_string());
+    }
+    Ok(PathBuf::from(name))
+}
+
+/// The name of a new staged file beside its target, `prefix` and six random characters: free now,
+/// made by the save with create_new, and recorded until [`remove_staging`]. It lies in the folder
+/// of its target, so that linking it there moves it between no folders, which a kernel's oldest
+/// Landlock refuses.
+fn staged_name(prefix: &Path) -> io::Result<PathBuf> {
+    loop {
+        let staged = random_name(prefix)?;
+        if fs::symlink_metadata(&staged).is_err() {
+            note(&staged, None);
+            return Ok(staged);
+        }
+    }
 }
 
 /// The system's temporary folder.
@@ -571,6 +511,8 @@ pub(crate) fn temporary_folder() -> PathBuf {
 /// What `work` gives in a new private folder of the system's temporary folder, named from `prefix`
 /// and removed afterwards; one that cannot be removed stays recorded for [`remove_left`].
 pub(crate) fn in_temporary_folder<T>(prefix: &str, work: impl FnOnce(&Path) -> T) -> io::Result<T> {
+    // The self-test's and the tests' own: a worker reads and writes no folder of its own.
+    in_parent!(Err(io::ErrorKind::Unsupported.into()));
     let folder = make_staging(&temporary_folder().join(prefix))?;
     let result = work(&folder);
     let _recorded = remove_staging(&folder, false);
@@ -579,6 +521,7 @@ pub(crate) fn in_temporary_folder<T>(prefix: &str, work: impl FnOnce(&Path) -> T
 
 /// A new folder that only its owner may open where the file system keeps Unix permissions.
 pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
+    in_parent!(parent::private_folder(path.to_path_buf()));
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -603,6 +546,7 @@ pub(super) fn private_file(path: &Path) -> io::Result<File> {
 /// Writes `bytes` as a new file at `path` that only its owner may read; fails where something is
 /// there already.
 pub(crate) fn new_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    in_parent!(parent::new_private_file(path.to_path_buf(), bytes.to_vec()));
     private_file(path)?.write_all(bytes)
 }
 
@@ -617,10 +561,18 @@ fn after_failed_staging(staging: &Path, failure: FileError) -> FileError {
     }
 }
 
-/// Whether a link failed because the file system has no hard links, such as FAT and exFAT.
+/// Whether a link failed because the file system has no hard links, such as FAT and exFAT, or a
+/// sandbox refuses them, as macOS's isolation does (EPERM) and others may (EACCES): the save then
+/// makes the name and renames the staged file over it, in the same folder.
 fn no_hard_links(error: &io::Error) -> bool {
     #[cfg(unix)]
-    let codes = [libc::EPERM, libc::ENOTSUP, libc::EOPNOTSUPP, libc::ENOSYS];
+    let codes = [
+        libc::EPERM,
+        libc::EACCES,
+        libc::ENOTSUP,
+        libc::EOPNOTSUPP,
+        libc::ENOSYS,
+    ];
     // ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED.
     #[cfg(windows)]
     let codes = [1, 50];
@@ -631,7 +583,8 @@ fn no_hard_links(error: &io::Error) -> bool {
 
 /// Publishes `bytes` as a new private file at `path`, never replacing anything (the module's top).
 pub(crate) fn publish_new_file(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
-    publish_written_file(path, |mut file| Ok(file.write_all(bytes)?))
+    in_parent!(parent::publish_new_file(path.to_path_buf(), bytes.to_vec()));
+    publish_written_file(path, |file| Ok(file.write_all(bytes)?))
 }
 
 /// Stops a save once an ending signal has come: the command ends with it (main), and nothing more
@@ -648,11 +601,17 @@ pub(crate) fn stop_if_signalled() -> Result<(), FileError> {
 /// at `path` before the seed phrase is filled itself, as no folder may be written then.
 pub(crate) fn publish_written_file(
     path: &Path,
-    write: impl FnOnce(File) -> Result<(), FileError>,
+    write: impl FnOnce(&mut dyn Write) -> Result<(), FileError>,
 ) -> Result<(), FileError> {
-    if let Some(reserved) = super::prepared::reserved_file(path)? {
+    // A worker writes the whole file in its memory, and the parent publishes it.
+    if remote() {
+        let mut bytes = zeroize::Zeroizing::new(Vec::new());
+        write(&mut *bytes)?;
+        return parent::publish_new_file(path.to_path_buf(), bytes.to_vec());
+    }
+    if let Some(mut reserved) = super::prepared::reserved_file(path)? {
         let written = stop_if_signalled()
-            .and_then(|()| write(reserved))
+            .and_then(|()| write(&mut reserved))
             .and_then(|()| {
                 if super::prepared::still_reserved(path) {
                     Ok(())
@@ -664,7 +623,7 @@ pub(crate) fn publish_written_file(
         return written;
     }
     publish_staged_file(path, |temporary| {
-        write(private_file(temporary)?)?;
+        write(&mut private_file(temporary)?)?;
         Ok(true)
     })
     .map(|_| ())
@@ -676,8 +635,8 @@ fn publish_staged_file(
     fill: impl FnOnce(&Path) -> Result<bool, FileError>,
 ) -> Result<bool, FileError> {
     let parent = path.parent().unwrap_or(Path::new("."));
-    let staging = make_staging(&parent.join(".mnemocode-export-"))?;
-    let temporary = staging.join("document");
+    let staging = staged_name(&parent.join(".mnemocode-export-"))?;
+    let temporary = staging.clone();
     let checked = fill(&temporary);
     let proceed = match checked {
         Ok(proceed) => proceed,
@@ -767,6 +726,7 @@ pub(crate) fn publish_new_folder<T>(
     taken: &str,
     write: impl FnOnce(&Path) -> Result<T, FileError>,
 ) -> Result<T, FileError> {
+    in_parent!(super::relay::publish_folder(target, prefix, taken, write));
     publish_folder_if(target, prefix, taken, |path| {
         write(path).map(|value| (value, true))
     })
@@ -780,7 +740,7 @@ fn publish_folder_if<T>(
     write: impl FnOnce(&Path) -> Result<(T, bool), FileError>,
 ) -> Result<T, FileError> {
     if super::prepared::is_prepared_folder(target) {
-        return fill_prepared_folder(target, prefix, write);
+        return fill_prepared_folder(target, write);
     }
     let parent = target.parent().unwrap_or(Path::new("."));
     make_folders(parent)?;
@@ -792,6 +752,19 @@ fn publish_folder_if<T>(
             return Ok(result);
         }
         stop_if_signalled()?;
+        // The staging folder takes the name, in the same folder, where the file system can refuse
+        // a name that is taken: nothing moves between folders.
+        match rename_new(&staging, target) {
+            Ok(()) => {
+                forget(&staging);
+                return Ok(result);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(FileError::Taken(taken.to_owned()));
+            }
+            Err(error) if error.kind() != io::ErrorKind::Unsupported => return Err(error.into()),
+            Err(_) => {}
+        }
         match private_folder(target) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -824,6 +797,47 @@ fn publish_folder_if<T>(
     })
 }
 
+/// Renames `from` to `to`, never over something at `to` (AlreadyExists); Unsupported where the
+/// file system cannot refuse a taken name so.
+#[cfg(target_os = "linux")]
+#[expect(
+    unsafe_code,
+    reason = "renameat2 is a system call that std offers only without RENAME_NOREPLACE (RUST-07: the \
+              CLI's os module only)"
+)]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let from = CString::new(from.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    let to = CString::new(to.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    // SAFETY: both paths are C strings that live for the call.
+    let done = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if done == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+        _ => Err(error),
+    }
+}
+
+/// Elsewhere the files are moved into a new folder made at `to`.
+#[cfg(not(target_os = "linux"))]
+fn rename_new(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Moves every file of `staging` into `target`, then removes `staging`: one that is not empty then
 /// fails the export.
 fn move_staged(staging: &Path, target: &Path) -> Result<(), FileError> {
@@ -834,31 +848,44 @@ fn move_staged(staging: &Path, target: &Path) -> Result<(), FileError> {
     Ok(remove_staging(staging, true)?)
 }
 
-/// Fills `target`, a new folder made before the seed phrase: `write` fills a staging folder inside
-/// it, whose files are then moved up, so that no right beside it is needed. A failed save leaves
-/// the folder for the end of the command, which empties it ([`super::prepared::remove_unused`]).
+/// Fills `target`, a new private folder made before the seed phrase, in place: `write` writes into
+/// it, so that nothing moves between folders, which a kernel's oldest Landlock refuses. What a
+/// failed or cancelled save wrote is removed again; the folder stays for the end of the command
+/// ([`super::prepared::remove_unused`]).
 fn fill_prepared_folder<T>(
     target: &Path,
-    prefix: &str,
     write: impl FnOnce(&Path) -> Result<(T, bool), FileError>,
 ) -> Result<T, FileError> {
-    let staging = make_staging(&target.join(prefix))?;
-    let result = write(&staging).and_then(|(result, proceed)| {
-        if !proceed {
-            remove_staging(&staging, false)?;
-            return Ok(result);
+    let result = write(target).and_then(|(result, proceed)| {
+        if proceed {
+            stop_if_signalled()?;
+            super::prepared::mark_saved(target, true);
+        } else {
+            empty_folder(target)?;
         }
-        stop_if_signalled()?;
-        move_staged(&staging, target)?;
-        super::prepared::mark_saved(target, true);
         Ok(result)
     });
-    result.map_err(|failure| after_failed_staging(&staging, failure))
+    result.map_err(|failure| match empty_folder(target) {
+        Ok(()) => failure,
+        Err(_) => FileError::FailedSaveLeftCopy {
+            staging: target.to_path_buf(),
+            cause: Box::new(failure),
+        },
+    })
+}
+
+/// Removes everything in `folder`, which stays.
+fn empty_folder(folder: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        remove_any(&entry?.path())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mnemocode::refusal::Refusal;
 
     #[cfg(unix)]
     #[test]
@@ -927,8 +954,8 @@ mod tests {
         };
         assert_eq!(
             failure.to_string(),
-            "The save failed (something is at /out/a.pdf already), and its private staging \
-             folder /out/.mnemocode-export-abc123, which may hold a copy, could not be removed: \
+            "The save failed (something is at /out/a.pdf already), and its private staged copy \
+             /out/.mnemocode-export-abc123, which may hold part of it, could not be removed: \
              delete it."
         );
         assert_eq!(failure.code(), "failed-save-left-staging-copy");

@@ -10,6 +10,7 @@
 )]
 
 mod action_pins;
+mod appimage;
 mod check;
 mod code_rules;
 mod copies;
@@ -47,7 +48,7 @@ impl From<std::io::Error> for Failure {
 
 const USAGE: &str = "usage: cargo xtask <check | code-rules [--self-test] | copies [--tokens N | \
                      --self-test] | markdown | notices [--check] | wasm build [<edition>/<page>] \
-                     | wasm verify | wasm diagnose-backup-abi <profile-or-absolute-folder> | windows-imports <file.exe> [--check] | action-pins | knowndlls | release build <target> | release pages | verify-executable <file> | reproducible | features | sign <tag> [--publish] | audit>";
+                     | wasm verify | wasm diagnose-backup-abi <profile-or-absolute-folder> | windows-imports <file.exe> [--check] | action-pins | knowndlls | release build <target> | release pages | release appimage <system> <runtime> | verify-executable <file> | reproducible | features | sign <tag> [--publish] | audit>";
 
 /// The repository's root: the folder above this crate's.
 pub(crate) fn root() -> PathBuf {
@@ -128,6 +129,9 @@ fn run(task: &str, arguments: &[String]) -> Result<(), Failure> {
         ("knowndlls", []) => knowndlls::run(&root),
         ("release", ["build", target]) => release::build(&root, target),
         ("release", ["pages"]) => release::pack_pages(&root),
+        ("release", ["appimage", system, runtime]) => {
+            appimage::build(&root, system, Path::new(runtime))
+        }
         ("verify-executable", [file]) => release::verify_executable(&root, Path::new(file)),
         ("reproducible", []) => release::reproducible(&root),
         ("features", []) => release::features(&root),

@@ -1,0 +1,63 @@
+# 0014. secret-protection-core as the protection, and a worker on Windows
+
+Status: accepted, 2026-11-26. Replaces the operating-system layer of ADR 0008 and the page locks of
+ADR 0003 for byte secrets.
+
+## Context
+
+Up to 0.2.0 the command line kept its own protection layer: a seccomp filter and Landlock on Linux, a
+Seatbelt profile on macOS, DLL search rules on Windows, core dumps and the dumpable flag, and page
+locks for its secrets. A review of that layer (CORE-55, 2026-11-24) found gaps it would take long to
+close one by one: every ioctl allowed (TIOCSTI), signals and calls to other processes, inherited
+descriptors, and a macOS profile that allowed by default. The workspace's crate
+`secret-protection-core` (SPC) 0.2.0 now does all of this for any program, audited on its own: a
+strict entry, a check of each protection by read-back, folders granted for writing, a census of open
+channels, secret buffers, and workers in a sandbox of their own.
+
+## Decision
+
+SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
+
+- **One isolation per secret command,** entered after the questions that name the outputs and
+  before any secret: `Isolation::enter_with_folders` with every option that refuses something
+  MnemoCode never does (file locks, `sendmsg`, signals to other processes, dynamic code, libraries
+  not signed by Microsoft), the new output folders granted, then the strict check of every
+  protection the system can give (`require_process_wide` on Linux) and
+  `open_channels().only(expected)`. Anything missing stops the command before the secret, with a
+  message that names the cause: a tracer, a sandbox or container, a copy without the hardened
+  runtime on macOS.
+- **MnemoCode's own steps:** the memory cap, closing the descriptors a launcher left open (in an
+  AppImage, those its runtime needs stay open for reading only and are named to the check), the
+  zeroing allocator, typed secret vectors, the swap warning and the console. On macOS the program
+  gives up its controlling terminal at start, as the sandbox does not refuse TIOCSTI; a program that
+  leads its session cannot, and asks for no secret.
+- **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret` and
+  `WorkArea`; a file too large for the lock budget stays a wiped vector.
+- **Windows runs each secret command in a worker.** A Windows process cannot keep itself off the
+  network or the files without an administrator. SPC starts a second copy of the program in an
+  AppContainer without capabilities: no network, no writes, no reading of the person's files, and no
+  console, as a console process could push keys into the console's input. The whole command runs in
+  the worker; every call of the os module it makes goes to the parent (`os/relay`), which runs it
+  with its own console, files and signals. Before the parent's isolation the worker may only make
+  empty files and new folders; after it, it may write only into a reserved file or beneath a folder
+  made for the outputs, the set Landlock allows on Linux. The parent enters its own isolation at the
+  same point as a command without a worker. The program folder must let ALL RESTRICTED APPLICATION
+  PACKAGES read and run it, as Program Files does; elsewhere `icacls <folder> /grant
+  *S-1-15-2-2:(OI)(CI)RX`.
+- Linux and macOS run the command in its own process. Debug builds on Unix run it in a worker when
+  `MNEMOCODE_TEST_WORKER=1`, so that the whole test suite passes through the relay too.
+
+## Consequences
+
+- The program's security rests on an exact pin of SPC (CORE-25); a new SPC version is a change of
+  the program to review.
+- Releases sign the macOS executables ad hoc with the hardened runtime, without `get-task-allow`, so
+  that macOS confirms that no other program reads the memory; a build without it refuses secrets.
+- On Windows the parent still sees what is typed and what is saved; the worker holds the secret work
+  and every parser of what is read. A compromised worker can ask the parent to read any file of the
+  person's, but after the isolation it can write only into the outputs made before it: those the
+  person's answers name, unless the worker was compromised before the isolation, when it could have
+  made empty files and new folders of its own choosing. It can write any bytes to the console, as
+  any terminal program can.
+- Each AppImage of a release carries the pinned type 2 runtime, which makes no namespace, so the
+  isolation and its checks hold inside it.

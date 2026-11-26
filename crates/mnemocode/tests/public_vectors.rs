@@ -4,6 +4,8 @@
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
 
+mod common;
+
 use mnemocode::checks::public_vectors::PUBLIC_VECTORS;
 use serde_json::Value;
 
@@ -12,9 +14,7 @@ const FILE: &str = include_str!("../../../vectors/mnemocode-v1.json");
 #[test]
 fn the_table_is_the_file() {
     let file: Value = serde_json::from_str(FILE).unwrap();
-    assert_eq!(file["version"], 1);
-    let vectors = file["vectors"].as_array().unwrap();
-    assert_eq!(vectors.len(), PUBLIC_VECTORS.len());
+    let vectors = common::vectors_of(&file, PUBLIC_VECTORS.len());
     for (recorded, compiled) in vectors.iter().zip(&PUBLIC_VECTORS) {
         let text = |key: &str| recorded[key].as_str().map(str::to_owned);
         assert_eq!(text("name").as_deref(), Some(compiled.name));

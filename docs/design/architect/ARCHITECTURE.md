@@ -208,18 +208,18 @@ public pace sample before consent and the steps it drives (ADR 0005; `Instant::n
 `wasm32-unknown-unknown`, crates report decision 9); the wallet check is the library's own, fed
 with evidence as data; bundled files are compiled in; page images are drawn in process (ADR 0009).
 
-The CLI's own platform code is selected by `cfg` per target in `mnemocode-cli::os`; no trait, except
-mhfe's `Probes` (`mhfe/src/bin/mhfe/protect.rs:329`), the one fake its report tests need:
+The CLI's platform code is selected by `cfg` per target in `mnemocode-cli::os`, and the
+protections themselves come from secret-protection-core (ADR 0014):
 
-| Service                | Linux                                                                                                                              | macOS                   | Windows                                         |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------- |
-| No core dumps          | RLIMIT_CORE 0, PR_SET_DUMPABLE 0, both read back                                                                                   | RLIMIT_CORE 0 read back | WerSetFlags(NOHEAP) read back, LocalDumps named |
-| Readers, injected code | dumpable, TracerPid                                                                                                                | PT_DENY_ATTACH          | DLL search order, mitigation policies           |
-| Network, writes        | seccomp TSYNC; Landlock only on new folders made before the secret, files reserved and held open, the private screen included (§5) | Seatbelt (network)      | – (no unprivileged sandbox)                     |
-| Memory cap             | RLIMIT_DATA, free-memory check                                                                                                     | free-memory check       | job memory limit, free-memory check             |
-| Swap                   | /proc/swaps to dm-crypt, zram without backing_dev                                                                                  | – (encrypted)           | – (cannot tell)                                 |
-| Terminal, signals      | termios, sigaction                                                                                                                 | termios, sigaction      | console modes, console control handler          |
-| Files                  | create-new 0600/0700, staging beside, link or rename                                                                               | same                    | same, folder ACL named                          |
+| Service                | Linux                                                                                                | macOS                                                           | Windows                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| No core dumps          | SPC: RLIMIT_CORE 0 and not dumpable, read back                                                       | SPC: RLIMIT_CORE 0                                              | SPC: WER without heap data                                                                 |
+| Readers, injected code | SPC: not dumpable, no tracer, first user namespace                                                   | SPC: PT_DENY_ATTACH under the hardened runtime                  | SPC: access control and debugger check; DLLs from the system, signed by Microsoft          |
+| Network, writes        | SPC: seccomp and Landlock, writes only beneath new output folders, files reserved and held open (§5) | SPC: sandbox denying by default, writes beneath the new folders | the command runs in an AppContainer worker; the parent writes only into what was made (§5) |
+| Memory cap             | RLIMIT_DATA                                                                                          | –                                                               | job memory limit                                                                           |
+| Swap                   | /proc/swaps to dm-crypt, zram without backing_dev                                                    | – (encrypted)                                                   | – (cannot tell)                                                                            |
+| Terminal, signals      | termios, sigaction; the filter allows terminal ioctls only                                           | termios, sigaction; the controlling terminal given up at start  | console modes, console control handler, in the parent                                      |
+| Files                  | create-new 0600/0700, staging beside, link or rename within one folder                               | same                                                            | same, by the parent                                                                        |
 
 Measures and read-backs: `THREAT-MODEL.md` and `design/platform/protections.json`.
 
@@ -234,19 +234,24 @@ sequenceDiagram
   participant O as os
   participant G as gate
   participant C as command
-  M->>O: RLIMIT_CORE 0, PR_SET_DUMPABLE 0, RLIMIT_DATA cap (first lines)
+  M->>O: inherited descriptors closed, RLIMIT_DATA cap; macOS: controlling terminal given up
   M->>M: refuse secret flags in argv, parse options
   M->>C: preflight the outputs
-  C-->>M: needs: output folders, the missing ones made, opened
-  M->>O: no_new_privs, seccomp TSYNC, Landlock
-  O-->>G: read-backs (dumpable, tracer, probes)
+  C-->>M: needs: output folders made new, files reserved and held open
+  M->>O: secret-protection-core isolation, the new folders granted
+  O-->>G: strict check of every protection, open channels only the program's own
   G->>G: startup self-test rows, swap warning, report
-  G-->>C: refuse only if core dumps are not off or a tracer is attached (Linux)
+  G-->>C: refuse before any secret if anything is missing
   C->>C: secrets, library calls, outputs
 ```
 
-macOS: RLIMIT_CORE, PT_DENY_ATTACH, then Seatbelt once the needs are known. Windows:
-SetDefaultDllDirectories, WerSetFlags, the job with its memory cap, then the read-backs.
+On Windows, a secret command runs in a worker: the parent starts secret-protection-core's worker in
+an AppContainer without capabilities before its own isolation, and the whole command runs there;
+every call of the os module the worker makes goes to the parent (`os::relay`), which answers with
+its own console, files and signals, and enters its own isolation where the command asks for it.
+Before that the worker may only make empty files and new folders; after it, it may write only into
+a reserved file or beneath a folder made for the outputs. Debug builds on Unix take the same path
+when `MNEMOCODE_TEST_WORKER=1`, so that the test suite runs through the relay too.
 
 Landlock grants writes only beneath folders made new before the secret: the menu task's folder
 (`design-files` in the folder chosen, `output::preflight_answered`) and a command line's output
@@ -256,8 +261,8 @@ preflight makes a missing parent, with any missing folders above it, before the 
 TS makes them at publication, `private-file.ts:271`), so staging beside the destination and the
 final reservation work as TS. Folders made so stay after a cancel: the restricted process cannot
 remove the folder its rule sits on (Landlock's REMOVE_DIR covers a folder's content only). A command that saves nothing gets no write
-rule, as TS. Write rules need ABI 2 (REFER): on ABI 1 a command that saves applies no Landlock,
-and the Protection line says so (L-LANDLOCK-WRITES). The rules apply on the private screen too
+rule, as TS. Landlock's oldest ABI refuses links and renames between folders, so a publication stays within one
+folder: a staged file beside its name, a folder filled in place or renamed beside it. The rules apply on the private screen too
 (owner, 2026-10-27): re-encode asks its new backup's outputs before the old phrase (TS asks them after
 it, `src/cli/command-options.ts:185`, `re-encode-command.ts:478-488`), when a second Landlock
 restriction rules their folders (`Protection::rule_writes`), and a failed save's new

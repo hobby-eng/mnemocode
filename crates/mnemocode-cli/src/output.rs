@@ -481,7 +481,9 @@ pub(crate) fn checked_outputs(parsed: &mut Parsed) -> Result<Vec<(bool, PathBuf)
 /// read: each made now, a file reserved and held open, a folder made, so that the command needs the
 /// right to write beneath its new folders alone and none beside them (CORE-55). The QR image that
 /// goes with the PDF of one backup is reserved beside it; those of shares, named after the shares
-/// that the secret makes (`shares`), go into a new folder named after the PDF.
+/// that the secret makes (`shares`), go into a new folder named after the PDF. The program makes
+/// the two steps apart (main.rs); the tests take them together.
+#[cfg(test)]
 pub(crate) fn preflight(parsed: &mut Parsed, shares: bool) -> Result<Needs, OutputError> {
     let checked = checked_outputs(parsed)?;
     make_outputs(parsed, checked, shares)
@@ -537,6 +539,11 @@ pub(crate) fn make_outputs(
 pub(crate) fn preflight_answered(parsed: &mut Parsed) -> Result<Needs, OutputError> {
     into_task_folder(parsed)?;
     Ok(parents_of(checked_outputs(parsed)?))
+}
+
+/// The new folder of a task's files in the folder `chosen`, made now, or the one made there before.
+pub(crate) fn task_folder_in(chosen: &str) -> Result<PathBuf, OutputError> {
+    Ok(os::task_folder(&resolved(chosen), TASK_FOLDER)?)
 }
 
 /// Puts each output of `parsed` into the new folder of the task made in its folder, the one made

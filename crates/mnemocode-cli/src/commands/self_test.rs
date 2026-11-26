@@ -223,19 +223,12 @@ fn report_lines(
     beside_mark(mark, indent, &kept, &restored)
 }
 
-/// Runs the self-test: `protection` as this run holds it, then every row of this build.
-pub(crate) fn run(protection: &Protection) -> Result<(), Stop> {
+/// Runs the self-test: every row of this build, which write in the system's temporary folder, then
+/// the isolation that a secret needs, entered with no folder, and whether this system gives it.
+pub(crate) fn run(protection: &mut Protection) -> Result<(), Stop> {
+    os::public_test_data_only();
     let mut report = Report::default();
     let total = seconds_of(|| {
-        report.run("Process protection", &protection.summary(), || {
-            protection.refusal().map_or(Ok(()), |reason| {
-                Err(CheckFailure::Refused {
-                    code: "cli.protection.protection-refused",
-                    message: reason,
-                })
-            })
-        })?;
-        report.run("System sandbox", &protection.report(), || Ok(()))?;
         for row in rows() {
             if row.name() == AFTER_CARDS {
                 for cards in card_checks::ROWS {
@@ -254,6 +247,16 @@ pub(crate) fn run(protection: &Protection) -> Result<(), Stop> {
         report.run("QR beside sheets", detail, qr_beside_sheets)?;
         report.run(CARD_EXPORT.name(), CARD_EXPORT.detail(), || {
             CARD_EXPORT.run(Tier::Full)
+        })?;
+        protection.restrict(&os::Needs::default());
+        report.run("Process protection", &protection.start_report(), || Ok(()))?;
+        report.run("Isolation", &protection.isolation_report(), || {
+            protection.refusal().map_or(Ok(()), |reason| {
+                Err(CheckFailure::Refused {
+                    code: "cli.protection.protection-refused",
+                    message: reason,
+                })
+            })
         })?;
         Ok::<_, CheckFailure>(())
     })?;

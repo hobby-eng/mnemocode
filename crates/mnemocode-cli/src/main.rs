@@ -1,8 +1,8 @@
 //! The `mnemocode` executable: the command line and the start menu over the libraries; process
 //! protections, terminal and files live in `os` (ARCHITECTURE.md §5).
 //!
-//! Order of a run: core dumps off and the memory cap first; outputs checked and their folders made
-//! before the protections are restricted and the seed phrase is asked.
+//! Order of a run: inherited descriptors closed and the memory cap first; outputs checked and their
+//! folders made, then the isolation, before the seed phrase is asked.
 
 mod args;
 mod commands;
@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use crate::commands::{Run, VERSION, help, self_test};
 use crate::gate::Stop;
-use crate::os::{Environment, Needs, Protection};
+use crate::os::{Environment, Protection};
 
 /// Every block the program frees is wiped first, the copies dependencies make of a secret included.
 #[global_allocator]
@@ -160,11 +160,8 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
     let command = commands::named(command).ok_or(NoSuchCommand)?;
     let mut parsed = args::parse_arguments(rest)?;
     commands::check_options(command, &parsed)?;
+    // The self-test isolates itself after its rows, which write in the temporary folder.
     if let Run::SelfTest(run) = command.run {
-        protection.restrict(&Needs {
-            folders: vec![os::temporary_folder()],
-            ..Needs::default()
-        });
         return run(protection);
     }
     if command.name != "qr-hide" {
@@ -190,7 +187,11 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
         output::parents_of(checked)
     };
     needs.answers_name_folders = answers_name_folders;
-    protection.restrict(&needs);
+    // The isolation is for the process that handles a secret; the others save into the folders they
+    // name as before.
+    if command.secret {
+        protection.restrict(&needs);
+    }
     let body = |protection: &mut Protection| match command.run {
         Run::Options(run) => run(&parsed),
         Run::Ruling(run) => run(&parsed, protection),
@@ -205,19 +206,79 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
 }
 
 fn main() -> ExitCode {
+    // A worker that its parent started for a secret command: it runs the parent's command line,
+    // every call of the os module made to the parent, and ends with it.
+    if os::serve_as_worker(worker_main) {
+        return ExitCode::SUCCESS;
+    }
     let mut protection = Protection::start();
     os::handle_signals();
     terminal::init(Environment::read());
-    let argv: Vec<String> = os::arguments()
+    let argv = arguments();
+    if os::wants_worker() && reads_secret(&argv) {
+        return ExitCode::from(in_worker(&mut protection));
+    }
+    ExitCode::from(run(&argv, &mut protection))
+}
+
+/// The command line of the worker: the parent's, with its environment and its protection.
+fn worker_main() -> u8 {
+    let mut protection = Protection::start();
+    terminal::init(Environment::read());
+    run(&arguments(), &mut protection)
+}
+
+/// The arguments after the program's name, as text.
+fn arguments() -> Vec<String> {
+    os::arguments()
         .into_iter()
         .map(|argument| argument.to_string_lossy().into_owned())
-        .collect();
+        .collect()
+}
+
+/// Whether `argv` runs a command that reads a secret, not its help.
+fn reads_secret(argv: &[String]) -> bool {
+    let Some((name, rest)) = argv.split_first() else {
+        return false;
+    };
+    commands::named(name).is_some_and(|command| command.secret)
+        && !rest
+            .iter()
+            .any(|argument| HELP_FLAGS.contains(&argument.as_str()))
+}
+
+/// Runs the command line in a worker; the exit status. The worker shows its own messages; this
+/// process says only why a worker did not start or stopped, and what stayed.
+fn in_worker(protection: &mut Protection) -> u8 {
+    let status = match os::run_in_worker(protection) {
+        os::WorkerEnd::Exited(status) => return status,
+        os::WorkerEnd::NotStarted(reason) => {
+            terminal::failure(&reason);
+            1
+        }
+        os::WorkerEnd::Stopped {
+            reason,
+            left,
+            unused,
+        } => {
+            terminal::failure(&format!(
+                "The process that did the work stopped before it was done ({}).",
+                terminal::printable(&reason)
+            ));
+            report_left(left, unused);
+            1
+        }
+    };
+    os::restore();
+    os::cleanup_done();
+    status
+}
+
+/// Runs the command line `argv`; the exit status, once its messages are shown.
+fn run(argv: &[String], protection: &mut Protection) -> u8 {
     // An ending signal that arrived during the command ends it so, whatever it returned: a read
     // it interrupted reports nothing of its own.
-    let ended = match (
-        run_command_line(&argv, &mut protection),
-        os::pending_signal(),
-    ) {
+    let ended = match (run_command_line(argv, protection), os::pending_signal()) {
         (Err(Stop::Signal(signal)), _) | (_, Some(signal)) => Err(Stop::Signal(signal)),
         (ended, None) => ended,
     };
@@ -250,6 +311,15 @@ fn main() -> ExitCode {
         terminal::failure(&output::OutputError::ResultNotWritten(error.to_string()).to_string());
         status = 1;
     }
+    report_left(left, unused);
+    os::restore();
+    os::cleanup_done();
+    status
+}
+
+/// Names the staging folders that could not be removed, and what was made before the seed phrase
+/// and stayed.
+fn report_left(left: Vec<std::path::PathBuf>, unused: Vec<os::LeftPrepared>) {
     for folder in left {
         terminal::notice(
             &format!(
@@ -278,7 +348,4 @@ fn main() -> ExitCode {
             terminal::NoticeKind::Warning,
         );
     }
-    os::restore();
-    os::cleanup_done();
-    ExitCode::from(status)
 }

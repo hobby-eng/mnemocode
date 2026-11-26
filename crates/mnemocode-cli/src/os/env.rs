@@ -11,9 +11,24 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// The program's arguments after its own name, as the system gave them.
+/// Whether an AppImage's runtime started this program: it sets `APPIMAGE` to the image's path.
+#[cfg(unix)]
+pub(super) fn in_appimage() -> bool {
+    std::env::var_os("APPIMAGE").is_some()
+}
+
+/// The program's arguments after its own name, as the system gave them; in a worker, the
+/// parent's.
 pub(crate) fn arguments() -> Vec<OsString> {
+    if let Some((arguments, _)) = super::relay::sent() {
+        return arguments.clone();
+    }
     std::env::args_os().skip(1).collect()
+}
+
+/// Whether the tests ask for each secret command to run in a worker on Unix (relay.rs).
+pub(super) fn test_worker() -> bool {
+    std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1")
 }
 
 /// The environment variables the command line reads, read once.
@@ -46,8 +61,11 @@ pub(crate) const FOR_MENU: &str = "MNEMOCODE_MENU";
 const COLOUR_SETTINGS: [&str; 3] = ["NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE"];
 
 impl Environment {
-    /// Reads the variables.
+    /// Reads the variables; in a worker, the parent's.
     pub(crate) fn read() -> Self {
+        if let Some((_, environment)) = super::relay::sent() {
+            return environment.clone();
+        }
         let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
         let [no_color, clicolor, clicolor_force] = COLOUR_SETTINGS;
         Self {

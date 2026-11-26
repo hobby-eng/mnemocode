@@ -551,7 +551,7 @@ fn asked_new_backup(
                     let prepared = prepare_encode(&fresh)?;
                     if !*ruled {
                         protection.rule_writes(&needs.folders);
-                        show_protection(&protection.report());
+                        crate::gate::isolated(protection)?;
                         *ruled = true;
                     }
                     warn_of_cloud_copies(&fresh);
