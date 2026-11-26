@@ -230,10 +230,10 @@ impl Relay<'_> {
         }
     }
 
-    /// Clears and leaves the private screen and shows the cursor where a worker that stopped left
-    /// them so, before main's messages; a worker that ended well left nothing.
+    /// Clears and leaves the private screen where a worker that stopped left it up, before main's
+    /// messages; a worker that ended well left nothing.
     fn give_back_screen(&mut self) {
-        for (stream, bytes) in self.screen.left_set() {
+        if let Some((stream, bytes)) = self.screen.left_up() {
             let _written = console::system::write_all(stream, bytes);
         }
     }
