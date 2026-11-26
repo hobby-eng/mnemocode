@@ -522,7 +522,9 @@ folder empty, and MnemoCode names it.
 ## Files named on the command line
 
 Each output that the options name is made before the seed phrase is read: a file empty, private
-and held open, a folder new and private. On Linux no folder is then open to writing but the new
+and held open, a folder new and private. Where the drive keeps no private permissions (FAT32 or
+exFAT, an external drive on macOS), a warning names that file or folder before the seed phrase. On
+Linux no folder is then open to writing but the new
 ones, and the result is written into what was made for it. The QR images that go with the PDF of
 shares (`--card-qr-png`), whose names come from the shares, go into a new folder named after the
 PDF, such as `shares-qr-codes`, as `4BBF-1-1-qr.png` and so on; the image of one backup's sheet is

@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::files::{FileError, Identity, identity_of, private_file};
+#[cfg(target_os = "macos")]
+use super::macos::owners_ignored;
 
 // In a worker what was made is the parent's, which runs each public call here (relay.rs).
 use super::relay::{in_parent, parent};
@@ -301,25 +303,35 @@ pub(crate) fn not_private() -> Vec<PathBuf> {
         .iter()
         .filter(|entry| match &entry.made {
             Made::Folder { held, .. } | Made::Task { held, .. } => !held.is_private(),
-            Made::File(file) => !file_is_private(file, &entry.path),
+            Made::File(file) => !file_is_private(file),
         })
         .map(|entry| entry.path.clone())
         .collect()
 }
 
 /// Whether the reserved `file` kept the owner-only mode it was made with: a drive without Unix
-/// modes gives it the mount's.
+/// modes gives it the mount's, and on macOS an external drive ignores owners. An access list it
+/// took from its folder is not read (SECURITY.md).
 #[cfg(unix)]
-fn file_is_private(file: &File, _path: &Path) -> bool {
+fn file_is_private(file: &File) -> bool {
+    use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
     file.metadata()
         .is_ok_and(|status| status.permissions().mode() & 0o077 == 0)
+        && !owners_ignored(file.as_raw_fd())
 }
 
-/// Whether the drive of the reserved file `path` keeps access lists, so that it has its folder's.
+/// Elsewhere a mount without owners shows in the mode.
+#[cfg(all(unix, not(target_os = "macos")))]
+const fn owners_ignored(_descriptor: i32) -> bool {
+    false
+}
+
+/// Whether the drive of the reserved `file` keeps access lists, so that it has its folder's.
 #[cfg(windows)]
-fn file_is_private(_file: &File, path: &Path) -> bool {
-    super::windows::keeps_labels(path).unwrap_or(false)
+fn file_is_private(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    super::windows::handle_keeps_labels(file.as_raw_handle()).unwrap_or(false)
 }
 
 /// Whether the folder `path` holds nothing.

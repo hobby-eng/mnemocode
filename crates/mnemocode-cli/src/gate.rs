@@ -95,16 +95,16 @@ pub(crate) fn isolated(protection: &Protection) -> Result<(), Stop> {
         return Err(Unprotected(reason).into());
     }
     show_protection(&protection.report());
-    warn_of_shared_folders();
+    warn_of_shared_outputs();
     Ok(())
 }
 
 /// Names each folder or file made for the results on a drive that keeps no private permissions.
-fn warn_of_shared_folders() {
+fn warn_of_shared_outputs() {
     for made in crate::os::not_private() {
         notice(
             &format!(
-                "{} is on a drive that keeps no private permissions: other accounts on this computer and anyone who opens the drive can read what is saved there, and may change it.",
+                "{} is on a drive that keeps no private permissions: anyone who opens the drive, on this computer or another, can read and change what is saved there.",
                 printable(&made.to_string_lossy())
             ),
             NoticeKind::Warning,
@@ -138,7 +138,7 @@ pub(crate) fn run_secret(
         return Err(NoPrivateScreen.into());
     }
     show_protection(&protection.report());
-    warn_of_shared_folders();
+    warn_of_shared_outputs();
     if let Some(swap) = unprotected_swap() {
         warning_with_more(&swap, "unencrypted-swap");
     }
