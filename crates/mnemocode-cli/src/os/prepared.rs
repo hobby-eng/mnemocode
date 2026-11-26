@@ -314,24 +314,24 @@ pub(crate) fn not_private() -> Vec<PathBuf> {
 /// took from its folder is not read (SECURITY.md).
 #[cfg(unix)]
 fn file_is_private(file: &File) -> bool {
-    use std::os::fd::AsRawFd;
+    use std::os::fd::AsFd;
     use std::os::unix::fs::PermissionsExt;
     file.metadata()
         .is_ok_and(|status| status.permissions().mode() & 0o077 == 0)
-        && !owners_ignored(file.as_raw_fd())
+        && !owners_ignored(file.as_fd())
 }
 
 /// Elsewhere a mount without owners shows in the mode.
 #[cfg(all(unix, not(target_os = "macos")))]
-const fn owners_ignored(_descriptor: i32) -> bool {
+const fn owners_ignored(_descriptor: std::os::fd::BorrowedFd<'_>) -> bool {
     false
 }
 
 /// Whether the drive of the reserved `file` keeps access lists, so that it has its folder's.
 #[cfg(windows)]
 fn file_is_private(file: &File) -> bool {
-    use std::os::windows::io::AsRawHandle;
-    super::windows::handle_keeps_labels(file.as_raw_handle()).unwrap_or(false)
+    use std::os::windows::io::AsHandle;
+    super::windows::handle_keeps_labels(file.as_handle()).unwrap_or(false)
 }
 
 /// Whether the folder `path` holds nothing.

@@ -99,12 +99,13 @@ pub(crate) fn isolated(protection: &Protection) -> Result<(), Stop> {
     Ok(())
 }
 
-/// Names each folder or file made for the results on a drive that keeps no private permissions.
+/// Names each folder or file made for the results that others may reach: on a drive that keeps no
+/// private permissions, or on macOS also below a folder that lets others in.
 fn warn_of_shared_outputs() {
     for made in crate::os::not_private() {
         notice(
             &format!(
-                "{} is on a drive that keeps no private permissions: anyone who opens the drive, on this computer or another, can read and change what is saved there.",
+                "{} is not private to your account: other accounts, or anyone who opens its drive, may read and change what is saved there.",
                 printable(&made.to_string_lossy())
             ),
             NoticeKind::Warning,

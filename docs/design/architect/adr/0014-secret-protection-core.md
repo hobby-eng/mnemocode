@@ -50,12 +50,12 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   Unix. The parent opens only paths on local drives for the worker (no share, device or mapped
   drive, which its network would reach), lets it make only files of the kinds MnemoCode writes
   (.txt, .pdf, .png, .jpg, .jpeg, .age), and passes on to the console only text and the kinds of
-  sequence the program writes: colours and styles, cursor moves up, down and right, erasing, and
-  the private screen (no OSC, which sets the clipboard and the title); a worker that stops with
-  the private screen up has it cleared and left by the parent, so a phrase shown there does not
-  stay. The program file must let ALL RESTRICTED APPLICATION
-  PACKAGES read and run it, as Program Files does; elsewhere `icacls <mnemocode.exe> /grant
-  *S-1-15-2-2:RX` on the file alone, as a grant on its folder would reach what is saved there.
+  sequence the program writes: colours and styles, cursor moves, erasing, and the private screen
+  (no OSC, which sets the clipboard and the title); a worker that stops with the private screen up
+  has it cleared and left by the parent, so a phrase shown there does not stay. The program file
+  must let ALL RESTRICTED APPLICATION PACKAGES read and run it, as Program Files does; elsewhere
+  `icacls <mnemocode.exe> /grant *S-1-15-2-2:RX` on the file alone, as a grant on its folder would
+  reach what is saved there.
 - Linux and macOS run the command in its own process. Debug builds on Unix run it in a worker when
   `MNEMOCODE_TEST_WORKER=1`, so that the whole test suite passes through the relay too.
 
