@@ -1,6 +1,6 @@
-//! The gate before a command's first secret (protections.md decision 1): the protections are
-//! restricted and read back, and a secret is refused only while core dumps are on or a tracer is
-//! attached; anything else the system refused is reported as a warning on the private screen.
+//! The gate before a command's first secret (protections.md decision 1): the isolation is entered
+//! and checked, and a secret is refused where it did not hold or a step of the start failed;
+//! anything else the system refused is reported as a warning on the private screen.
 
 use std::fmt;
 
@@ -10,7 +10,9 @@ use crate::args::{Parsed, is_on};
 use crate::input::assert_terminal;
 use crate::os::{Protection, Signal, unprotected_swap};
 use crate::output::{report_renamed, warn_of_cloud_copies};
-use crate::terminal::{Interrupted, PrivateScreen, show_protection, warning_with_more};
+use crate::terminal::{
+    Interrupted, NoticeKind, PrivateScreen, notice, printable, show_protection, warning_with_more,
+};
 
 /// How a command ended other than done: refused, cancelled by the person, or ended by a signal.
 #[derive(Debug)]
@@ -48,7 +50,7 @@ impl From<Interrupted> for Stop {
     }
 }
 
-/// A secret refused because a protection did not read back.
+/// A secret refused because a protection did not read back or the isolation did not hold.
 #[derive(Debug)]
 pub(crate) struct Unprotected(pub(crate) String);
 
@@ -62,7 +64,7 @@ impl std::error::Error for Unprotected {}
 
 impl Refusal for Unprotected {
     fn code(&self) -> &'static str {
-        "cli.protection.mnemo-code-could-not-switch-off-core-dumps"
+        "cli.protection.unprotected"
     }
 }
 
@@ -83,6 +85,31 @@ impl std::error::Error for NoPrivateScreen {}
 impl Refusal for NoPrivateScreen {
     fn code(&self) -> &'static str {
         "cli.protection.private-screen-required"
+    }
+}
+
+/// After the isolation that a command's answers waited for: the secret refused where it did not
+/// hold, else what protects the process shown.
+pub(crate) fn isolated(protection: &Protection) -> Result<(), Stop> {
+    if let Some(reason) = protection.refusal() {
+        return Err(Unprotected(reason).into());
+    }
+    show_protection(&protection.report());
+    warn_of_shared_outputs();
+    Ok(())
+}
+
+/// Names each folder or file made for the results that others may reach: on a drive that keeps no
+/// private permissions, and on macOS also a folder below one that lets others in.
+fn warn_of_shared_outputs() {
+    for made in crate::os::not_private() {
+        notice(
+            &format!(
+                "{} is not private to your account: other accounts, or anyone who opens its drive, may read and change what is saved there.",
+                printable(&made.to_string_lossy())
+            ),
+            NoticeKind::Warning,
+        );
     }
 }
 
@@ -112,6 +139,7 @@ pub(crate) fn run_secret(
         return Err(NoPrivateScreen.into());
     }
     show_protection(&protection.report());
+    warn_of_shared_outputs();
     if let Some(swap) = unprotected_swap() {
         warning_with_more(&swap, "unencrypted-swap");
     }

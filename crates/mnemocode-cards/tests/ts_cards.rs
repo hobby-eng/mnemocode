@@ -342,6 +342,7 @@ fn facts_of(recorded: &Value) -> HeirSheetFacts {
             HeirBackup::Encoded {
                 form: Form::named(backup["format"].as_str().expect("a form")).expect("a form"),
                 words: size("words"),
+                repair: 0,
             }
         } else {
             HeirBackup::Shares {

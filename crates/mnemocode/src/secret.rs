@@ -2,6 +2,9 @@
 //! size, locked where the system allows, never grown and wiped on drop; the zeroing allocator,
 //! which wipes copies made by dependencies and the WebAssembly glue; and the stack scrub the
 //! binding runs after each secret call. Owners have no `Display` and print `[<Label>: redacted]`.
+//! Bytes and text lie in secret-protection-core's buffers (the owner's choice, 2026-11-26): on
+//! Linux the kernel's secret memory where it gives it, else locked pages; typed vectors keep this
+//! crate's own locked storage, as that crate holds bytes only.
 
 mod allocator;
 mod normalization;
@@ -10,11 +13,12 @@ mod storage;
 
 use std::fmt;
 use std::ops::{Deref, DerefMut};
-use zeroize::Zeroize;
+
+use secret_protection_core::{Secret, WorkArea};
+use zeroize::{Zeroize, Zeroizing};
 
 pub(crate) use storage::SecretU16s;
 pub use storage::SecretVec;
-use storage::Storage;
 
 pub use allocator::ZeroingAllocator;
 pub(crate) use normalization::Nfkd;
@@ -22,10 +26,11 @@ pub use pages::any_lock_refused;
 
 use crate::refusal::Refusal;
 
-/// The bytes of the stack that [`scrub_stack`] overwrites: the deepest secret entry, the QR reader,
-/// leaves data some 77 KiB down, so this keeps about two thirds more. The `wasm` gate measures
-/// every self-check row on each build and refuses one that reaches this size (ARCHITECTURE.md §6).
-pub const STACK_SCRUB_BYTES: usize = 128 * 1024;
+/// The bytes of the stack that [`scrub_stack`] overwrites, secret-protection-core's: the deepest
+/// secret entry, the QR reader, leaves data some 77 KiB down, so this keeps about two thirds more.
+/// The `wasm` gate measures every self-check row on each build and refuses one that reaches this
+/// size (ARCHITECTURE.md §6).
+pub const STACK_SCRUB_BYTES: usize = secret_protection_core::CLEARED_STACK_BYTES;
 
 /// A secret did not fit the buffer reserved for it: the reserved size was computed too small.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,20 +50,28 @@ impl Refusal for CapacityExceeded {
     }
 }
 
+/// The system did not give the memory a secret needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoMemory;
+
+impl fmt::Display for NoMemory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The system did not give the memory this secret needs.")
+    }
+}
+
+impl std::error::Error for NoMemory {}
+
 /// Writes a secret into the buffer of a [`SecretBytes`] being built, never past its reserved size,
 /// so that the buffer never moves and leaves no copy behind.
 pub struct Filler<'a> {
-    bytes: &'a mut Vec<u8>,
+    secret: &'a mut Secret,
 }
 
 impl Filler<'_> {
     /// Appends `bytes`; refused, with nothing appended, when they do not fit.
     pub fn extend(&mut self, bytes: &[u8]) -> Result<(), CapacityExceeded> {
-        if bytes.len() > self.remaining() {
-            return Err(CapacityExceeded);
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
+        self.secret.push(bytes).map_err(|_| CapacityExceeded)
     }
 
     /// Appends one byte; refused when the buffer is full.
@@ -68,12 +81,52 @@ impl Filler<'_> {
 
     /// The bytes written so far, to read back while filling.
     pub fn written(&self) -> &[u8] {
-        self.bytes
+        self.secret.as_bytes()
     }
 
     /// How many more bytes fit.
     pub fn remaining(&self) -> usize {
-        self.bytes.capacity() - self.bytes.len()
+        self.secret.capacity() - self.secret.as_bytes().len()
+    }
+}
+
+/// Where the bytes of a [`SecretBytes`] lie.
+enum Store {
+    /// secret-protection-core's buffer: the kernel's secret memory or locked pages, as given.
+    Kept(Secret),
+    /// A work area of secret-protection-core asked for with a refusal possible, and how many of
+    /// its bytes the secret uses; rare, so kept apart to keep every owner small.
+    Area(Box<(WorkArea, usize)>),
+    /// Too large for the lock budget: wiped when dropped, never locked.
+    Large(Box<Zeroizing<Vec<u8>>>),
+}
+
+impl Store {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Kept(secret) => secret.as_bytes(),
+            Self::Area(area) => area.0.as_slice().get(..area.1).unwrap_or_default(),
+            Self::Large(bytes) => bytes,
+        }
+    }
+
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        match self {
+            Self::Kept(secret) => secret.as_mut_bytes(),
+            Self::Area(area) => {
+                let (area, length) = &mut **area;
+                area.as_mut_slice().get_mut(..*length).unwrap_or_default()
+            }
+            Self::Large(bytes) => bytes,
+        }
+    }
+
+    fn is_locked(&self) -> bool {
+        match self {
+            Self::Kept(secret) => secret.is_locked(),
+            Self::Area(area) => area.0.is_locked(),
+            Self::Large(_) => false,
+        }
     }
 }
 
@@ -81,26 +134,44 @@ impl Filler<'_> {
 /// reserved at its final size and locked before anything is written into it; the bytes may change
 /// in place but never grow; on drop they are wiped, then the pages are unlocked.
 pub struct SecretBytes {
-    bytes: Storage<u8>,
+    bytes: Store,
     label: &'static str,
 }
 
 impl SecretBytes {
+    /// Records `secret` for the lock warning where the system did not lock it.
+    fn note_lock(secret: &Secret) {
+        if secret.capacity() > 0 && !secret.is_locked() {
+            pages::record_refusal();
+        }
+    }
+
+    /// The owner of `secret`; a buffer the system did not lock is recorded for the lock warning.
+    fn kept(label: &'static str, secret: Secret) -> Self {
+        Self::note_lock(&secret);
+        Self {
+            bytes: Store::Kept(secret),
+            label,
+        }
+    }
+
     /// Bytes that `fill` writes into a buffer of `capacity` bytes, locked first. A `fill` that fails
-    /// leaves what it wrote to be wiped here; it never writes past `capacity`.
+    /// leaves what it wrote to be wiped here; it never writes past `capacity`. The lock is recorded
+    /// before the fill, so that a fill that fails still brings the lock warning.
     pub fn build<E>(
         label: &'static str,
         capacity: usize,
         fill: impl FnOnce(&mut Filler<'_>) -> Result<(), E>,
     ) -> Result<Self, E> {
-        let mut built = Self {
-            bytes: Storage::new(Vec::with_capacity(capacity)),
-            label,
-        };
+        let mut secret = Secret::with_capacity(capacity);
+        Self::note_lock(&secret);
         fill(&mut Filler {
-            bytes: &mut built.bytes.values,
+            secret: &mut secret,
         })?;
-        Ok(built)
+        Ok(Self {
+            bytes: Store::Kept(secret),
+            label,
+        })
     }
 
     /// A copy of `bytes` in a buffer reserved at their size and locked before the copy is written.
@@ -110,47 +181,61 @@ impl SecretBytes {
         copy
     }
 
-    /// Fallibly reserves a wiped owner before filling a potentially large buffer.
-    /// Allocation failure returns the allocator error without exposing contents.
-    pub fn try_zeroed(
-        label: &'static str,
-        length: usize,
-    ) -> Result<Self, std::collections::TryReserveError> {
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(length)?;
-        let mut bytes = Storage::new(bytes);
-        bytes.values.resize(length, 0);
-        Ok(Self { bytes, label })
+    /// `length` zero bytes, wiped when dropped, refused where the system does not give the memory:
+    /// for a buffer whose size a person's answer sets.
+    pub fn try_zeroed(label: &'static str, length: usize) -> Result<Self, NoMemory> {
+        let area = WorkArea::new(length).ok_or(NoMemory)?;
+        if length > 0 && !area.is_locked() {
+            pages::record_refusal();
+        }
+        Ok(Self {
+            bytes: Store::Area(Box::new((area, length))),
+            label,
+        })
     }
-    /// Fallibly copies bytes into a locked-where-available wiped owner.
-    pub fn try_copy_of(
-        label: &'static str,
-        bytes: &[u8],
-    ) -> Result<Self, std::collections::TryReserveError> {
+
+    /// A copy of `bytes`, refused where the system does not give the memory.
+    pub fn try_copy_of(label: &'static str, bytes: &[u8]) -> Result<Self, NoMemory> {
         let mut owner = Self::try_zeroed(label, bytes.len())?;
         owner.copy_from_slice(bytes);
         Ok(owner)
     }
+
     /// Bytes too large for the lock budget, such as a drawn page: kept where they are and wiped on
     /// drop, never locked, so that the lock warning does not speak of them.
     pub fn large(label: &'static str, bytes: Vec<u8>) -> Self {
         Self {
-            bytes: Storage::large(bytes),
+            bytes: Store::Large(Box::new(Zeroizing::new(bytes))),
             label,
         }
     }
 
     /// `length` zero bytes in a locked buffer, for a secret written in place afterwards.
     pub fn zeroed(label: &'static str, length: usize) -> Self {
-        let mut bytes = Storage::new(Vec::with_capacity(length));
-        bytes.values.resize(length, 0);
-        Self { bytes, label }
+        Self::kept(label, Secret::zeroed(length))
+    }
+
+    /// Wipes the bytes, which are none after.
+    fn wipe(&mut self) {
+        match &mut self.bytes {
+            Store::Kept(secret) => secret.truncate(0),
+            Store::Area(area) => {
+                area.0.as_mut_slice().zeroize();
+                area.1 = 0;
+            }
+            Store::Large(bytes) => bytes.zeroize(),
+        }
     }
 
     /// Bytes reserved by this allocation, for a host's live-buffer budget.
     /// This may exceed the slice length for a large buffer supplied by a host.
     pub fn reserved_bytes(&self) -> usize {
-        self.bytes.values.capacity()
+        match &self.bytes {
+            Store::Kept(secret) => secret.capacity(),
+            Store::Area(area) if area.1 == 0 => 0,
+            Store::Area(area) => area.0.as_slice().len(),
+            Store::Large(bytes) => bytes.capacity(),
+        }
     }
 
     /// Whether the operating system keeps these bytes out of swap.
@@ -168,14 +253,14 @@ impl Deref for SecretBytes {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
-        &self.bytes.values
+        self.bytes.bytes()
     }
 }
 
 impl DerefMut for SecretBytes {
     /// The bytes to change in place; as a slice they cannot grow out of their locked buffer.
     fn deref_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes.values
+        self.bytes.bytes_mut()
     }
 }
 
@@ -209,15 +294,11 @@ impl SecretText {
         }
     }
 
-    /// Adopt UTF-8 text without copying and request its allocation's page hold.
-    /// The caller's earlier preparation is not retroactively protected.
+    /// Takes `text`: copied into a secret buffer, then the string wiped, its whole allocation, and
+    /// dropped, also without the zeroing allocator. Copies the caller made earlier are its own.
     pub fn take(label: &'static str, text: String) -> Self {
-        Self {
-            bytes: SecretBytes {
-                label,
-                bytes: Storage::new(text.into_bytes()),
-            },
-        }
+        let text = Zeroizing::new(text);
+        Self::copy_of(label, &text)
     }
 
     /// The bytes as text, in the same buffer and under the same lock; bytes that are not UTF-8 come
@@ -251,8 +332,9 @@ impl Clone for SecretText {
     }
 }
 impl Zeroize for SecretText {
+    /// Wipes the text, which is empty after.
     fn zeroize(&mut self) {
-        self.bytes.bytes.values.zeroize();
+        self.bytes.wipe();
     }
 }
 impl AsRef<str> for SecretText {
@@ -318,8 +400,7 @@ impl TextFiller<'_, '_> {
 pub fn probe_lock(bytes: usize) -> bool {
     // Reserved and released here, nothing written into it; a refusal is not recorded as one of a
     // secret's.
-    let probe: Vec<u8> = Vec::with_capacity(bytes);
-    pages::LockedPages::probe(probe.as_ptr(), probe.capacity()).is_locked()
+    bytes > 0 && Secret::locked(bytes).is_ok()
 }
 
 /// How every owner of a secret prints itself: `[<Label>: redacted]`.
@@ -342,10 +423,15 @@ pub fn equal_bytes(left: &[u8], right: &[u8]) -> bool {
 
 /// Overwrites [`STACK_SCRUB_BYTES`] of the stack below the caller, where the calls it made left
 /// copies that their owners never wiped (the bip39 crate's PBKDF2 pads, HMAC states and returned
-/// arrays), with zeroize's own `zeroize_stack`. Only what lies below the caller is reached: the
-/// work must run in a function that is never inlined into it, as the binding's `after_secret`
-/// runs it (ARCHITECTURE.md §6).
+/// arrays), with secret-protection-core's `clear_stack`. Only what lies below the caller is
+/// reached: the work must run in a function that is never inlined into it, as the binding's
+/// `after_secret` runs it (ARCHITECTURE.md §6). On WebAssembly that crate writes nothing, as it
+/// cannot tell how much stack lies below; the binding's stack is known and the `wasm` gate checks
+/// it, so zeroize's `zeroize_stack` writes it there.
 pub fn scrub_stack() {
+    #[cfg(not(target_arch = "wasm32"))]
+    secret_protection_core::clear_stack();
+    #[cfg(target_arch = "wasm32")]
     zeroize::zeroize_stack::<STACK_SCRUB_BYTES>();
 }
 
@@ -399,24 +485,25 @@ mod tests {
     }
 
     #[test]
-    fn adopted_text_keeps_its_allocation_and_clones_into_a_separate_owner() {
+    fn taken_text_moves_into_a_secret_buffer_and_clones_into_a_separate_owner() {
         let mut prepared = String::with_capacity(128);
         prepared.push_str("public fixture é");
         let pointer = prepared.as_ptr();
-        let mut adopted = SecretText::take("Fixture", prepared);
-        assert_eq!(adopted.as_bytes().as_ptr(), pointer);
-        let cloned = adopted.clone();
+        let mut taken = SecretText::take("Fixture", prepared);
+        // Copied into a buffer of secret-protection-core; the string's own was wiped when freed.
+        assert_ne!(taken.as_bytes().as_ptr(), pointer);
+        let kept = taken.as_bytes().as_ptr();
+        let cloned = taken.clone();
         assert_eq!(cloned.as_str(), "public fixture é");
-        assert_ne!(cloned.as_bytes().as_ptr(), pointer);
+        assert_ne!(cloned.as_bytes().as_ptr(), kept);
         if probe_lock(128) {
-            assert!(adopted.is_locked());
+            assert!(taken.is_locked());
             assert!(cloned.is_locked());
         }
-        adopted.zeroize();
-        assert_eq!(adopted.as_str(), "");
-        assert_eq!(adopted.as_bytes().as_ptr(), pointer);
+        taken.zeroize();
+        assert_eq!(taken.as_str(), "");
         assert_eq!(cloned.as_str(), "public fixture é");
-        assert_eq!(format!("{adopted:?}"), "[Fixture: redacted]");
+        assert_eq!(format!("{taken:?}"), "[Fixture: redacted]");
     }
 
     #[test]

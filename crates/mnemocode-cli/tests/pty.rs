@@ -492,8 +492,9 @@ fn menu_seedshift_dates_are_asked_after_the_settings_and_cancel_privately() {
         session.wait_for("Use Seedshift?");
         session.press(version);
         // Either Seedshift can be split: shares come next, and the dates only once every setting
-        // is answered and the folders are closed to writing.
-        shown_on_the_screen_only(&mut session);
+        // is answered and the folders are closed to writing. Only MnemoCode Seedshift takes
+        // repair words.
+        shown_on_the_screen_only(&mut session, version == "1");
         session.wait_for("DD-MM-YYYY, separated by spaces):");
         session.wait_for(" back · ");
         let written = session.written();
@@ -550,9 +551,14 @@ fn configure_rejects_conflicting_options_and_requires_private_input() {
     }
 }
 
-/// A new backup's settings after Seedshift: no shares, no sheet for heirs, and where it is saved
-/// the screen only (printable cards, ticked by default, unticked), with no QR code.
-fn shown_on_the_screen_only(session: &mut Session) {
+/// A new backup's settings after Seedshift: no repair words where `repair` says they are asked
+/// (codes of one word each, not in the Original Seedshift), no shares, no sheet for heirs, and where
+/// it is saved the screen only (printable cards, ticked by default, unticked), with no QR code.
+fn shown_on_the_screen_only(session: &mut Session, repair: bool) {
+    if repair {
+        session.wait_for("Add repair words?");
+        session.press("1");
+    }
     session.wait_for("Split it into Shamir shares?");
     session.press("1");
     session.wait_for("Instructions for your heirs?");
@@ -587,7 +593,7 @@ fn escape_in_a_new_backup_goes_back_to_its_first_question_and_cancels_there() {
 fn the_old_backup_is_not_asked_under_the_heading_of_the_new_one() {
     let mut session = at_the_second_question_of_a_new_backup();
     session.press("3");
-    shown_on_the_screen_only(&mut session);
+    shown_on_the_screen_only(&mut session, true);
     session.wait_for("Enter the encoded seed phrase, a record or the path of a text file:");
     let written = session.written();
     let last_page = written.rsplit("\x1b[2J").next().expect("a page");
@@ -661,6 +667,16 @@ fn an_ending_signal_stops_a_save_before_it_is_published() {
 
 #[test]
 fn a_question_refuses_one_byte_past_its_limit_and_takes_an_answer_at_it() {
+    // recover-word asks first whether a list may be kept, as its isolation comes before the words.
+    let at_the_question = |args: &[&str], question: &str| {
+        let mut session = Session::start(PROGRAM, args);
+        if args[0] == "recover-word" {
+            session.wait_for("Save a list of the candidates if too many fit to show?");
+            session.press("1");
+        }
+        session.wait_for(question);
+        session
+    };
     for (args, question, limit) in [
         (
             vec!["decode", "--ask-secrets", "--mode", "direct"],
@@ -673,14 +689,12 @@ fn a_question_refuses_one_byte_past_its_limit_and_takes_an_answer_at_it() {
             32 * 1024,
         ),
     ] {
-        let mut past = Session::start(PROGRAM, &args);
-        past.wait_for(question);
+        let mut past = at_the_question(&args, question);
         past.press(&"a".repeat(limit + 1));
         past.wait_for(&format!("An answer is longer than {limit} bytes"));
         past.press("\x03");
         past.end();
-        let mut at = Session::start(PROGRAM, &args);
-        at.wait_for(question);
+        let mut at = at_the_question(&args, question);
         at.press(&"a".repeat(limit));
         at.press("\r");
         // Asked again, for what the answer is and not for its length.

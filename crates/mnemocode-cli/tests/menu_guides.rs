@@ -141,6 +141,9 @@ fn codes_typed_after_cards_are_read_whole() {
     session.wait_for("Enter the encoded seed phrase");
     session.wait_for_answer_keys();
     session.press(&format!("{}6027\r", "7684".repeat(23)));
+    // 24 codes could also be 21 or 18 words with repair words.
+    session.wait_for("Do these codes end with repair words?");
+    session.press("1");
     session.wait_for("24. art");
     session.wait_for("Press Enter to clear this screen.");
     session.press("\r");

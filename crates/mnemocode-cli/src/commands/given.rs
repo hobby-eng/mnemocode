@@ -7,6 +7,7 @@ use std::fmt;
 use std::path::Path;
 
 use mnemocode::backup::Backup;
+use mnemocode::backup::record::Layout;
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::bip39::sizes::{WORD_COUNTS, word_counts_text};
 use mnemocode::dates::answer::DatesAnswer;
@@ -14,8 +15,11 @@ use mnemocode::dates::{DATE_FORMAT_TEXT, Date, maximum_dates, parse_date};
 use mnemocode::forms::Form;
 use mnemocode::forms::hints::BIP39;
 use mnemocode::modes::{DateWords, Mode};
-use mnemocode::recovery::reading::{BackupReading, ReadingRules, mode_conflict_of};
+use mnemocode::recovery::reading::{
+    BackupReading, ReadingError, ReadingRules, RepairReport, mode_conflict_of,
+};
 use mnemocode::refusal::Refusal;
+use mnemocode::repair::{Redundancy, places_text};
 use mnemocode::secret::{SecretText, SecretVec};
 use mnemocode::text::numbers::WholeRange;
 use mnemocode::text::words::list_in_words;
@@ -102,6 +106,12 @@ pub(crate) enum GivenError {
     Format,
     /// A mode that is none.
     Mode,
+    /// --repair with a number other than 3 or 6.
+    Repair,
+    /// --repair that the record contradicts: the repair words the record names, none for MNC1.
+    RepairConflict(Option<usize>),
+    /// Codes too few or too many for repair words: how many there are.
+    RepairCount(usize),
 }
 
 impl fmt::Display for GivenError {
@@ -140,6 +150,20 @@ impl fmt::Display for GivenError {
                     list_in_words(&names, "or")
                 )
             }
+            Self::Repair => {
+                f.write_str("--repair takes 3 or 6, the repair words the codes end with.")
+            }
+            Self::RepairConflict(Some(named)) => write!(
+                f,
+                "The record names {named} repair words; --repair says otherwise."
+            ),
+            Self::RepairConflict(None) => {
+                f.write_str("An MNC1 record has no repair words; leave out --repair.")
+            }
+            Self::RepairCount(count) => write!(
+                f,
+                "These are {count} codes, which no seed phrase and these repair words make; mark an unreadable code with ? in its place."
+            ),
         }
     }
 }
@@ -160,6 +184,9 @@ impl Refusal for GivenError {
             Self::ModeConflict(_) => "cli.input.transform-mode-refused",
             Self::Format => "cli.input.representation-format-one-use-number-name",
             Self::Mode => "cli.input.transformation-mode",
+            Self::Repair => "cli.input.repair-count",
+            Self::RepairConflict(_) => "cli.input.repair-conflict",
+            Self::RepairCount(_) => "cli.input.repair-codes",
         }
     }
 }
@@ -336,14 +363,37 @@ pub(crate) fn backup_from_options(
     seedshift_only: bool,
     mode_known: impl FnOnce(Mode) -> Result<(), Stop>,
 ) -> Result<Backup, Stop> {
+    let text = encoded_input(parsed)?;
+    let words = phrase_words(parsed)?;
+    let repair = repair_option(parsed)?;
     let reading = BackupReading::of(
-        &encoded_input(parsed)?,
+        text.as_str(),
         ReadingRules {
             seedshift_only,
             share_reader: SHARE_READER,
-            words: phrase_words(parsed)?,
+            // The words of a backup with repair words come before the repair words, not last.
+            words: words.filter(|_| repair.is_none()),
         },
     )?;
+    let reading = match (repair, reading.repair(), reading.has_record()) {
+        // --words agrees with the words an MNC2 record names, with --repair or without.
+        (_, Some(named), _) if words.is_some_and(|given| given != named.layout.words) => {
+            return Err(ReadingError::RepairWords {
+                given: words.unwrap_or_default(),
+                named: named.layout.words,
+            }
+            .into());
+        }
+        (Some(given), Some(named), _) if given != named.layout.redundancy => {
+            return Err(GivenError::RepairConflict(Some(named.layout.redundancy.words())).into());
+        }
+        (Some(_), None, true) => return Err(GivenError::RepairConflict(None).into()),
+        (Some(redundancy), None, false) => repaired(parsed, text.as_str(), words, redundancy)?,
+        _ => reading,
+    };
+    if let Some(report) = reading.repair() {
+        report_repair(report);
+    }
     let mode = transform_mode(parsed, reading.mode(None))?;
     mode_known(mode)?;
     let given = given_form(parsed)?;
@@ -361,6 +411,94 @@ pub(crate) fn backup_from_options(
         form = detected_form(&fitting, "cancels")?.ok_or(Stop::Cancelled)?;
     }
     Ok(reading.codes(form)?.with_mode(mode)?)
+}
+
+/// The repair words that --repair names: 3 or 6.
+pub(crate) fn repair_option(parsed: &Parsed) -> Result<Option<Redundancy>, GivenError> {
+    let Some(text) = value(parsed, "repair") else {
+        return Ok(None);
+    };
+    text.parse::<usize>()
+        .ok()
+        .and_then(Redundancy::of)
+        .map(Some)
+        .ok_or(GivenError::Repair)
+}
+
+/// The codes `text` without a record, ending with `redundancy` repair words, put right by them:
+/// in the mode and the form the options name, or the one form whose codes they are; exactly the
+/// words, --words where it is given, and the repair words.
+fn repaired(
+    parsed: &Parsed,
+    text: &str,
+    words: Option<usize>,
+    redundancy: Redundancy,
+) -> Result<BackupReading, Stop> {
+    let mode = transform_mode(parsed, None)?;
+    let form = given_form(parsed)?
+        .or_else(|| Form::of_places(text))
+        .unwrap_or_else(|| Form::likely(text));
+    let layout = layout_given(text, form, words, redundancy)?;
+    Ok(BackupReading::repaired(text, mode, form, layout)?)
+}
+
+/// The layout of the codes `text` in `form` that end with the `redundancy` repair words --repair
+/// names: exactly the words, --words where it is given, and the repair words; refused where their
+/// count fits no phrase. The command line and the private screen read --repair alike.
+pub(crate) fn layout_given(
+    text: &str,
+    form: Form,
+    words: Option<usize>,
+    redundancy: Redundancy,
+) -> Result<Layout, Stop> {
+    let places = form.places(text)?.len();
+    let words = words.unwrap_or_else(|| places.saturating_sub(redundancy.words()));
+    let layout = Layout { words, redundancy };
+    if !WORD_COUNTS.contains(&words) || places != layout.codes() {
+        return Err(GivenError::RepairCount(places).into());
+    }
+    Ok(layout)
+}
+
+/// What the repair words of a backup did: the places replaced and filled, and what was left to
+/// check the result with, as a notice before the codes are read.
+pub(crate) fn report_repair(report: &RepairReport) {
+    let mut lines = Vec::new();
+    if report.replaced.is_empty() && report.filled.is_empty() {
+        lines.push("The repair words found every code as written.".to_owned());
+    }
+    let codes_at = |places: &[usize]| {
+        let (codes, at) = if places.len() == 1 {
+            ("code", "place")
+        } else {
+            ("codes", "places")
+        };
+        format!("the {codes} at {at} {}", places_text(places))
+    };
+    if !report.replaced.is_empty() {
+        lines.push(format!(
+            "Replaced by the repair words: {}.",
+            codes_at(&report.replaced)
+        ));
+    }
+    if !report.filled.is_empty() {
+        lines.push(format!(
+            "Filled in by the repair words: {}.",
+            codes_at(&report.filled)
+        ));
+    }
+    let codes = report.layout.codes();
+    let check = if report.read == report.layout.words {
+        "nothing was left to check the result with".to_owned()
+    } else if report.margin <= 0 {
+        "the margin of correction is spent: check the result another way".to_owned()
+    } else {
+        format!("{} codes were left to check the result with", report.margin)
+    };
+    lines.push(format!("Read {} of {codes} codes; {check}.", report.read));
+    for line in lines {
+        keep_context(notice_lines(&line, NoticeKind::Info), Lifetime::Question);
+    }
 }
 
 /// The form of codes that `fitting` forms read, as detected: the one, or the one the person picks,

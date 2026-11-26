@@ -127,6 +127,11 @@ pub(crate) fn forget_claimed() {
     chosen_folder().take();
 }
 
+/// Forgets the names claimed, but keeps the folder chosen, whose new folder the isolation granted.
+pub(crate) fn forget_names() {
+    claimed().clear();
+}
+
 /// What the task has claimed at a step of its questions, to go back to.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Claims {
@@ -195,7 +200,7 @@ const SAVED_HERE: &str = "The files of this task go into a new folder made insid
 
 /// The folder that every file of the task goes to: asked once, the folder MnemoCode started in by
 /// default; none when the person goes back.
-fn task_folder() -> Result<Option<String>, Stop> {
+pub(crate) fn task_folder() -> Result<Option<String>, Stop> {
     if let Some(folder) = chosen_folder().clone() {
         return Ok(Some(folder));
     }

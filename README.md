@@ -33,6 +33,10 @@ chmod +x mnemocode-0.2.0-linux-x64
 
 The executable includes its artwork, fonts and SSKR engine. It draws PDFs, PNGs and JPEGs itself; Node.js and Poppler are not needed.
 
+On Windows, MnemoCode does the work on the seed phrase in a sandboxed process (an AppContainer), which may run only a program it is allowed to read. A copy in Program Files is. For a copy elsewhere, allow that one file once in a Command Prompt, with its path: `icacls "C:\Tools\mnemocode.exe" /grant *S-1-15-2-2:RX`. Until then every command that reads a secret stops and names this step. Grant the file, not its folder: a grant on a folder would let every sandboxed app read what you save there later. The sandboxed process reads and saves only on local drives, so copy a file from a network share first, and it saves only .txt, .pdf, .png, .jpg, .jpeg and .age files.
+
+The macOS executables are signed with the hardened runtime, which macOS needs before it keeps other programs out of MnemoCode's memory. A copy you build yourself needs the same signature, or commands that read a secret stop: `codesign --sign - --force --options runtime target/release/mnemocode`.
+
 <a id="from-source"></a>
 
 ### Run from source
@@ -117,7 +121,7 @@ MnemoCode Seedshift shifts the entropy represented by each word and calculates a
 
 <a id="complete-encode-and-decode-examples"></a>
 
-Every new backup in the menu asks the same questions in the same order: Seedshift, the form's own questions (a pattern's picture, fabric and size), Shamir shares, the sheet for heirs, where to save the result, with the card questions where cards are ticked, and last, just before the seed phrase, the Seedshift dates. An answer that a form cannot take stays greyed in its place, with the reason. With Seedshift, the result also shows the seed phrase after Seedshift in English words, unless the backup is those words already. Where to save the result is a checklist: Space ticks each place, Enter confirms, and nothing ticked keeps the result on the screen. Where anything is saved, the menu then asks once for the folder of all the task's files: Enter keeps the folder MnemoCode started in. The files go into a new folder made inside it, `design-files` (`design-files-1` where that name is taken), each under its usual name: before the dates and the seed phrase are asked, MnemoCode closes every other folder to writing, so that nothing it runs can change the folders you already have. A task left before anything is saved may leave that folder empty; MnemoCode names it. Each pair below decodes the file made by the preceding command. `--ask-secrets` asks privately for the phrase and any dates needed. Run the pairs separately; keep the dates apart from the backup.
+Every new backup in the menu asks the same questions in the same order: Seedshift, the form's own questions (repair words for words, word numbers and Unicode codes; a pattern's picture, fabric and size), Shamir shares, the sheet for heirs, where to save the result, with the card questions where cards are ticked, and last, just before the seed phrase, the Seedshift dates. An answer that a form cannot take stays greyed in its place, with the reason. With Seedshift, the result also shows the seed phrase after Seedshift in English words, unless the backup is those words already. Where to save the result is a checklist: Space ticks each place, Enter confirms, and nothing ticked keeps the result on the screen. Where anything is saved, the menu then asks once for the folder of all the task's files: Enter keeps the folder MnemoCode started in. The files go into a new folder made inside it, `design-files` (`design-files-1` where that name is taken), each under its usual name: before the dates and the seed phrase are asked, MnemoCode closes every other folder to writing, so that nothing it runs can change the folders you already have. A task left before anything is saved may leave that folder empty; MnemoCode names it. Each pair below decodes the file made by the preceding command. `--ask-secrets` asks privately for the phrase and any dates needed. Run the pairs separately; keep the dates apart from the backup.
 
 ```bash
 # Seedshift as colors: save a record, then restore it with the same dates.
@@ -145,6 +149,23 @@ Encode offers to check the backup by asking for the written copy and dates again
 Encode shows an **original** fingerprint for the wallet with an empty BIP39 passphrase and an **encoded** fingerprint for the stored phrase. They do not reveal the phrase. The encoded fingerprint checks the codes before dates are removed; an original wallet reference checks the recovered phrase. Every backup MnemoCode writes is a valid phrase, so each has an encoded fingerprint; codes of the original Seedshift program, whose last word fails the checksum, have none.
 
 You can also show the masked phrase as English words with `--show-masked-words`, or the original words for visual checking with `--show-original words`. The menu always shows the English words of a masked result and never the original words. These screen-only choices never add the original phrase to encoded files or share exports. Keep the original words apart from the backup.
+
+### Repair words
+
+<a id="repair-words"></a>
+
+A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes. They are computed from the codes, one code each, so that Decode puts a few wrong or unreadable codes right without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong, or six unreadable. The codes before them stay the backup as it would be without them. The menu asks after Seedshift; on the command line, add `--repair 3` or `--repair 6` to Encode. Colors, shares, cards and patterns take none.
+
+Decode needs to be told that the codes end with repair words, as the saved codes say nothing about them: the menu asks when the number of codes fits, and the command line takes `--repair` with the same number and, for a Seedshift backup, `--mode seedshift`, as the repair words depend on the mode. Type `?` for a code you cannot read, in its place. Decode then names the places it replaced and filled, and how many codes were left to check the result with. Beyond the repair words' reach it may find nothing, or another seed phrase: compare the result with the wallet. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names its repair words itself.
+
+```bash
+mnemocode encode --mode seedshift --ask-secrets --format unicode --repair 3 \
+  --output shifted-unicode.txt
+mnemocode decode --mode seedshift --input-file shifted-unicode.txt --repair 3 \
+  --ask-secrets
+```
+
+Repair words are as secret as the codes: any as many codes as the phrase has words, repair words included, give it back. The sheet for heirs names them, and the [manual recovery guide](docs/MANUAL_RECOVERY.md) has a helper that uses them without MnemoCode. [Design](docs/design/architect/adr/0013-repair-words.md).
 
 ### Cards and QR codes
 
@@ -373,7 +394,7 @@ On a terminal, when unfiltered candidates do not fit on the screen, MnemoCode of
 
 ### Codes that cannot be read
 
-Decode accepts `?` for an unreadable code and known prefixes or suffixes where the format supports them. It can check the encoded fingerprint without dates (`--encoded-fingerprint`), check the original wallet after undoing dates, or list a small set (`--list-candidates`). Missing date digits can be searched at the same time. The result includes repaired codes and dates. A cross-stitch legend takes no `?`: type each row as well as you can read it, and Decode corrects one mistyped row.
+Decode accepts `?` for an unreadable code and known prefixes or suffixes where the format supports them. A backup with [repair words](#repair-words) is put right by them first, without a search. It can check the encoded fingerprint without dates (`--encoded-fingerprint`), check the original wallet after undoing dates, or list a small set (`--list-candidates`). Missing date digits can be searched at the same time. The result includes repaired codes and dates. A cross-stitch legend takes no `?`: type each row as well as you can read it, and Decode corrects one mistyped row.
 
 ```bash
 mnemocode decode --mode seedshift --format unicode --ask-secrets
@@ -508,7 +529,7 @@ Use a trusted computer without a network connection. [SECURITY.md](SECURITY.md) 
 
 ### Protection while it runs
 
-The CLI asks the operating system to restrict network access and file writes where supported. It reports the protections that actually applied; there is no restriction on starting child processes. The library inherits its host's permissions; [runtime protection](SECURITY.md#secret-lifecycle-and-local-boundaries) states the guarantees and exceptions.
+Before any secret, a command isolates itself with [secret-protection-core](https://github.com/hobby-eng/secret-protection-core): no core dumps, no other program reading its memory, no network, no new programs, no file changes except in the new folders and files made for its results, and no signals to other processes. It checks each protection as the system reports it, and stops before the secret when one is missing, naming why: a debugger or tracer attached, a sandbox or container such as Flatpak or toolbox, or on macOS a copy without the hardened runtime. On Windows, where a process cannot keep itself off the network and the files, the work on the secret runs in a sandboxed process without network access or access to your files. The private screen shows what holds. The library inherits its host's permissions; [runtime protection](SECURITY.md#secret-lifecycle-and-local-boundaries) states the guarantees and exceptions.
 
 ### Unencrypted swap
 

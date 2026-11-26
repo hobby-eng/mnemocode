@@ -101,7 +101,13 @@ subsetter = { version = "=0.2.6", default-features = false }
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd"] }
 libm = "=0.2.16"
 # Secrets
-zeroize = { version = "=1.9.1", features = ["zeroize_derive"] }
+zeroize = { version = "=1.9.2", features = ["zeroize_derive"] }
+# The protections of a process that holds a secret, and its secret memory: isolation, locked and
+# wiped buffers, workers. The program's main protection.
+secret-protection-core = "=0.2.0"
+# Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), and each
+# block of a hidden QR record.
+reed-solomon-core = "=0.2.0"
 # Host services
 getrandom = "=0.4.3"
 libc = "=0.2.191"

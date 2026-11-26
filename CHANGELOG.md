@@ -2,15 +2,36 @@
 
 ## Unreleased
 
+### Repair words
+
+- A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes (`encode --repair 3|6`; in the menu, a question after Seedshift). Decode puts a few wrong or unreadable codes right with them, without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. It names the places it replaced and filled, and how many codes were left to check the result with. The codes before the repair words are the backup as it would be without them. [README](README.md#repair-words), [design](docs/design/architect/adr/0013-repair-words.md).
+- Saved codes do not say whether they end with repair words: `decode --repair` names them, and the menu asks where the number of codes fits. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names them itself. Colors, shares, cards and patterns take none.
+- The sheet for heirs names the repair words; the manual recovery guide has a helper without dependencies that uses them. The startup self-test checks them against vectors computed independently.
+- In the WebAssembly files, `HeirPage.encodedSheet` takes the number of repair words as its last argument, a refusal of a number of repair words or of a form carries its code (`repair.count`, `repair.form`), `BackupFiles.add` refuses a name that is no text, `EncodedBackup.repairCodes` and `repairRecord` write them, `ReadBackup.repaired` with `repairReplaced`, `repairFilled`, `repairRead` and `repairMargin` reads them, and `checkBackup` takes their number as its last argument.
+
+### Protection
+
+- Every command that reads a secret isolates itself with secret-protection-core before the secret, and checks each protection as the system reports it: no core dumps, no other program reading its memory, no network, no new programs, no file changes outside the new folders and files made for its results, no signals to other processes, and on Linux and macOS nothing left open from the program that started it. A protection that does not hold stops the command before the secret, naming why. This replaces the program's own layer and closes what it left open: on Linux, typing into the terminal, signals and calls to other processes, and descriptors inherited from the launcher; on macOS, a profile that allowed by default.
+- On Windows the work on the secret runs in a sandboxed process (an AppContainer) without network access, writes or access to your files; MnemoCode itself keeps the console and saves the results, only on local drives and only as .txt, .pdf, .png, .jpg, .jpeg or .age files, into folders made for them. A portable copy outside Program Files needs its program file allowed once: [Install and run](README.md#download-an-executable).
+- On macOS a command started as the first program of a terminal session, as by tmux or `ssh -t host mnemocode`, runs in a copy of the program, which can give up the terminal.
+- On macOS the program gives up its controlling terminal at start, and the executables are signed with the hardened runtime, without which macOS does not keep other programs out of its memory.
+- Byte secrets are kept in secret-protection-core's buffers.
+
+### Libraries
+
+- Reed–Solomon codes come from reed-solomon-core 0.2.0: the repair words, and the correction of each block of a hidden QR record, which no longer uses code of MnemoCode's own. Hidden QR records read as before.
+
 ### Saving
 
 - The files of a menu task go into a new folder made inside the folder chosen, `design-files` (`design-files-1` where that name is taken). On Linux it is the only folder open to writing once the seed phrase is asked: nothing that runs in MnemoCode can add or change a file anywhere else, such as a shell's start-up file or an autostart entry in the home folder, which would run later outside its protections. A task left before anything is saved may leave the folder empty, and MnemoCode names it.
 - The Seedshift dates of a new backup are asked last in the menu, after where it is saved and just before the seed phrase, so that every other folder is closed to writing before they are typed. Shift+Tab at the seed phrase goes back to them. This holds for Encode, Embroidery, Split into shares, the new backup of Re-encode, and `--configure`.
 - On the command line each output is made before the seed phrase is read: a file empty, private and held open, then written in place; a folder new. Missing folders above an output are made private as well, as every folder MnemoCode makes. No existing folder stays open to writing. A command that ends before it saves, refused or cancelled, can leave those empty and names them; a failed save on the private screen can be tried again or skipped, not saved under another name. The QR images of shares that go with a PDF (`--card-qr-png`) go into a new folder named after it, such as `shares-qr-codes`.
+- A folder or file made for the results on a drive that keeps no private permissions, such as a FAT32 or exFAT stick or an external drive on macOS, is named in a warning before the seed phrase, on every system.
 
 ### Reading backups from files
 
 - A card file whose metadata names its share set or its document in another form than MnemoCode writes is not taken for cards: that text was shown in the list of what a folder holds, where a crafted file could send the terminal escape sequences.
+- The cards of all the files of a folder keep at most as many codes as one export writes; past that, a file counts as one that holds nothing MnemoCode reads.
 
 ## 0.2.0
 

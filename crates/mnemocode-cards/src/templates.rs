@@ -26,6 +26,9 @@ use crate::scene::{FitError, Page, Picture, UiFont};
 use crate::settings::{PageSize, SHEET_SIZES_TEXT};
 use crate::sheet::{SheetError, SheetShape};
 
+// A page read back keeps as many codes as a sheet lays out (printed.rs).
+const _: () = assert!(crate::printed::MOST_PAGE_CODES == crate::sheet::MAX_SHEET_CARDS);
+
 /// A business design with artwork of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PhysicalStyle {

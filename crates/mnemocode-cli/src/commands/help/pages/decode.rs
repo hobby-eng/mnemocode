@@ -84,6 +84,7 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
                     &OWN_0_6,
                     &FORMAT_2,
                     &WORDS,
+                    &super::options::REPAIR_READ,
                     &OWN_FIND,
                     &LAST_WORD_FILE,
                 ],

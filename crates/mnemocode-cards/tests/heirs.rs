@@ -206,6 +206,7 @@ fn a_sheet_names_the_threshold_the_form_of_the_shares_and_the_dates() {
     let plain = text_of(direct(HeirBackup::Encoded {
         form: Form::Indexes,
         words: 12,
+        repair: 0,
     }));
     // Word numbers have no cards: the sheet names the words alone.
     assert_eq!(plain.needs[1], "The seed phrase has 12 words.");
@@ -220,6 +221,7 @@ fn a_sheet_says_how_many_codes_are_the_backup_as_printed_cards_end_with_decoys()
         backup: HeirBackup::Encoded {
             form: Form::Unicode,
             words: 24,
+            repair: 0,
         },
         mode: Mode::Seedshift,
         dates: 1,
@@ -231,6 +233,7 @@ fn a_sheet_says_how_many_codes_are_the_backup_as_printed_cards_end_with_decoys()
     let colors = text_of(direct(HeirBackup::Encoded {
         form: Form::Colors,
         words: 15,
+        repair: 0,
     }));
     assert!(colors.needs[1].contains("the first 10 codes"));
     let with_codes = |format, codes| HeirBackup::Shares {
@@ -342,6 +345,7 @@ fn facts_that_would_print_a_wrong_sheet_are_refused() {
         backup: HeirBackup::Encoded {
             form: Form::Unicode,
             words: 24,
+            repair: 0,
         },
         mode: Mode::Direct,
         dates: 1,
@@ -364,6 +368,7 @@ fn facts_that_would_print_a_wrong_sheet_are_refused() {
         backup: HeirBackup::Encoded {
             form: Form::English,
             words: 12,
+            repair: 0,
         },
         mode: Mode::SeedshiftLegacyValid,
         dates: 1,
@@ -394,7 +399,11 @@ fn every_sheet() -> Vec<HeirSheetFacts> {
     for form in Form::ALL {
         for mode in [Mode::Direct, Mode::Seedshift, Mode::SeedshiftLegacy] {
             sheets.push(HeirSheetFacts {
-                backup: HeirBackup::Encoded { form, words: 24 },
+                backup: HeirBackup::Encoded {
+                    form,
+                    words: 24,
+                    repair: 0,
+                },
                 mode,
                 dates: dated(mode),
             });
@@ -473,6 +482,7 @@ fn a_quorum_that_no_set_has_is_refused_and_each_that_a_restore_reads_is_kept() {
     let colors = text_of(direct(HeirBackup::Encoded {
         form: Form::Colors,
         words: 12,
+        repair: 0,
     }));
     assert!(colors.needs[0].starts_with("The backup: color codes"));
     for (threshold, count) in [(4, 3), (0, 3), (2, 17)] {

@@ -202,8 +202,12 @@ pub(crate) fn read_picture(path: &Path) -> Result<Vec<u8>, InputError> {
     )?)
 }
 
-/// Standard input, read to its end within `limit`.
+/// Standard input, read to its end within `limit`: a secret, read only once the isolation holds, as
+/// every reader of one asks (os/protect.rs).
 fn read_standard_input(limit: usize) -> Result<SecretBytes, InputError> {
+    if !os::may_read_secret() {
+        return Err(InputError::File(FileError::NotIsolated));
+    }
     struct Standard;
     impl std::io::Read for Standard {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
@@ -585,6 +589,9 @@ pub(crate) fn ask_until<T, E: std::fmt::Display>(
     mut parse: impl FnMut(&str) -> Result<T, E>,
 ) -> Result<Result<T, Left>, InputError> {
     assert_terminal()?;
+    if secret && !crate::os::may_read_secret() {
+        return Err(InputError::File(crate::os::FileError::NotIsolated));
+    }
     let mut warning: Option<String> = None;
     loop {
         if let Some(text) = &warning {

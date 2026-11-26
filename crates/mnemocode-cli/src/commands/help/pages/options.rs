@@ -126,6 +126,24 @@ pub(super) const HEIR_SHEET: HelpOption = HelpOption {
     ],
 };
 
+pub(super) const REPAIR: HelpOption = HelpOption {
+    flag: "--repair",
+    value: Some("3|6"),
+    summary: "Add 3 or 6 repair words after the codes",
+    details: &[
+        "Repair words are computed from the codes, one code each, so that Decode puts a few wrong or unreadable codes right without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. They are as secret as the codes: any as many codes as the phrase has words give it back. For modes direct and seedshift and formats 1, 2 and 3; not with --sskr or cards. Decode then needs --repair with the same number, unless it reads an MNC2 record.",
+    ],
+};
+
+pub(super) const REPAIR_READ: HelpOption = HelpOption {
+    flag: "--repair",
+    value: Some("3|6"),
+    summary: "The codes end with 3 or 6 repair words",
+    details: &[
+        "As Encode --repair wrote them. A ? stands for a code that cannot be read, in its place. The repair words put right as many wrong and unreadable codes as they can, then the codes are read as usual; Decode names the places it replaced and filled. An MNC2 record names its repair words itself.",
+    ],
+};
+
 pub(super) const HEIR_SHEET_SIZE: HelpOption = HelpOption {
     flag: "--heir-sheet-size",
     value: Some("a5|a6"),

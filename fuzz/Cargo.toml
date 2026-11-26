@@ -1,0 +1,67 @@
+[package]
+name = "mnemocode-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+mnemocode = { path = "../crates/mnemocode" }
+mnemocode-embroidery = { path = "../crates/mnemocode-embroidery", features = ["sskr"] }
+
+# Every reader of typed or pasted text: phrases, codes, records, shares, dates, legends.
+[[bin]]
+name = "text"
+path = "fuzz_targets/text.rs"
+test = false
+doc = false
+bench = false
+
+# Every reader of a file that Decode is given: cards, a pattern's PDF, a QR code's PNG.
+[[bin]]
+name = "file"
+path = "fuzz_targets/file.rs"
+test = false
+doc = false
+bench = false
+
+# The readers of a candidate list, plain and in age.
+[[bin]]
+name = "candidates"
+path = "fuzz_targets/candidates.rs"
+test = false
+doc = false
+bench = false
+
+# The picture a pattern is made from, read before the isolation: PNG, JPEG and WebP with EXIF.
+[[bin]]
+name = "picture"
+path = "fuzz_targets/picture.rs"
+test = false
+doc = false
+bench = false
+
+# The repair words: any codes with unreadable places, read in any layout; written and read back.
+[[bin]]
+name = "repair"
+path = "fuzz_targets/repair.rs"
+test = false
+doc = false
+bench = false
+
+[lints]
+workspace = true
+
+# Its own workspace: the repository's workspace builds without the nightly toolchain.
+[workspace]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# A fuzz target answers by stopping the run: its unwraps and assertions are its checks, so the
+# lints against them are left out of the table (RUST-01).
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "warning": "PUBLIC TEST DATA ONLY: word indexes made up for the code, no wallet's phrase.",
+  "source": "The repair-word design agreed with Codex (bip_tools/msg/mnemocode-repair/007, 2026-11-13): computed by ShardCode, now reed-solomon-core, and independently by Codex in two ways.",
+  "code": {
+    "field": "GF(2^11), x^11 + x^2 + 1 (0x805)",
+    "threshold": "k + 1",
+    "wordPoint": "word i of the stored phrase at point i, from 0",
+    "profilePoint": 1024,
+    "profile": "256*m + k, m = 1 for direct, 2 for seedshift; never written, supplied by the reader",
+    "repairPoint": "repair word j at point 2047 - j"
+  },
+  "vectors": [
+    {
+      "stored": ["000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "003"],
+      "direct": ["149", "532", "7A3", "25B", "1F8", "089"],
+      "seedshift": ["0FB", "480", "611", "3E9", "218", "369"]
+    },
+    {
+      "stored": ["000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "000", "066"],
+      "direct": ["62F", "7D1", "105", "5C0", "1AB", "5C1"],
+      "seedshift": ["51A", "4E4", "230", "6F5", "29E", "6F4"]
+    },
+    {
+      "stored": ["7FF", "7FF", "7FF", "7FF", "7FF", "7FF", "7FF", "7FF", "7FF", "7FF", "7FF", "7F5"],
+      "direct": ["47B", "56E", "20D", "612", "00A", "72C"],
+      "seedshift": ["5C9", "4DC", "3BF", "7A0", "3EA", "4CC"]
+    },
+    {
+      "stored": ["001", "002", "003", "004", "005", "006", "007", "008", "009", "00A", "00B", "00C"],
+      "direct": ["1A4", "3AC", "1E1", "5F7", "31E", "32C"],
+      "seedshift": ["016", "21E", "053", "445", "0FE", "0CC"]
+    },
+    {
+      "stored": ["2DE", "2DE", "2DE", "2DE", "2DE", "2DE", "2DE", "2DE", "2DE", "2DE", "2DE", "2DE"],
+      "direct": ["76A", "76A", "76A", "76A", "3D0", "3D0"]
+    }
+  ],
+  "cases": [
+    {
+      "name": "bound",
+      "about": "first vector, direct, three repair words: place 2 reads 155 and place 13 cannot be read",
+      "replaced": {"2": "000"},
+      "filled": {"13": "532"}
+    },
+    {
+      "name": "wrong mode",
+      "about": "first vector written in seedshift with three repair words, read as direct: only the profile changes, 10C to 20C"
+    }
+  ]
+}

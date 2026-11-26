@@ -12,6 +12,7 @@ use mnemocode::backup::Backup;
 use mnemocode::forms::Form;
 use mnemocode::modes::Mode;
 use mnemocode::refusal::Refusal;
+use mnemocode::repair::{Redundancy, RepairError};
 use mnemocode::self_check::{Check, Tier};
 use mnemocode_cards::checks::{CARD_EXPORT, ROWS};
 use mnemocode_cards::content::backup_card_content;
@@ -617,7 +618,7 @@ impl HeirPage {
     }
 
     /// The sheet for an encoded backup of `words` words in `form`, masked in `mode` with `dates`
-    /// dates.
+    /// dates, whose codes `repair` repair words follow, where it has them: 3 or 6 (AUD-012-API005).
     #[wasm_bindgen(js_name = encodedSheet)]
     pub fn encoded_sheet(
         &self,
@@ -625,10 +626,18 @@ impl HeirPage {
         words: f64,
         mode: &str,
         dates: f64,
+        repair: Option<f64>,
     ) -> Result<Vec<u8>, JsValue> {
+        let repair = match repair {
+            None => 0,
+            Some(count) => Redundancy::of(place(count))
+                .ok_or_else(|| refused(&RepairError::Count))?
+                .words(),
+        };
         let backup = HeirBackup::Encoded {
             form: thrown(Form::named(form))?,
             words: place(words),
+            repair,
         };
         self.sheet(backup, mode, dates)
     }

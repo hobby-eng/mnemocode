@@ -1,153 +1,315 @@
-//! The protections of a process that handles secrets, in the order of protections.md decision 2,
-//! each read back before it is reported:
+//! The protections of a process that handles secrets (protections.md). secret-protection-core's
+//! isolation is the main one, at its strongest: core dumps, other programs reading the memory,
+//! sockets, file changes and the rest. MnemoCode adds only what that crate does not do:
 //!
-//! - [`Protection::start`], first in `main`: core dumps off, the memory cap and per-system basics;
-//! - [`Protection::restrict`], before any secret: Landlock and seccomp on Linux, Seatbelt on macOS.
+//! - [`Protection::start`], first in `main`: descriptors inherited from the launcher closed, the
+//!   memory cap, and on macOS the controlling terminal given up;
+//! - [`Protection::restrict`], or [`Protection::rule_writes`] where the answers name the folders:
+//!   the isolation, entered once before any secret, granting only the new folders made for the
+//!   outputs. Every protection the system can give is required, and nothing may be open but the
+//!   program's own descriptors; otherwise no secret is asked or read.
 
+use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-/// What a command needs beyond reading: the folders it saves into, each the parent folder of an
-/// output, made before the seed phrase is read (files::make_folders). Empty for a command that
-/// saves nothing.
-#[derive(Debug, Default)]
+use secret_protection_core as spc;
+use spc::{Isolation, Options, Outcome};
+
+// A worker's protection is its parent's, which holds the console and the files (relay.rs).
+use super::relay::{in_parent, parent, remote};
+
+/// What a command needs beyond reading: the new folders it saves into, made before the seed phrase
+/// is read (os::prepared). Empty for a command that saves nothing or saves only reserved files.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Needs {
     /// The folders beneath which the command writes, resolved.
     pub(crate) folders: Vec<PathBuf>,
-    /// Whether the answers on its private screen name the folders: writes stay open until then.
+    /// Whether the answers on its private screen name the folders: the isolation waits for them.
     pub(crate) answers_name_folders: bool,
 }
 
-/// What the system did with core dumps.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CoreDumps {
-    /// Switched off and read back so.
-    Off,
-    /// Not switched off, for the reason given.
-    Failed(String),
-    /// Left as the system has them: Windows writes none unless an administrator set one up.
-    #[cfg_attr(
-        not(windows),
-        allow(dead_code, reason = "Windows's own, and the tests'")
-    )]
-    Untouched,
+/// What protects a worker's parent, as the worker shows it (relay.rs): the texts of its report and
+/// whether its isolation was entered.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct View {
+    pub(crate) refused: Option<String>,
+    pub(crate) summary: String,
+    pub(crate) report: String,
+    pub(crate) start_report: String,
+    pub(crate) isolation_report: String,
+    pub(crate) entered: bool,
 }
 
-/// What a probe of one protection found.
-#[cfg(unix)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Found {
-    /// The probe was refused as the protection refuses it.
-    Holds,
-    /// The probe got through.
-    Broken,
-    /// The probe could not tell.
-    Unknown,
-}
-
-/// The folders beneath which the system lets this process write, where it rules writes.
+/// The folders beneath which the isolation lets this process write, once it is entered.
 static RULED: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
 
-/// The folders that the rules on writes leave open; none where the system rules no writes.
+/// Whether the isolation was entered and held: until then no secret may be read.
+static ISOLATED: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process reads only the public test data of the self-test, which takes no secret.
+static PUBLIC_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Marks this process as the self-test's: its rows read public test data through the readers of
+/// secrets before it isolates itself, which it does last, to report the isolation.
+pub(crate) fn public_test_data_only() {
+    PUBLIC_ONLY.store(true, Ordering::SeqCst);
+}
+
+/// Whether a secret may be read now: only once the isolation holds. Every reader of a secret asks,
+/// so that a way to a secret that comes before the isolation stops instead of reading it. Unit
+/// tests and the self-test read public data only.
+pub(crate) fn may_read_secret() -> bool {
+    cfg!(test) || ISOLATED.load(Ordering::SeqCst) || PUBLIC_ONLY.load(Ordering::SeqCst)
+}
+
+/// The folders that the isolation leaves open to writing; none before it is entered.
 pub(crate) fn ruled_folders() -> Option<Vec<PathBuf>> {
+    in_parent!(parent::ruled_folders());
     RULED.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// What the report says where a command's answers name the folders it saves into.
-pub(super) const WRITES_OPEN: &str = "file writes: open, as the answers name the outputs";
-
 /// What protects this process, as read back: what holds, what the system did not give and why,
-/// and the core dumps.
+/// and the isolation once entered.
 #[derive(Debug)]
 pub(crate) struct Protection {
     held: Vec<String>,
     reasons: Vec<String>,
-    core_dumps: CoreDumps,
-    /// On Linux, the process that traces this one, where one does.
-    tracer: Option<u32>,
+    /// The isolation, once entered.
+    isolation: Option<Isolation>,
+    /// Whether it granted folders for writing.
+    granted: bool,
+    /// Why no secret may be asked or read: a step of the start that failed, what the isolation could
+    /// not confirm, or what was left open.
+    refused: Option<String>,
+    /// The isolation of the worker that runs the command, in its parent (relay.rs).
+    worker: Option<Isolation>,
+    /// The descriptors of the channel to that worker, which the strict check expects.
+    worker_descriptors: Vec<i32>,
+    /// In a worker, what protects its parent, which holds the console and the files.
+    parent: Option<View>,
 }
 
 impl Protection {
-    /// Applies what does not depend on the command, core dumps first: called by `main` before it
-    /// reads its options or starts any thread.
+    /// Applies what does not depend on the command, inherited descriptors first: called by `main`
+    /// before it reads its options or starts any thread.
     pub(crate) fn start() -> Self {
         let mut protection = Self {
             held: Vec::new(),
             reasons: Vec::new(),
-            core_dumps: CoreDumps::Failed("not switched off yet".to_owned()),
-            tracer: None,
+            isolation: None,
+            granted: false,
+            refused: None,
+            worker: None,
+            worker_descriptors: Vec::new(),
+            parent: None,
         };
-        protection.core_dumps = platform::start(&mut protection);
+        // A worker's start was its parent's, and secret-protection-core isolated it already.
+        if remote() {
+            protection.adopt(parent::protection());
+            return protection;
+        }
+        super::inherited::close(&mut protection);
+        platform::start(&mut protection);
         protection
     }
 
-    /// Applies for good what the command does not need, once `needs` is known and before any
-    /// secret: none of it can be taken back.
+    /// Enters the isolation once `needs` is known, before any secret; where the answers name the
+    /// folders, [`Protection::rule_writes`] enters it once they are answered.
     pub(crate) fn restrict(&mut self, needs: &Needs) {
-        platform::restrict(self, needs);
-        self.read_back();
+        if remote() {
+            return self.adopt(parent::restrict(needs.clone()));
+        }
+        if !needs.answers_name_folders {
+            self.isolate(&needs.folders);
+        }
     }
 
-    /// Rules writes where a command's answers named its folders, which `restrict` left open.
+    /// Enters the isolation once a command's answers named its folders: the first call only, as
+    /// an isolation can only narrow an earlier one.
     pub(crate) fn rule_writes(&mut self, folders: &[PathBuf]) {
-        self.reasons.retain(|reason| reason != WRITES_OPEN);
-        platform::rule_writes(self, folders);
-        self.read_back();
+        if remote() {
+            return self.adopt(parent::rule_writes(folders.to_vec()));
+        }
+        self.isolate(folders);
     }
 
-    /// Records that the system now lets this process write beneath `folders` alone.
-    #[cfg(target_os = "linux")]
-    pub(super) fn writes_ruled(folders: &[PathBuf]) {
+    /// In a worker, takes what protects the parent: a secret may be read once the parent's
+    /// isolation held, as the parent sees what is typed and saved.
+    fn adopt(&mut self, view: View) {
+        ISOLATED.store(view.entered && view.refused.is_none(), Ordering::SeqCst);
+        self.parent = Some(view);
+    }
+
+    /// Whether the isolation was entered, whether it held or not.
+    pub(crate) fn entered(&self) -> bool {
+        self.parent
+            .as_ref()
+            .map_or(self.isolation.is_some(), |parent| parent.entered)
+    }
+
+    /// Records the isolation of the worker that runs this process's command, and the descriptors
+    /// of its channel.
+    pub(super) fn worker_started(&mut self, isolation: Isolation, descriptors: Vec<i32>) {
+        self.worker = Some(isolation);
+        self.worker_descriptors = descriptors;
+    }
+
+    /// What protects this process, for its worker to show.
+    pub(crate) fn view(&self) -> View {
+        View {
+            refused: self.refusal(),
+            summary: self.summary(),
+            report: self.report(),
+            start_report: self.start_report(),
+            isolation_report: self.isolation_report(),
+            entered: self.entered(),
+        }
+    }
+
+    /// The isolation, granting `folders`, each made before by os::prepared; then the strict check
+    /// of what it confirmed and of what is open.
+    fn isolate(&mut self, folders: &[PathBuf]) {
+        if self.isolation.is_some() {
+            return;
+        }
+        let required = required(!folders.is_empty());
+        // With a worker, which only the tests start on Unix, another thread is there:
+        // secret-protection-core's waiter of the worker. The layer and the filter go onto every
+        // thread where the kernel can (Landlock's TSYNC), and the check counts the calling thread
+        // alone: weaker than the process-wide check of a release, so the tests' worker path proves
+        // the relay, not the Linux isolation, which the tests in one process prove.
+        let checked = if self.worker.is_some() {
+            super::prepared::with_folders(folders, enter_beside_worker).require(&required)
+        } else {
+            check(super::prepared::with_folders(folders, enter), &required)
+        };
+        let isolation = match checked {
+            Ok(isolation) => isolation,
+            Err(missing) => {
+                self.refused = Some(isolation_refusal(&missing.missing, &missing.isolation));
+                missing.isolation
+            }
+        };
+        if self.refused.is_none() {
+            self.refused = channels_refusal(&self.worker_descriptors);
+        }
+        ISOLATED.store(self.refused.is_none(), Ordering::SeqCst);
         *RULED.lock().unwrap_or_else(PoisonError::into_inner) = Some(folders.to_vec());
+        self.granted = !folders.is_empty();
+        self.isolation = Some(isolation);
     }
 
-    /// Reads back what can change after start: on Linux, whether the process is still not
-    /// dumpable and whether a tracer is attached.
-    pub(crate) fn read_back(&mut self) {
-        let (core_dumps, tracer) = platform::read_back(&self.core_dumps);
-        self.core_dumps = core_dumps;
-        self.tracer = tracer;
-    }
-
-    /// Why no secret may be asked: core dumps that are not off where the system can switch them
-    /// off, or a tracer attached; `None` when a secret may be asked.
+    /// Why no secret may be asked: a step of the start that failed or an isolation that did not
+    /// hold; `None` when a secret may be asked.
     pub(crate) fn refusal(&self) -> Option<String> {
-        if let CoreDumps::Failed(reason) = &self.core_dumps {
-            return Some(format!(
-                "MnemoCode could not switch off core dumps ({reason}); it asks for no secret without that."
-            ));
+        if let Some(parent) = &self.parent {
+            return parent.refused.clone();
         }
-        self.tracer.map(|pid| {
-            format!(
-                "Another program (process {pid}) traces MnemoCode and could read its memory; it asks for no secret so."
-            )
-        })
+        self.refused.clone()
     }
 
-    /// What protects this process now, for the private screen: "no core dumps · kernel: no
-    /// sockets, no file writes" and the like.
+    /// Refuses every secret of this run for `reason`: a step of the start that failed.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            dead_code,
+            reason = "only macOS's start has a step that refuses the secret"
+        )
+    )]
+    pub(super) fn refuse(&mut self, reason: String) {
+        self.refused = Some(reason);
+    }
+
+    /// What protects this process now, for the private screen: "memory cap · isolation: no core
+    /// dumps, no new sockets, no file changes" and the like.
     pub(crate) fn summary(&self) -> String {
-        let mut parts = Vec::new();
-        if self.core_dumps == CoreDumps::Off {
-            parts.push("no core dumps".to_owned());
+        if let Some(parent) = &self.parent {
+            return parent.summary.clone();
         }
-        parts.extend(self.held.iter().cloned());
+        let mut parts = self.held.clone();
+        let held = self.isolation.as_ref().map(confirmed).unwrap_or_default();
+        if !held.is_empty() {
+            parts.push(format!("isolation: {}", held.join(", ")));
+        }
+        let worker = self.worker.as_ref().map(confirmed).unwrap_or_default();
+        if !worker.is_empty() {
+            parts.push(format!("worker: {}", worker.join(", ")));
+        }
         parts.join(" · ")
     }
 
     /// What the system enforces for this run and what it could not.
     pub(crate) fn report(&self) -> String {
+        if let Some(parent) = &self.parent {
+            return parent.report.clone();
+        }
         let held = self.summary();
         let mut text = if held.is_empty() {
             "nothing".to_owned()
         } else {
             held
         };
-        if !self.reasons.is_empty() {
-            text.push_str("; not available: ");
-            text.push_str(&self.reasons.join("; "));
+        if self.isolation.is_none() {
+            text.push_str(" · ");
+            text.push_str(WAITING);
         }
-        text
+        let mut reasons = self.reasons.clone();
+        reasons.extend(self.not_given());
+        with_reasons(text, &reasons)
+    }
+
+    /// What the start of this process holds and what it could not, for the self-test.
+    pub(crate) fn start_report(&self) -> String {
+        if let Some(parent) = &self.parent {
+            return parent.start_report.clone();
+        }
+        let text = if self.held.is_empty() {
+            "nothing".to_owned()
+        } else {
+            self.held.join(" · ")
+        };
+        with_reasons(text, &self.reasons)
+    }
+
+    /// What the isolation holds and what it could not, for the self-test.
+    pub(crate) fn isolation_report(&self) -> String {
+        if let Some(parent) = &self.parent {
+            return parent.isolation_report.clone();
+        }
+        let Some(isolation) = &self.isolation else {
+            return WAITING.to_owned();
+        };
+        let held = confirmed(isolation);
+        let text = if held.is_empty() {
+            "nothing".to_owned()
+        } else {
+            held.join(", ")
+        };
+        with_reasons(text, &self.not_given())
+    }
+
+    /// The protections the isolation did not give that MnemoCode asks for, and why.
+    fn not_given(&self) -> Vec<String> {
+        let Some(isolation) = &self.isolation else {
+            return Vec::new();
+        };
+        let required = required(self.granted);
+        isolation
+            .measures()
+            .iter()
+            .filter_map(|measure| {
+                let label = measure.protection.to_string();
+                match measure.outcome {
+                    Outcome::Confirmed | Outcome::Unsupported => None,
+                    Outcome::NotRequested if !required.contains(&measure.protection) => None,
+                    Outcome::Refused => Some(format!("{label}: refused")),
+                    Outcome::Unknown => Some(format!("{label}: could not be confirmed")),
+                    _ => Some(format!("{label}: not given")),
+                }
+            })
+            .collect()
     }
 
     /// Records `protection` as holding.
@@ -161,6 +323,13 @@ impl Protection {
     }
 
     /// Runs `step`; the reason it gives for failing is recorded under `what`.
+    #[cfg_attr(
+        target_os = "macos",
+        expect(
+            dead_code,
+            reason = "macOS has no memory cap, the one step that may fail alone"
+        )
+    )]
     pub(super) fn attempt(
         &mut self,
         what: &str,
@@ -170,38 +339,189 @@ impl Protection {
             self.lack(format!("{what}: {reason}"));
         }
     }
+}
 
-    /// Records `protection` as holding when its probe `found` so; otherwise why not.
-    #[cfg(unix)]
-    pub(super) fn claim(&mut self, protection: &str, found: Found, broken: &str) {
-        match found {
-            Found::Holds => self.hold(protection),
-            Found::Broken => self.lack(format!("{protection} did not hold: {broken}")),
-            Found::Unknown => self.lack(format!("{protection} could not be checked")),
-        }
+/// The protections `isolation` confirmed, by their labels.
+fn confirmed(isolation: &Isolation) -> Vec<String> {
+    isolation
+        .measures()
+        .iter()
+        .filter(|measure| measure.outcome == Outcome::Confirmed)
+        .map(|measure| measure.protection.to_string())
+        .collect()
+}
+
+/// `text` followed by "; not available: " and `reasons`, where there are any.
+fn with_reasons(mut text: String, reasons: &[String]) -> String {
+    if !reasons.is_empty() {
+        text.push_str("; not available: ");
+        text.push_str(&reasons.join("; "));
     }
+    text
+}
 
-    /// The held protections recorded since `from`, joined after `label`, replacing them: the
-    /// kernel's own as "kernel: no sockets, no file writes".
+/// What the report says before the isolation of a command whose answers name its folders.
+const WAITING: &str = "isolation once the answers name the folder, before any secret";
+
+/// The isolation's options: every one that refuses something MnemoCode never does. The memory lock
+/// of the whole process is left out, as the system's lock quota would end a card export.
+pub(super) const fn options() -> Options {
+    Options::new()
+        .refuse_file_locks()
+        .refuse_sendmsg()
+        .signals_to_self_only()
+        .refuse_dynamic_code()
+        .microsoft_signed_only()
+}
+
+/// Enters the isolation, granting `folders`.
+#[cfg(unix)]
+fn enter(folders: &[&spc::WritableFolder]) -> Isolation {
+    Isolation::enter_with_folders(options(), folders)
+}
+
+/// Enters the isolation granting `folders`, beside a worker's waiter thread.
+#[cfg(unix)]
+fn enter_beside_worker(folders: &[&spc::WritableFolder]) -> Isolation {
+    Isolation::enter_with_folders(options().all_threads(), folders)
+}
+
+/// Enters the isolation beside the worker; Windows's policies bind every thread already.
+#[cfg(not(unix))]
+fn enter_beside_worker(folders: &[&super::prepared::Granted]) -> Isolation {
+    enter(folders)
+}
+
+/// Enters the isolation, which lowers this process to low integrity: it makes files only in the
+/// folders labelled low when they were made (prepared.rs) and writes the files reserved before.
+#[cfg(not(unix))]
+fn enter(_folders: &[&super::prepared::Granted]) -> Isolation {
+    Isolation::enter_with(options())
+}
+
+/// The strict check: on Linux every required protection for every thread.
+#[cfg(target_os = "linux")]
+fn check(isolation: Isolation, required: &[spc::Protection]) -> Result<Isolation, spc::Missing> {
+    isolation.require_process_wide(required)
+}
+
+/// The strict check: macOS's sandbox and Windows's policies bind the whole process.
+#[cfg(not(target_os = "linux"))]
+fn check(isolation: Isolation, required: &[spc::Protection]) -> Result<Isolation, spc::Missing> {
+    isolation.require(required)
+}
+
+/// Every protection this system can give that MnemoCode needs for a secret; `folders` where
+/// folders were granted.
+pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
+    use spc::Protection as P;
+    #[cfg(target_os = "linux")]
+    let mut list = vec![
+        P::NoCoreDumps,
+        P::NoMemoryReading,
+        P::NoNewSockets,
+        P::NoFileChanges,
+        P::FileLocksRefused,
+        P::SendmsgRefused,
+        P::SignalsToSelfOnly,
+        P::NoNewPrograms,
+    ];
+    #[cfg(target_os = "macos")]
+    let mut list = vec![
+        P::NoCoreDumps,
+        P::NoMemoryReading,
+        P::NoNewSockets,
+        P::NoFileChanges,
+    ];
+    #[cfg(windows)]
+    let list = vec![
+        P::NoMemoryReading,
+        P::NoPlantedLibraries,
+        P::DynamicCodeRefused,
+        P::MicrosoftSignedOnly,
+        P::NoNewPrograms,
+        P::DesktopRestricted,
+    ];
     #[cfg(unix)]
-    pub(super) fn group_since(&mut self, from: usize, label: &str) {
-        if self.held.len() > from {
-            let group = self.held.split_off(from).join(", ");
-            let start = format!("{label}: ");
-            match self.held.iter_mut().find(|held| held.starts_with(&start)) {
-                Some(earlier) => {
-                    earlier.push_str(", ");
-                    earlier.push_str(&group);
-                }
-                None => self.held.push(format!("{start}{group}")),
+    if folders {
+        list.push(P::FolderWrites);
+    }
+    #[cfg(not(unix))]
+    let _ = folders;
+    list
+}
+
+/// Why the secret is refused when the isolation could not confirm `missing`: what that leaves open,
+/// in the person's words, and what helps.
+fn isolation_refusal(missing: &[spc::Protection], isolation: &Isolation) -> String {
+    use spc::Protection as P;
+    let mut text = String::from("MnemoCode stops before any secret: ");
+    if missing.contains(&P::NoMemoryReading) {
+        let traced = isolation.outcome(P::NoMemoryReading) == Outcome::Refused;
+        text.push_str(memory_open(traced));
+        return text;
+    }
+    let labels: Vec<String> = missing.iter().map(ToString::to_string).collect();
+    text.push_str("the system did not confirm ");
+    text.push_str(&labels.join(", "));
+    text.push_str(". Without that, what it runs could keep or send the secret.");
+    text
+}
+
+/// What leaves the memory open to other programs, and what helps: `traced` where the system saw a
+/// debugger or a tracer, else what it could not rule out.
+pub(super) fn memory_open(traced: bool) -> &'static str {
+    if traced {
+        return "a debugger or another program traces MnemoCode and could read its memory. Start it \
+                without one.";
+    }
+    if cfg!(target_os = "macos") {
+        "this copy of MnemoCode is not signed with the hardened runtime, which keeps other programs \
+         out of its memory on macOS. Use the copy of a release, or sign this one: codesign --sign - \
+         --force --options runtime followed by its path."
+    } else if cfg!(windows) {
+        "Windows did not confirm that other programs cannot read its memory."
+    } else {
+        "it runs in a sandbox or container (Flatpak, toolbox, distrobox), where other programs of \
+         your account could read its memory. Run MnemoCode outside it."
+    }
+}
+
+/// Why the secret is refused when something but the program's own descriptors is open after the
+/// isolation: a connection or a file opened before it would still carry what is written to it.
+fn channels_refusal(worker: &[i32]) -> Option<String> {
+    let mut expected = vec![0, 1, 2];
+    expected.extend(super::prepared::held_descriptors());
+    expected.extend_from_slice(worker);
+    match open_channels() {
+        Ok(Some(channels)) => channels.only(&expected).err().map(|unexpected| {
+            let open = unexpected.channels.len() + unexpected.shared_mappings.len();
+            if unexpected.complete {
+                format!(
+                    "MnemoCode stops before any secret: {open} connection, file or shared memory was \
+                     opened before it and stays open, and could carry the secret away. Start \
+                     MnemoCode again from a terminal."
+                )
+            } else {
+                "MnemoCode stops before any secret: the system did not let it see everything that \
+                 is open, which could carry the secret away."
+                    .to_owned()
             }
-        }
+        }),
+        // Windows lists no descriptors.
+        Ok(None) => None,
+        Err(error) => Some(format!(
+            "MnemoCode stops before any secret: it could not see what is open ({error})."
+        )),
     }
+}
 
-    /// How many protections hold so far, for [`Protection::group_since`].
-    #[cfg(unix)]
-    pub(super) fn held_count(&self) -> usize {
-        self.held.len()
+/// What is open, where the system lists it.
+fn open_channels() -> io::Result<Option<spc::OpenChannels>> {
+    match spc::open_channels() {
+        Ok(channels) => Ok(Some(channels)),
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -210,13 +530,6 @@ impl Protection {
 /// `os::linux` tests) and the card export of 16 shares (147 MiB).
 #[cfg(any(target_os = "linux", windows))]
 pub(super) const MEMORY_CAP_BYTES: u64 = 768 * 1024 * 1024;
-
-/// The read-back of a system where nothing changes after start: the core dumps as they were
-/// switched off, and no tracer read.
-#[cfg(not(target_os = "linux"))]
-pub(super) fn unchanged(dumps: &CoreDumps) -> (CoreDumps, Option<u32>) {
-    (dumps.clone(), None)
-}
 
 #[cfg(target_os = "linux")]
 use super::linux as platform;
@@ -233,50 +546,52 @@ mod tests {
         Protection {
             held: Vec::new(),
             reasons: Vec::new(),
-            core_dumps: CoreDumps::Off,
-            tracer: None,
+            isolation: None,
+            granted: false,
+            refused: None,
+            worker: None,
+            worker_descriptors: Vec::new(),
+            parent: None,
         }
     }
 
     #[test]
-    fn a_secret_is_refused_only_for_core_dumps_or_a_tracer() {
+    fn a_secret_is_refused_only_for_the_start_or_the_isolation() {
         let mut protection = record();
-        protection.lack("seccomp: refused");
+        protection.lack("memory cap: refused");
         assert_eq!(protection.refusal(), None);
-        protection.core_dumps = CoreDumps::Untouched;
-        assert_eq!(protection.refusal(), None);
-        protection.tracer = Some(42);
+        let missing = [spc::Protection::NoNewSockets];
+        protection.refused = Some(isolation_refusal(&missing, &Isolation::default()));
         assert!(
             protection
                 .refusal()
-                .is_some_and(|text| text.contains("process 42"))
-        );
-        protection.core_dumps = CoreDumps::Failed("setrlimit refused".to_owned());
-        assert!(
-            protection
-                .refusal()
-                .is_some_and(|text| text.contains("setrlimit refused"))
+                .is_some_and(|text| text.contains("no new sockets"))
         );
     }
 
-    #[cfg(unix)]
     #[test]
-    fn the_kernel_protections_are_named_together() {
+    fn memory_open_to_other_programs_names_what_helps() {
+        let missing = [
+            spc::Protection::NoNewSockets,
+            spc::Protection::NoMemoryReading,
+        ];
+        // An empty report reads every outcome as not offered: not a tracer seen.
+        let text = isolation_refusal(&missing, &Isolation::default());
+        #[cfg(target_os = "linux")]
+        assert!(text.contains("container"), "{text}");
+        #[cfg(target_os = "macos")]
+        assert!(text.contains("hardened runtime"), "{text}");
+        assert!(!text.contains("traces"), "{text}");
+        assert!(memory_open(true).contains("traces MnemoCode"));
+    }
+
+    #[test]
+    fn the_report_says_the_isolation_waits_for_the_folder() {
         let mut protection = record();
-        let from = protection.held_count();
-        protection.claim("no sockets", Found::Holds, "a socket was made");
-        protection.claim(
-            "no file writes",
-            Found::Broken,
-            "/dev/null opened for writing",
-        );
-        protection.claim("no TCP", Found::Unknown, "");
-        protection.group_since(from, "kernel");
-        assert_eq!(protection.summary(), "no core dumps · kernel: no sockets");
+        protection.hold("memory cap 768 MiB");
         assert_eq!(
             protection.report(),
-            "no core dumps · kernel: no sockets; not available: no file writes did not hold: \
-             /dev/null opened for writing; no TCP could not be checked"
+            format!("memory cap 768 MiB · {WAITING}")
         );
     }
 }

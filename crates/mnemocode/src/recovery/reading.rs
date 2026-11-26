@@ -6,13 +6,14 @@
 use std::fmt;
 
 use super::marked::{MarkedError, MissingCodes};
-use crate::backup::record::{RecordError, parse_record};
+use crate::backup::record::{Layout, RecordError, parse_record};
 use crate::backup::{Backup, BackupError};
 use crate::bip39::sizes::{SizesError, check_word_count};
 use crate::forms::Form;
 use crate::forms::detection::detect;
 use crate::modes::Mode;
 use crate::refusal::{Refusal, RefusalKind};
+use crate::repair::{self, RepairError};
 use crate::secret::SecretText;
 #[cfg(feature = "sskr")]
 use crate::sskr::forms::read_share;
@@ -53,6 +54,15 @@ pub enum ReadingError {
     /// More parts than a set has shares.
     #[cfg(feature = "sskr")]
     Set(SetError),
+    /// What the repair words refuse.
+    Repair(RepairError),
+    /// Words of the phrase given that are not those the record names.
+    RepairWords {
+        /// The words given.
+        given: usize,
+        /// The words the record names.
+        named: usize,
+    },
 }
 
 impl fmt::Display for ReadingError {
@@ -72,6 +82,11 @@ impl fmt::Display for ReadingError {
             Self::Backup(error) => error.fmt(f),
             #[cfg(feature = "sskr")]
             Self::Set(error) => error.fmt(f),
+            Self::Repair(error) => error.fmt(f),
+            Self::RepairWords { given, named } => write!(
+                f,
+                "The record holds {named} words and repair words after them, not {given} words."
+            ),
         }
     }
 }
@@ -92,6 +107,8 @@ impl Refusal for ReadingError {
             Self::Backup(error) => error.code(),
             #[cfg(feature = "sskr")]
             Self::Set(error) => error.code(),
+            Self::Repair(error) => error.code(),
+            Self::RepairWords { .. } => "core.backup-reading.repair-words-differ",
         }
     }
 
@@ -110,6 +127,12 @@ impl Refusal for ReadingError {
 impl From<RecordError> for ReadingError {
     fn from(error: RecordError) -> Self {
         Self::Record(error)
+    }
+}
+
+impl From<RepairError> for ReadingError {
+    fn from(error: RepairError) -> Self {
+        Self::Repair(error)
     }
 }
 
@@ -141,12 +164,29 @@ pub enum ShareKind {
     Either,
 }
 
+/// What the repair words of a backup did before its codes were read: the places they replaced and
+/// filled, and what was left to check the candidate with (crate::repair).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepairReport {
+    /// The words and the repair words.
+    pub layout: Layout,
+    /// The places replaced, from 0.
+    pub replaced: Vec<usize>,
+    /// The places filled, from 0.
+    pub filled: Vec<usize>,
+    /// The places read.
+    pub read: usize,
+    /// The places read beyond the words, less twice the places replaced.
+    pub margin: isize,
+}
+
 /// One backup as given, before its codes are read: the text and its record header.
 #[derive(Debug)]
 pub struct BackupReading {
     record: Option<(Mode, Form)>,
     text: SecretText,
     words: Option<usize>,
+    repair: Option<RepairReport>,
 }
 
 impl BackupReading {
@@ -165,6 +205,17 @@ impl BackupReading {
         {
             return Err(ReadingError::SeedshiftOnly);
         }
+        if let Some(record) = &record
+            && let Some(layout) = record.repair
+        {
+            if let Some(given) = rules.words.filter(|given| *given != layout.words) {
+                return Err(ReadingError::RepairWords {
+                    given,
+                    named: layout.words,
+                });
+            }
+            return Self::repaired(record.payload, record.mode, record.form, layout);
+        }
         let payload = record.as_ref().map_or(text, |record| record.payload);
         // A share's own checksum makes a phrase's codes read as one only by a chance of about one
         // in four billion; a record header says it is no share.
@@ -176,7 +227,39 @@ impl BackupReading {
             record: record.map(|record| (record.mode, record.form)),
             text: SecretText::copy_of("a backup", payload),
             words: rules.words,
+            repair: None,
         })
+    }
+
+    /// The codes `codes` of a backup with repair words, in `mode` and `form` and of `layout`, as
+    /// the record or the person names them: put right by the repair words, then read as the codes
+    /// of the words alone. A code that cannot be read is a ? in its place.
+    pub fn repaired(
+        codes: &str,
+        mode: Mode,
+        form: Form,
+        layout: Layout,
+    ) -> Result<Self, ReadingError> {
+        let places = form.places(codes).map_err(BackupError::Form)?;
+        let repaired = repair::read(&places, mode, layout.words, layout.redundancy)?;
+        let text = form.codes(&repaired.stored).map_err(BackupError::Form)?;
+        Ok(Self {
+            record: Some((mode, form)),
+            text,
+            words: None,
+            repair: Some(RepairReport {
+                layout,
+                replaced: repaired.replaced,
+                filled: repaired.filled,
+                read: repaired.read,
+                margin: repaired.margin,
+            }),
+        })
+    }
+
+    /// What the repair words did, for a backup that has them.
+    pub const fn repair(&self) -> Option<&RepairReport> {
+        self.repair.as_ref()
     }
 
     /// The text of the codes in `form`: with the words of the phrase given, only the codes of so
@@ -414,6 +497,51 @@ mod tests {
         assert_eq!(
             reading.form_conflict(Some(Form::Colors)).as_deref(),
             Some("The record holds english codes, not colors.")
+        );
+    }
+
+    #[test]
+    fn a_record_with_repair_words_is_put_right_before_it_is_read() {
+        use crate::backup::record::serialize_repair_record;
+        use crate::repair::{Redundancy, repair_words};
+        let stored = Form::English.read(TWELVE).unwrap();
+        let layout = Layout {
+            words: 12,
+            redundancy: Redundancy::Three,
+        };
+        let repair = repair_words(&stored, Mode::Direct, layout.redundancy).unwrap();
+        let all: Vec<u16> = stored.iter().chain(repair.iter()).copied().collect();
+        let codes = Form::Unicode.word_codes(&all).unwrap();
+        let record =
+            serialize_repair_record(Mode::Direct, Form::Unicode, layout, codes.as_str()).unwrap();
+        // The second code read wrong and the last one unreadable.
+        let mut written: Vec<&str> = record.split(' ').collect();
+        let wrong = if written[1] == "5728" { "7684" } else { "5728" };
+        written[1] = wrong;
+        let last = written.len() - 1;
+        written[last] = "?";
+        let damaged = written.join(" ");
+        let reading = BackupReading::of(&damaged, RULES).unwrap();
+        let report = reading.repair().unwrap();
+        assert_eq!(
+            (report.replaced.as_slice(), report.filled.as_slice()),
+            (&[1][..], &[14][..])
+        );
+        assert_eq!((report.read, report.margin), (14, 0));
+        let expected = Form::Unicode.codes(&stored).unwrap();
+        assert_eq!(reading.text.as_str(), expected.as_str());
+        assert_eq!(reading.mode(None), Some(Mode::Direct));
+        // The words given must be the record's.
+        let rules = ReadingRules {
+            words: Some(15),
+            ..RULES
+        };
+        assert_eq!(
+            BackupReading::of(&record, rules).unwrap_err(),
+            ReadingError::RepairWords {
+                given: 15,
+                named: 12
+            }
         );
     }
 
