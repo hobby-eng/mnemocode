@@ -90,10 +90,11 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
     };
     let ended = relay.serve(Out::default().put(start), false);
     relay.give_back_modes();
+    // The console keeps UTF-8 until main has written its last messages, which may name folders;
+    // main gives the code pages back after them.
     let reason = match ended {
         Ok(Served::Exit(status)) => {
             let _ended = relay.worker.end();
-            console::system::restore();
             return WorkerEnd::Exited {
                 status,
                 left: files::remove_left(),
@@ -104,7 +105,6 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
         Err(error) => error.to_string(),
     };
     drop(relay);
-    console::system::restore();
     WorkerEnd::Stopped {
         reason,
         left: files::remove_left(),
