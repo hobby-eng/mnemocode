@@ -16,6 +16,7 @@ use mnemocode::modes::phrase_words::{FINGERPRINT_ROLES, ORIGINAL_FINGERPRINT};
 use mnemocode::modes::{DateWords, Mode};
 use mnemocode::recovery::backup_check::EncodedOriginal;
 use mnemocode::refusal::Refusal;
+use mnemocode::repair::{Redundancy, repair_words};
 use mnemocode::secret::{SecretText, SecretVec};
 
 use super::backup_check::{backup_check_answer, offer_encoded_check};
@@ -74,7 +75,7 @@ pub(crate) const SSKR_ONLY_OPTIONS: [&str; 5] = [
     "qr-dir",
 ];
 /// The rest of Encode's own: the check of the backup, and --sskr, which chooses between its modes.
-pub(crate) const OWN_OPTIONS: [&str; 2] = ["backup-check", "sskr"];
+pub(crate) const OWN_OPTIONS: [&str; 3] = ["backup-check", "sskr", "repair"];
 
 /// Why codes have no encoded fingerprint: every mode writes a valid phrase, so only codes read
 /// from elsewhere can lack one.
@@ -120,7 +121,21 @@ pub(crate) fn fingerprint_of(phrase: &Phrase) -> Result<String, Stop> {
 
 /// The codes of `backup` under their heading, or under their label for a script.
 pub(crate) fn print_encoded_backup(backup: &Backup, title: &str) -> Result<(), Stop> {
-    let label = encoded_output_label(backup.form(), backup.mode());
+    print_codes(backup, backup.text()?.as_str(), None, title)
+}
+
+/// The codes `codes` of `backup`, with `repair` repair words after its own where it has them, under
+/// their heading, or under their label for a script.
+fn print_codes(
+    backup: &Backup,
+    codes: &str,
+    repair: Option<Redundancy>,
+    title: &str,
+) -> Result<(), Stop> {
+    let mut label = encoded_output_label(backup.form(), backup.mode());
+    if let Some(repair) = repair {
+        label.push_str(&format!(", then {} repair words", repair.words()));
+    }
     let facts = [
         super::backup_questions::seedshift_fact(backup.mode()),
         (
@@ -135,9 +150,43 @@ pub(crate) fn print_encoded_backup(backup: &Backup, title: &str) -> Result<(), S
     terminal::keep_result_from_start();
     print(
         Channel::Output,
-        &backup_code_lines(backup.text()?.as_str(), backup.form(), "backup"),
+        &backup_code_lines(codes, backup.form(), "backup"),
     );
     Ok(())
+}
+
+/// The repair words that --repair asks for: 3 or 6.
+fn repair_option(parsed: &Parsed) -> Result<Option<Redundancy>, Stop> {
+    let Some(text) = value(parsed, "repair") else {
+        return Ok(None);
+    };
+    let words = text.parse::<usize>().ok();
+    words
+        .and_then(Redundancy::of)
+        .map(Some)
+        .ok_or_else(|| EncodeOptionError::Repair.into())
+}
+
+/// The codes Encode writes for `backup`: its own, then the repair words where `repair` asks for
+/// them, apart.
+fn written_codes(backup: &Backup, repair: Option<Redundancy>) -> Result<SecretText, Stop> {
+    let Some(repair) = repair else {
+        return Ok(backup.text()?);
+    };
+    let words = repair_words(backup.indexes(), backup.mode(), repair)?;
+    let all: SecretVec<u16> = SecretVec::new(
+        backup
+            .indexes()
+            .iter()
+            .chain(words.iter())
+            .copied()
+            .collect(),
+    );
+    // The forms that take repair words were checked before the phrase was asked.
+    backup
+        .form()
+        .word_codes(&all)
+        .ok_or_else(|| EncodeOptionError::RepairForm.into())
 }
 
 /// Both fingerprints: the original's, and the codes', where they are a valid phrase.
@@ -218,12 +267,13 @@ pub(crate) fn print_original_copy(phrase: &str) {
 /// the fingerprints, and what became of the last word in the legacy mode.
 fn print_result(
     encoding: &Encoding,
+    written: (&SecretText, Option<Redundancy>),
     phrase: &Phrase,
     masked_words: bool,
     original_copy: bool,
 ) -> Result<(), Stop> {
     let backup = &encoding.backup;
-    print_encoded_backup(backup, "Encoded result")?;
+    print_codes(backup, written.0.as_str(), written.1, "Encoded result")?;
     let english = |indexes: &[u16]| Form::English.codes(indexes);
     if masked_words && !backup.form().written_in_words() {
         print_masked_words(english(encoding.result().shifted.as_slice())?.as_str());
@@ -319,6 +369,7 @@ pub(crate) struct CheckedEncode {
     masked_words: bool,
     check_answer: Option<bool>,
     cards: Option<EncodeCards>,
+    repair: Option<Redundancy>,
 }
 
 /// Encode once its options are checked: it asks for the phrase, or reads it, unless it is known,
@@ -355,6 +406,16 @@ impl PreparedEncode {
 enum EncodeOptionError {
     SskrOnly(&'static str),
     ColorCards,
+    /// --repair with a number other than 3 or 6.
+    Repair,
+    /// --repair in the Original Seedshift.
+    RepairMode,
+    /// --repair with colours.
+    RepairForm,
+    /// --repair with shares.
+    RepairShares,
+    /// --repair with cards.
+    RepairCards,
 }
 
 impl fmt::Display for EncodeOptionError {
@@ -368,6 +429,15 @@ impl fmt::Display for EncodeOptionError {
                 "Terminal color cards are available only for RGB color formats {}.",
                 super::given::color_format_numbers()
             ),
+            Self::Repair => f.write_str("--repair takes 3 or 6, the repair words to add."),
+            Self::RepairMode => {
+                f.write_str("Repair words are written only in the modes direct and seedshift.")
+            }
+            Self::RepairForm => {
+                f.write_str("Repair words are written only in formats 1, 2 and 3, one code a word.")
+            }
+            Self::RepairShares => f.write_str("Repair words are not written with --sskr."),
+            Self::RepairCards => f.write_str("Repair words are not printed on cards."),
         }
     }
 }
@@ -381,6 +451,11 @@ impl Refusal for EncodeOptionError {
             Self::ColorCards => {
                 "cli.encode-command.terminal-color-cards-available-only-rgb-color-formats"
             }
+            Self::Repair => "cli.encode-command.repair-count",
+            Self::RepairMode => "cli.encode-command.repair-mode",
+            Self::RepairForm => "cli.encode-command.repair-form",
+            Self::RepairShares => "cli.encode-command.repair-shares",
+            Self::RepairCards => "cli.encode-command.repair-cards",
         }
     }
 }
@@ -399,6 +474,9 @@ pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
 pub(crate) fn prepare_encode(parsed: &Parsed) -> Result<PreparedEncode, Stop> {
     super::hidden_qr::validate(parsed)?;
     if is_on(parsed, "sskr") {
+        if parsed.contains_key("repair") {
+            return Err(EncodeOptionError::RepairShares.into());
+        }
         return Ok(PreparedEncode::Split(
             parsed.clone(),
             prepare_split(parsed, true)?,
@@ -424,6 +502,18 @@ pub(crate) fn prepare_encode(parsed: &Parsed) -> Result<PreparedEncode, Stop> {
     validate_heir_sheet_options(parsed)?;
     let check_answer = backup_check_answer(parsed)?;
     let cards = encode_cards(parsed, form)?;
+    let repair = repair_option(parsed)?;
+    if repair.is_some() {
+        if !matches!(mode, Mode::Direct | Mode::Seedshift) {
+            return Err(EncodeOptionError::RepairMode.into());
+        }
+        if form.written_in_colors() {
+            return Err(EncodeOptionError::RepairForm.into());
+        }
+        if cards.is_some() || is_on(parsed, "cards") {
+            return Err(EncodeOptionError::RepairCards.into());
+        }
+    }
     Ok(PreparedEncode::Plain(
         parsed.clone(),
         CheckedEncode {
@@ -433,6 +523,7 @@ pub(crate) fn prepare_encode(parsed: &Parsed) -> Result<PreparedEncode, Stop> {
             masked_words,
             check_answer,
             cards,
+            repair,
         },
         None,
     ))
@@ -575,13 +666,14 @@ pub(crate) fn write_qr(parsed: &Parsed, text: &str, path: &str) -> Result<(), Fi
 fn save_results(
     parsed: &Parsed,
     encoding: &Encoding,
+    written: &SecretText,
     cards: Option<&EncodeCards>,
 ) -> Result<Parsed, Stop> {
     let mut outputs = parsed.clone();
     let backup = &encoding.backup;
     // The codes alone, as the screen shows them: nothing in the file names the program, the mode
     // or the form, which Decode tells by the codes themselves.
-    let codes = backup.text()?;
+    let codes = written;
     let record = SecretText::copy_of("record", &format!("{}\n", codes.as_str()));
     let record_saved = save_output(
         &mut outputs,
@@ -598,7 +690,7 @@ fn save_results(
         let colors = mnemocode::forms::colors::indexes_to_colors(backup.indexes())?;
         print(channel, &[terminal::color_cards(&colors, channel)]);
     }
-    let text = backup.text()?;
+    let text = written;
     let sheets = match cards {
         Some(cards) => save_cards(&mut outputs, backup, cards)?,
         None => (None, None),
@@ -616,7 +708,7 @@ fn save_results(
     }
     save_sheet_qr(
         parsed,
-        &text,
+        text,
         cards,
         (sheets.0.as_deref(), sheets.1.as_deref()),
     )?;
@@ -637,25 +729,34 @@ fn encode_checked(
         masked_words,
         check_answer,
         ref cards,
+        repair,
     } = *checked;
     let (phrase, dates) = match phrase_and_dates(parsed, mode, DateWords::Codes, known, dates)? {
         Ok(given) => given,
         Err(_) => return Err(Stop::Cancelled),
     };
     let encoding = Backup::encode(&phrase, &dates, form, mode)?;
+    let written = written_codes(&encoding.backup, repair)?;
     // The result is a step of its own: the questions are cleared away (CORE-39).
     clear_private_screen();
-    print_result(&encoding, &phrase, masked_words, original_copy)?;
+    print_result(
+        &encoding,
+        (&written, repair),
+        &phrase,
+        masked_words,
+        original_copy,
+    )?;
     // The files saved come last, under their heading.
     if can_redraw(Channel::Error) && saves_anything(parsed) {
         print_part("Saved files", true, Channel::Error);
     }
-    let mut outputs = save_results(parsed, &encoding, cards.as_ref())?;
+    let mut outputs = save_results(parsed, &encoding, &written, cards.as_ref())?;
     let backup = &encoding.backup;
     let facts = HeirSheetFacts {
         backup: HeirBackup::Encoded {
             form: backup.form(),
             words: backup.words(),
+            repair: repair.map_or(0, Redundancy::words),
         },
         mode: backup.mode(),
         dates: dates.len(),
@@ -669,8 +770,17 @@ fn encode_checked(
             mode: backup.mode(),
             codes: mnemocode::modes::seedshift::Indexes::new(backup.indexes().to_vec()),
             dates: mnemocode::dates::Dates::new(&dates),
+            repair,
         },
-        &mut || print_result(&encoding, &phrase, masked_words, original_copy),
+        &mut || {
+            print_result(
+                &encoding,
+                (&written, repair),
+                &phrase,
+                masked_words,
+                original_copy,
+            )
+        },
         check_answer,
     )
 }

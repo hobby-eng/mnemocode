@@ -34,7 +34,7 @@ pub(crate) fn write_error(bytes: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-mod system {
+pub(super) mod system {
     use super::{Stream, io};
     use std::io::IsTerminal;
     use std::os::fd::{BorrowedFd, RawFd};
@@ -199,28 +199,30 @@ mod system {
         unsafe { libc::tcflush(0, libc::TCIFLUSH) };
     }
 
-    /// Nothing to prepare on Unix: terminals read UTF-8 and escape sequences.
-    pub(crate) fn prepare() {}
+    /// Nothing to prepare on Unix: terminals read UTF-8 and show escape sequences.
+    pub(crate) const fn prepare() -> bool {
+        true
+    }
 
     /// Nothing to give back on Unix.
     pub(crate) fn restore() {}
 }
 
 #[cfg(windows)]
-mod system {
+pub(super) mod system {
     use super::{Stream, io};
     use std::io::IsTerminal;
     use std::os::windows::io::BorrowedHandle;
     use std::ptr;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE};
+    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
-        CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_VIRTUAL_TERMINAL_INPUT,
-        ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer, GetConsoleCP, GetConsoleMode,
-        GetConsoleOutputCP, GetConsoleScreenBufferInfo, GetStdHandle, ReadConsoleW,
-        STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCP,
-        SetConsoleMode, SetConsoleOutputCP,
+        CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_PROCESSED_OUTPUT,
+        ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
+        GetConsoleCP, GetConsoleMode, GetConsoleOutputCP, GetConsoleScreenBufferInfo, GetStdHandle,
+        ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
     };
 
     /// UTF-8's code page.
@@ -244,8 +246,11 @@ mod system {
     /// Whether `stream` is a console.
     pub(crate) fn is_terminal(stream: Stream) -> bool {
         let handle = handle(stream);
-        // SAFETY: the standard handles stay open for the life of the process.
-        !handle.is_null() && unsafe { BorrowedHandle::borrow_raw(handle) }.is_terminal()
+        // SAFETY: a standard handle that GetStdHandle gives, neither null (none) nor
+        // INVALID_HANDLE_VALUE (its failure), stays open for the life of the process.
+        !handle.is_null()
+            && handle != INVALID_HANDLE_VALUE
+            && unsafe { BorrowedHandle::borrow_raw(handle) }.is_terminal()
     }
 
     /// Writes all of `bytes` to `stream`, as UTF-8 (`prepare` set the console's code page).
@@ -463,47 +468,141 @@ mod system {
 
     /// The console's code pages before this program, which belong to the console.
     static CODE_PAGES: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+    /// The modes of standard output's and standard error's console before this program, each with
+    /// [`KEPT`] once it is kept.
+    static OUTPUT_MODES: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+    /// The mark of a kept mode, above its 32 bits.
+    const KEPT: u64 = 1 << 32;
 
-    /// Gives the console its code pages back.
+    /// Gives the console its code pages and output modes back.
     pub(crate) fn restore() {
         let [input, output] = &CODE_PAGES;
-        // SAFETY: the calls take code pages only; 0, none read, is refused and changes nothing.
+        // SAFETY: the calls take code pages, handles and modes only; 0, none read, is refused and
+        // changes nothing. Each is given back once: a second call finds 0 and changes nothing.
         unsafe {
-            SetConsoleCP(input.load(Ordering::SeqCst));
-            SetConsoleOutputCP(output.load(Ordering::SeqCst));
-        }
-    }
-
-    /// UTF-8 in and out of the console, and escape sequences on its output.
-    pub(crate) fn prepare() {
-        let [input, output] = &CODE_PAGES;
-        // SAFETY: the calls take code pages, handles and modes only.
-        unsafe {
-            input.store(GetConsoleCP(), Ordering::SeqCst);
-            output.store(GetConsoleOutputCP(), Ordering::SeqCst);
-            SetConsoleCP(UTF8);
-            SetConsoleOutputCP(UTF8);
-            for stream in [Stream::Output, Stream::Error] {
-                let mut mode = 0;
-                if GetConsoleMode(handle(stream), &mut mode) != 0 {
-                    SetConsoleMode(handle(stream), mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            SetConsoleCP(input.swap(0, Ordering::SeqCst));
+            SetConsoleOutputCP(output.swap(0, Ordering::SeqCst));
+            for (stream, kept) in [Stream::Output, Stream::Error]
+                .into_iter()
+                .zip(&OUTPUT_MODES)
+            {
+                let mode = kept.swap(0, Ordering::SeqCst);
+                if mode & KEPT != 0 {
+                    let mode = u32::try_from(mode & u64::from(u32::MAX)).unwrap_or_default();
+                    SetConsoleMode(handle(stream), mode);
                 }
             }
         }
     }
+
+    /// UTF-8 in and out of the console, and escape sequences on its output; whether standard
+    /// error's console, where the private screen is, reads back as showing them (one that is no
+    /// console has no screen to keep). A console that does not is never given the private screen.
+    pub(crate) fn prepare() -> bool {
+        let mut shown = true;
+        let [input, output] = &CODE_PAGES;
+        // SAFETY: the calls take code pages, handles and modes only.
+        unsafe {
+            // The pages found first are kept until restore: a worker's start asks this process to
+            // prepare its console again (os::relay), when it is in UTF-8 already.
+            let _first =
+                input.compare_exchange(0, GetConsoleCP(), Ordering::SeqCst, Ordering::SeqCst);
+            let _first = output.compare_exchange(
+                0,
+                GetConsoleOutputCP(),
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            );
+            SetConsoleCP(UTF8);
+            SetConsoleOutputCP(UTF8);
+            // Both modes are read before either changes: standard output and standard error may be
+            // one screen buffer, whose first change the second read would keep (AUD-013).
+            let mut found = [None; 2];
+            for ((stream, kept), found) in [Stream::Output, Stream::Error]
+                .into_iter()
+                .zip(&OUTPUT_MODES)
+                .zip(&mut found)
+            {
+                let mut mode = 0;
+                if GetConsoleMode(handle(stream), &mut mode) == 0 {
+                    continue;
+                }
+                let first = KEPT | u64::from(mode);
+                let _first = kept.compare_exchange(0, first, Ordering::SeqCst, Ordering::SeqCst);
+                *found = Some(mode);
+            }
+            for (stream, mode) in [Stream::Output, Stream::Error].into_iter().zip(found) {
+                let Some(mode) = mode else {
+                    continue;
+                };
+                let wanted = mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+                let mut now = 0;
+                let confirmed = SetConsoleMode(handle(stream), wanted) != 0
+                    && GetConsoleMode(handle(stream), &mut now) != 0
+                    && now & wanted == wanted;
+                if stream == Stream::Error && !confirmed {
+                    shown = false;
+                }
+            }
+        }
+        shown
+    }
 }
 
-pub(crate) use system::{
-    input_within, is_terminal, read_input, same_terminal, terminal_size, write_all,
-};
+// In a worker each of these asks the parent, which owns the console (relay.rs).
+use super::relay::{in_parent, parent, remote};
 
-/// Prepares the console for UTF-8 and escape sequences, on Windows; nothing elsewhere.
-pub(crate) fn prepare() {
-    system::prepare();
+/// Writes all of `bytes` to `stream`.
+pub(crate) fn write_all(stream: Stream, bytes: &[u8]) -> io::Result<()> {
+    in_parent!(parent::write_all(stream, bytes.to_vec()));
+    system::write_all(stream, bytes)
+}
+
+/// Reads what standard input has, up to `buffer`'s length; 0 at its end.
+pub(crate) fn read_input(buffer: &mut [u8]) -> io::Result<usize> {
+    if remote() {
+        let read = parent::read_input(buffer.len())?;
+        let length = read.len().min(buffer.len());
+        buffer[..length].copy_from_slice(&read[..length]);
+        return Ok(length);
+    }
+    system::read_input(buffer)
+}
+
+/// Whether standard input has something to read within `milliseconds`.
+pub(crate) fn input_within(milliseconds: u32) -> io::Result<bool> {
+    in_parent!(parent::input_within(milliseconds));
+    system::input_within(milliseconds)
+}
+
+/// Whether `stream` is a terminal.
+pub(crate) fn is_terminal(stream: Stream) -> bool {
+    in_parent!(parent::is_terminal(stream));
+    system::is_terminal(stream)
+}
+
+/// Whether both streams are the same terminal.
+pub(crate) fn same_terminal(first: Stream, second: Stream) -> bool {
+    in_parent!(parent::same_terminal(first, second));
+    system::same_terminal(first, second)
+}
+
+/// The terminal's columns and rows, where standard error is one.
+pub(crate) fn terminal_size() -> Option<(u16, u16)> {
+    in_parent!(parent::terminal_size());
+    system::terminal_size()
+}
+
+/// Prepares the console for UTF-8 and escape sequences, on Windows; nothing elsewhere. Whether
+/// standard error's console shows the sequences, which the private screen needs.
+pub(crate) fn prepare() -> bool {
+    in_parent!(parent::prepare());
+    system::prepare()
 }
 
 /// Gives the console what [`prepare`] changed back.
 pub(crate) fn restore() {
+    in_parent!(parent::restore());
     system::restore();
 }
 
@@ -511,40 +610,82 @@ pub(crate) fn restore() {
 /// after a command that a signal stopped while it read keys in raw mode. Without it the terminal
 /// would show the keys typed for a command before its first question.
 pub(crate) fn without_echo<T>(body: impl FnOnce() -> T) -> T {
-    let saved = system::enter_no_echo();
+    let saved = Saved::no_echo();
     let result = body();
     if let Some(saved) = &saved {
-        system::leave_raw(saved);
+        saved.give_back(true);
     }
     result
 }
 
 /// Drops what was typed and not read: it answers no question.
 pub(crate) fn drop_typed_ahead() {
+    in_parent!(parent::drop_typed_ahead());
     system::drop_typed_ahead();
+}
+
+/// Terminal modes saved before a change: here, or held by the parent under a number.
+enum Saved {
+    Here(system::Saved),
+    Parent(u32),
+}
+
+impl Saved {
+    /// Raw mode, dropping what was typed ahead.
+    fn raw() -> Option<Self> {
+        if remote() {
+            return parent::enter_raw().map(Self::Parent);
+        }
+        system::enter_raw().map(Self::Here)
+    }
+
+    /// The echo off.
+    fn no_echo() -> Option<Self> {
+        if remote() {
+            return parent::enter_no_echo().map(Self::Parent);
+        }
+        system::enter_no_echo().map(Self::Here)
+    }
+
+    /// The modes saved, back; `last` where they are not needed again.
+    fn give_back(&self, last: bool) {
+        match self {
+            Self::Here(saved) => system::leave_raw(saved),
+            Self::Parent(number) => parent::leave_raw(*number, last),
+        }
+    }
+}
+
+/// SIGTSTP's default, or the handler while raw mode is on, where the console is.
+fn suspend_by_default_there(default: bool) {
+    in_parent!(parent::suspend_by_default(default));
+    suspend_by_default(default);
 }
 
 /// Raw mode on standard input while this lives: the modes before it come back on drop.
 pub(crate) struct RawMode {
-    saved: system::Saved,
+    saved: Saved,
 }
 
 impl RawMode {
     /// Raw mode, dropping what was typed ahead; `None` when standard input is no terminal.
     pub(crate) fn enter() -> Option<Self> {
-        let saved = system::enter_raw()?;
-        suspend_by_default(false);
+        let saved = Saved::raw()?;
+        suspend_by_default_there(false);
         Some(Self { saved })
     }
 
     /// Restores the modes for a while, as before a suspension; [`RawMode::resume`] takes raw mode
     /// again.
     pub(crate) fn pause(&self) {
-        system::leave_raw(&self.saved);
+        self.saved.give_back(false);
     }
 
     /// Takes raw mode again after [`RawMode::pause`].
     pub(crate) fn resume(&self) {
+        if remote() {
+            return parent::resume_raw();
+        }
         // The modes saved first stay the ones restored on drop; those read now are not kept.
         let _now = system::enter_raw();
     }
@@ -552,7 +693,7 @@ impl RawMode {
 
 impl Drop for RawMode {
     fn drop(&mut self) {
-        suspend_by_default(true);
-        system::leave_raw(&self.saved);
+        suspend_by_default_there(true);
+        self.saved.give_back(true);
     }
 }

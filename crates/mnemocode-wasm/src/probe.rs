@@ -6,6 +6,7 @@
 
 mod cards;
 mod embroidery;
+mod repair;
 
 use mnemocode::bip32::{ExtendedKey, HARDENED_OFFSET};
 use mnemocode::bip39::phrase::Phrase;
@@ -339,6 +340,10 @@ fn phrase_entries(given: Given<'_>, met: &mut Met) {
             met.text(codes);
         }
         met.ok("encoded fingerprint", backup.encoded_fingerprint());
+        // Repair words go with the forms of one code a word.
+        if form != "colors" {
+            repair::repair_entries(&backup, (form, mode), given, met);
+        }
         drop(backup);
         met.returned("drop of a backup");
     }
@@ -711,6 +716,7 @@ fn recovery_entries(
         js(given.dates),
         js(codes),
         js(given.dates),
+        None,
     );
     met.ok("check backup", checked);
     let written = format!("{}; {}", shares[0], shares[1]);

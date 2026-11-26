@@ -6,7 +6,7 @@
 use std::fmt;
 
 use super::reading::mode_conflict_of;
-use crate::backup::record::parse_record;
+use crate::backup::record::{Layout, parse_record};
 use crate::backup::{Backup, BackupError};
 use crate::bip39::phrase::Phrase;
 use crate::dates::answer::{AnswerError, DatesAnswer};
@@ -15,6 +15,7 @@ use crate::forms::{Form, FormError};
 use crate::modes::seedshift::Indexes;
 use crate::modes::{Mode, ModeError};
 use crate::refusal::{Refusal, RefusalKind};
+use crate::repair::{self, Redundancy, RepairError};
 use crate::text::words::{places_in_words, places_named};
 
 /// The line of a check that found nothing.
@@ -29,6 +30,8 @@ pub enum CheckError {
     Form(FormError),
     /// What a mode refuses.
     Mode(ModeError),
+    /// What the repair words refuse.
+    Repair(RepairError),
 }
 
 impl fmt::Display for CheckError {
@@ -37,6 +40,7 @@ impl fmt::Display for CheckError {
             Self::Backup(error) => error.fmt(f),
             Self::Form(error) => error.fmt(f),
             Self::Mode(error) => error.fmt(f),
+            Self::Repair(error) => error.fmt(f),
         }
     }
 }
@@ -49,6 +53,7 @@ impl Refusal for CheckError {
             Self::Backup(error) => error.code(),
             Self::Form(error) => error.code(),
             Self::Mode(error) => error.code(),
+            Self::Repair(error) => error.code(),
         }
     }
 
@@ -57,7 +62,14 @@ impl Refusal for CheckError {
             Self::Backup(error) => error.kind(),
             Self::Form(error) => error.kind(),
             Self::Mode(error) => error.kind(),
+            Self::Repair(error) => error.kind(),
         }
+    }
+}
+
+impl From<RepairError> for CheckError {
+    fn from(error: RepairError) -> Self {
+        Self::Repair(error)
     }
 }
 
@@ -343,23 +355,58 @@ pub struct WrittenCodes {
     codes: Backup,
     /// For each code, in the order of `Form::elements`, its place as typed, from 0.
     places: Vec<usize>,
+    /// The places, from 0, that repair words put right: their codes differ from the result.
+    repaired: Vec<usize>,
 }
 
 impl WrittenCodes {
     /// Reads the codes of a backup as written down, in `form` with `mode`, unless a record names
-    /// its own form and mode.
+    /// its own form and mode; an MNC2 record is read through the repair words it declares.
     pub fn read(typed: &str, form: Form, mode: Mode) -> Result<Self, CheckError> {
-        let record = parse_record(typed).map_err(BackupError::Record)?;
-        let text = record.as_ref().map_or(typed, |record| record.payload);
-        let form = record.as_ref().map_or(form, |record| record.form);
-        let mode = record.as_ref().map_or(mode, |record| record.mode);
-        let codes = Backup::read(text, form, Mode::Direct)?;
-        let count = form.elements(codes.indexes())?.len();
-        let places = form.typed_places(text, count)?;
+        Self::of(typed, form, mode, None)
+    }
+
+    /// Reads the codes of a backup that ends with the repair words of `layout`, as written down,
+    /// in `form` with `mode` unless a record names its own: put right by the repair words, the
+    /// places they replaced or filled kept, as the copy differs there. A record's header decides
+    /// the layout, as for the reader: an MNC2 record's own, none for MNC1.
+    pub fn read_repaired(
+        typed: &str,
+        form: Form,
+        mode: Mode,
+        layout: Layout,
+    ) -> Result<Self, CheckError> {
+        Self::of(typed, form, mode, Some(layout))
+    }
+
+    /// The codes of `typed` with the repair words of `shown` where no record names its own.
+    fn of(typed: &str, form: Form, mode: Mode, shown: Option<Layout>) -> Result<Self, CheckError> {
+        let (text, form, mode, layout) = match parse_record(typed).map_err(BackupError::Record)? {
+            Some(record) => (record.payload, record.form, record.mode, record.repair),
+            None => (typed, form, mode, shown),
+        };
+        let Some(layout) = layout else {
+            let codes = Backup::read(text, form, Mode::Direct)?;
+            let count = form.elements(codes.indexes())?.len();
+            let places = form.typed_places(text, count)?;
+            return Ok(Self {
+                mode,
+                codes,
+                places,
+                repaired: Vec::new(),
+            });
+        };
+        let places = form.places(text)?;
+        let read = repair::read(&places, mode, layout.words, layout.redundancy)?;
+        let stored = form.codes(&read.stored)?;
+        let codes = Backup::read(stored.as_str(), form, Mode::Direct)?;
+        let mut repaired: Vec<usize> = read.replaced.into_iter().chain(read.filled).collect();
+        repaired.sort_unstable();
         Ok(Self {
             mode,
             codes,
-            places,
+            places: (0..layout.words).collect(),
+            repaired,
         })
     }
 
@@ -410,6 +457,9 @@ pub struct EncodedOriginal {
     pub codes: Indexes,
     /// The dates of the result, empty without Seedshift; compared in any order.
     pub dates: Dates,
+    /// The repair words shown after the codes, where there were any: the codes typed again are
+    /// read through them, and a place they put right is a finding.
+    pub repair: Option<Redundancy>,
 }
 
 /// The check of an encoded seed phrase: the codes or a record, then the dates, built once with the
@@ -427,7 +477,14 @@ impl EncodedBackupCheck {
 
     /// Reads the codes as written down, in the form and mode of the result.
     pub fn read_codes(&self, typed: &str) -> Result<WrittenCodes, CheckError> {
-        WrittenCodes::read(typed, self.original.form, self.original.mode)
+        let (form, mode) = (self.original.form, self.original.mode);
+        match self.original.repair {
+            None => WrittenCodes::read(typed, form, mode),
+            Some(redundancy) => {
+                let words = self.original.codes.as_slice().len();
+                WrittenCodes::read_repaired(typed, form, mode, Layout { words, redundancy })
+            }
+        }
     }
 
     /// Checks a whole backup: the codes, then the dates; a part that cannot be read is a finding,
@@ -484,14 +541,17 @@ impl PartChecks for EncodedBackupCheck {
                 ),
             )));
         }
+        // A place the repair words put right differs from the result, a repair word included.
         let mut places: Vec<usize> = written
             .iter()
             .zip(&result)
             .enumerate()
             .filter(|(_, (code, other))| code != other)
             .map(|(place, _)| codes.places[place] + 1)
+            .chain(codes.repaired.iter().map(|place| place + 1))
             .collect();
         places.sort_unstable();
+        places.dedup();
         Ok(match places.as_slice() {
             [] => None,
             [place] => Some(BackupFinding::at(
@@ -582,8 +642,118 @@ mod tests {
             mode,
             codes: masked.shifted.clone(),
             dates: Dates::new(dates),
+            repair: None,
         });
         (check, text)
+    }
+
+    /// The check of the twelve-word phrase in Direct with `repair`, and its codes with three repair
+    /// words after them.
+    fn repair_check(repair: Option<Redundancy>) -> (EncodedBackupCheck, String) {
+        let phrase = Phrase::parse(TWELVE).unwrap();
+        let stored = Mode::Direct.encode(&phrase, &[]).unwrap().shifted;
+        let words =
+            repair::repair_words(stored.as_slice(), Mode::Direct, Redundancy::Three).unwrap();
+        let all: Vec<u16> = stored
+            .as_slice()
+            .iter()
+            .chain(words.iter())
+            .copied()
+            .collect();
+        let codes = Form::English.word_codes(&all).unwrap();
+        let check = EncodedBackupCheck::new(EncodedOriginal {
+            phrase,
+            form: Form::English,
+            mode: Mode::Direct,
+            codes: stored,
+            dates: Dates::new(&[]),
+            repair,
+        });
+        (check, codes.as_str().to_owned())
+    }
+
+    // AUD-012-FUN001: a record's header decides how the copy is read, as the reader reads it, so
+    // that the check says it restores exactly where the reader restores it.
+    #[test]
+    fn a_record_header_decides_the_layout_as_for_the_reader() {
+        use crate::recovery::reading::{BackupReading, ReadingRules};
+        let (with_repair, codes) = repair_check(Some(Redundancy::Three));
+        let (without, _) = repair_check(None);
+        let words: Vec<&str> = codes.split(' ').take(12).collect();
+        let words = words.join(" ");
+        for (check, backup, restores) in [
+            (
+                &with_repair,
+                format!("MNC2:direct:english:12+3:{codes}"),
+                true,
+            ),
+            (
+                &with_repair,
+                format!("MNC2:direct:english:12+6:{codes}"),
+                false,
+            ),
+            (&with_repair, format!("MNC1:direct:english:{codes}"), false),
+            (
+                &with_repair,
+                format!("MNC2:direct:english:12+3:{words}"),
+                false,
+            ),
+            (&without, format!("MNC2:direct:english:12+3:{words}"), false),
+            (&without, format!("MNC2:direct:english:12+3:{codes}"), true),
+            (&without, format!("MNC1:direct:english:{words}"), true),
+            (&with_repair, codes.clone(), true),
+        ] {
+            let verdict = check
+                .check(WrittenBackup {
+                    backup: &backup,
+                    dates: None,
+                })
+                .unwrap()
+                .verdict;
+            let rules = ReadingRules {
+                seedshift_only: false,
+                share_reader: "Restore",
+                words: None,
+            };
+            let header = backup.split(':').take(4).collect::<Vec<_>>().join(":");
+            assert_eq!(verdict == BackupVerdict::Restores, restores, "{header}");
+            // The reader reads an MNC2 record's codes at once; MNC1's, later.
+            if backup.starts_with("MNC2") {
+                assert_eq!(
+                    BackupReading::of(&backup, rules).is_ok(),
+                    restores,
+                    "{header}"
+                );
+            }
+        }
+    }
+
+    // AUD-011: a backup with repair words is checked whole, the repair words included.
+    #[test]
+    fn a_backup_with_repair_words_is_checked_with_them() {
+        let (check, codes) = repair_check(Some(Redundancy::Three));
+        let checked = |backup: &str| {
+            check
+                .check(WrittenBackup {
+                    backup,
+                    dates: None,
+                })
+                .unwrap()
+        };
+        assert_eq!(checked(codes.as_str()).verdict, BackupVerdict::Restores);
+        // A repair word written wrong is named by its place, though the words restore.
+        let mut written: Vec<&str> = codes.as_str().split(' ').collect();
+        written[13] = if written[13] == "zoo" {
+            "abandon"
+        } else {
+            "zoo"
+        };
+        let result = checked(&written.join(" "));
+        assert_eq!(result.verdict, BackupVerdict::Differs);
+        assert_eq!(result.finding.unwrap().places, [14]);
+        // The words alone are not the backup written down.
+        let words: Vec<&str> = codes.as_str().split(' ').take(12).collect();
+        assert_eq!(checked(&words.join(" ")).verdict, BackupVerdict::Unreadable);
     }
 
     #[test]

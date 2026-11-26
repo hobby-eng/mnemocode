@@ -112,4 +112,17 @@ pub(super) fn heir_entries(met: &mut Met) {
     {
         met.failed("pattern shares heir sheet");
     }
+    // An encoded backup's sheet names its repair words, 3 or 6; another count is refused.
+    if page
+        .encoded_sheet("english", 12.0, "direct", 0.0, Some(3.0))
+        .is_err()
+    {
+        met.failed("encoded heir sheet with repair words");
+    }
+    if page
+        .encoded_sheet("english", 12.0, "direct", 0.0, Some(4.0))
+        .is_ok()
+    {
+        met.failed("encoded heir sheet with 4 repair words");
+    }
 }

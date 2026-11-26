@@ -4,6 +4,7 @@
 
 use mnemocode_embroidery::phrase::masked_entropy;
 use mnemocode_embroidery::sample::gradient_png;
+use wasm_bindgen::JsValue;
 
 use super::{Given, Met, js};
 use crate::embroidery::{
@@ -81,7 +82,10 @@ fn file_entries(pdf: &[u8], met: &mut Met) {
         met.gave("backup file form", file.form());
     }
     let mut files = BackupFiles::new();
-    met.ok("add backup file", files.add(pdf, "patterns/pattern.pdf"));
+    met.ok(
+        "add backup file",
+        files.add(pdf, JsValue::from_str("patterns/pattern.pdf")),
+    );
     let found = files.finish(Some("patterns".to_owned()));
     if let Some(Some(text)) = met.ok("found backup text", found.text(0.0)) {
         met.text(&text);

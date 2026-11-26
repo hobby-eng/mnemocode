@@ -66,6 +66,22 @@ release inputs (E10).
 | T17 | A page or dependency in the browser sends or stores a secret             | A1-A7, D8              | B-CSP-OFFLINE, B-VAULT-FRAME, B-NO-STORAGE, B-EGRESS-TRIPWIRE from wallet-tools; no web-sys or js-sys in any WASM profile's resolve, so the binding reaches no browser API but through its own glue (deps gate, `refusedInTree`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | wallet-tools' artifact gates                                                                                                                                                                                           | the build fails                                                                                                                                                                                                                                                                                     |
 | T18 | A changed build input ships                                              | A8, D10                | exact pins and `Cargo.lock` (`--locked`), `cargo audit`, vendored crates checked against UPSTREAM.json and the bc-crypto stand-in against `Cargo.lock` (deps gate), Linux and Windows executables and every WASM file rebuilt reproducibly (macOS: a pinned runner and executable verification), signed SHA256SUMS with build attestations (CAP-CLI-RELEASE-PIPELINE, -SIGNING)                                                                                                                                                                                                                                                                                                                                                                                                                  | the reproducible rebuild compared byte for byte; executable verification                                                                                                                                               | the release stops                                                                                                                                                                                                                                                                                   |
 
+### Since 2026-11-26
+
+[ADR 0014](adr/0014-secret-protection-core.md) moved the measures of T1, T2, T4, T5 and T14 to
+secret-protection-core, entered once per secret command and checked strictly: each now refuses the
+secret when the system does not confirm it, where it used to be reported. T5's rules stand on
+Landlock's oldest ABI too, as a publication stays within one folder. T6: a started program is now
+refused (no new programs) in the isolated command; the menu, which holds no secret, still starts
+commands. On Windows, T4 and T5 are met by running the command in an AppContainer worker without
+capabilities, the parent writing only into what was made for the outputs. Three threats were added:
+
+| #   | Threat                                                                                                                   | Measure                                                                                                                                              | If the system refuses                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| T19 | Code in the process types into the terminal, so that the shell runs it after MnemoCode ends (TIOCSTI, WriteConsoleInput) | Linux: the filter allows terminal ioctls only; macOS: the controlling terminal given up at start (M-NO-TERMINAL); Windows: the worker has no console | the first program of a session on macOS runs its command in a copy of itself |
+| T20 | A descriptor the launcher left open carries a secret out                                                                 | closed at start; the census of open channels before the secret                                                                                       | refuse                                                                       |
+| T21 | Repair words, beyond their reach, give another phrase                                                                    | the result says what was replaced and what was left to check with; the BIP39 checksum; the comparison with the wallet (ADR 0013)                     | the reading is refused, or named a candidate                                 |
+
 ## Out of scope
 
 - An adversary with root, the kernel, a hypervisor or firmware; hardware attacks (cold boot, DMA,
@@ -84,4 +100,5 @@ release inputs (E10).
 - Printed cards and sheets once printed; the person's storage of shares.
 - Network providers: MnemoCode has no network code; the Discovery Scanner's are wallet-tools'.
 - Measures the platform report rejects, each with its reason in `protections.json` (guard pages,
-  WIPEONFORK, mlockall, RLIMIT_AS, AppContainer, COOP/COEP and others).
+  mlockall, RLIMIT_AS, COOP/COEP and others); AppContainer and WIPEONFORK, rejected there, came
+  with secret-protection-core (ADR 0014).

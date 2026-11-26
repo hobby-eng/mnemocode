@@ -14,7 +14,7 @@ use crate::wasm::remapped_rustflags;
 use crate::{Failure, output_of, run_tool};
 
 /// Where the files of a release are written.
-const RELEASE_FOLDER: &str = "dist/release";
+pub(crate) const RELEASE_FOLDER: &str = "dist/release";
 /// The Rust triples of the canonical container and the name of each in a file of a release.
 const CANONICAL_TARGETS: [(&str, &str); 3] = [
     ("x86_64-unknown-linux-gnu", "linux-x64"),
@@ -39,7 +39,7 @@ const TEST_PHRASE: &str =
 const SHIFTED: &str = "wool abuse actual wool abuse actual wool abuse actual wool abuse congress";
 
 /// The version of the workspace.
-fn version(root: &Path) -> Result<String, Failure> {
+pub(crate) fn version(root: &Path) -> Result<String, Failure> {
     crate::wasm::metadata(root)?["packages"]
         .as_array()
         .and_then(|packages| {
@@ -90,7 +90,7 @@ fn release_files(version: &str) -> Vec<String> {
 }
 
 /// A line of a checksum file, as sha256sum writes it.
-fn checksum_line(bytes: &[u8], file: &str) -> String {
+pub(crate) fn checksum_line(bytes: &[u8], file: &str) -> String {
     format!("{}  {file}\n", sha256(bytes))
 }
 
@@ -132,6 +132,17 @@ pub(crate) fn build(root: &Path, target: &str) -> Result<(), Failure> {
     let executable = executable_name(target, system, &version);
     let notices = format!("{name}-licenses.txt");
     fs::copy(&built, folder.join(&executable))?;
+    // macOS confirms that no other program reads its memory only under the hardened runtime, which
+    // an ad hoc signature gives; the checksum is of the signed file.
+    if target.contains("apple-darwin") {
+        let signed = Command::new("codesign")
+            .args(["--sign", "-", "--force", "--options", "runtime"])
+            .arg(folder.join(&executable))
+            .status()?;
+        if !signed.success() {
+            return Err(Failure(format!("codesign failed for {target}.")));
+        }
+    }
     fs::write(folder.join(&notices), license_companion(root)?)?;
     let mut checksums = String::new();
     for file in [&executable, &notices] {
@@ -287,12 +298,11 @@ fn verify_in(folder: &Path, executable: &Path, version: &str) -> Result<(), Fail
     )?;
     let self_test = run(&["self-test"])?;
     check(self_test.contains("PASS"), "passes the full self-test")?;
-    let sandbox = if cfg!(target_os = "linux") {
-        "kernel: no sockets"
-    } else if cfg!(target_os = "macos") {
-        "sandbox: no network"
+    // A protection of the isolation that each system confirms (the CLI's os/protect.rs, required).
+    let sandbox = if cfg!(windows) {
+        "only DLLs signed by Microsoft"
     } else {
-        "no heap in crash reports"
+        "no new sockets"
     };
     check(
         self_test.contains(sandbox),

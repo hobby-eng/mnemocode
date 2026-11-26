@@ -62,11 +62,18 @@ fn the_system_sees_a_command_at_its_first_question_protected() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_report_says_that_the_probes_of_the_kernel_held() {
+fn the_report_says_what_the_isolation_holds() {
     let report = piped(&["self-test"], &[]);
     assert!(report.contains("no core dumps"), "{report}");
-    assert!(report.contains("no sockets"), "{report}");
     assert!(report.contains("memory cap"), "{report}");
+    for held in [
+        "Isolation",
+        "no new sockets",
+        "no file changes",
+        "no reading of the memory",
+    ] {
+        assert!(report.contains(held), "{held}: {report}");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -87,6 +94,18 @@ fn a_command_under_a_tracer_asks_for_no_secret() {
     }
     assert_eq!(traced.status.code(), Some(1), "{errors}");
     assert!(errors.contains("traces MnemoCode"), "{errors}");
+}
+
+// M-NO-TERMINAL: a test's terminal makes the program the first of its session, which keeps the
+// terminal; the command runs in a copy of the program, which gives the terminal up and says so.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_command_gives_up_its_controlling_terminal() {
+    let mut session = Session::start(PROGRAM, &["self-test"]);
+    session.wait_for("no controlling terminal");
+    session.wait_for("PASS");
+    let (status, written) = session.end();
+    assert_eq!(status, 0, "{written}");
 }
 
 #[test]

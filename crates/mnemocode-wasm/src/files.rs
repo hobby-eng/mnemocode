@@ -17,7 +17,7 @@ use mnemocode_embroidery::found::{
 };
 use wasm_bindgen::prelude::*;
 
-use crate::host::{after_secret, place, refused};
+use crate::host::{after_secret, place, refused, text};
 
 /// Why a file is not read.
 #[derive(Debug)]
@@ -232,14 +232,16 @@ impl BackupFiles {
         }
     }
 
-    /// Takes in the file of `bytes` named `name`, its path below the folder picked where the page
-    /// knows it ("cards/card-designs.pdf"), which the notes name. What kind it is: "cards", "qr" or
-    /// "pattern"; undefined where it holds nothing MnemoCode reads, which [`FoundBackups::other`]
-    /// counts. Refused above [`backup_file_max_bytes`] (code ending `files.too-large`).
-    pub fn add(&mut self, bytes: &[u8], name: &str) -> Result<Option<String>, JsValue> {
+    /// Takes in the file of `bytes` named `name`, its path below the folder picked ("cards/a.pdf").
+    /// Its kind: "cards", "qr" or "pattern"; undefined where it holds nothing MnemoCode reads,
+    /// which [`FoundBackups::other`] counts. Refused above [`backup_file_max_bytes`] and where
+    /// `name` is no text, checked here: a string the glue converted after the bytes could throw
+    /// with them copied in and owned by nothing (AUD-012-SEC002).
+    pub fn add(&mut self, bytes: &[u8], name: JsValue) -> Result<Option<String>, JsValue> {
         if bytes.len() > MAX_FILE_BYTES {
             return Err(refused(&FileRefusal::TooLarge));
         }
+        let name = text(&name)?;
         let collector = &mut self.collector;
         after_secret(|| {
             Ok(collector

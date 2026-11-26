@@ -99,6 +99,8 @@ pub enum ListError {
     TooManyForList(String),
     /// A place past the list's last candidate: the binding's own refusal, as TS hands out an array.
     NoCandidate,
+    /// The system did not give the memory for the candidates' passphrases or entropies.
+    NoMemory,
 }
 
 impl fmt::Display for ListError {
@@ -144,6 +146,9 @@ impl fmt::Display for ListError {
                 "More than {} candidates, more than one list holds: {advice}.",
                 counting(MAX_CANDIDATE_RECORDS as u64)
             ),
+            Self::NoMemory => {
+                f.write_str("The system did not give the memory the candidate list needs.")
+            }
             Self::NoCandidate => {
                 f.write_str("The candidate list holds no candidate at this place.")
             }
@@ -176,6 +181,7 @@ impl Refusal for ListError {
             Self::TooLarge => FileRefusal::PlaintextTooLarge.code(),
             Self::TooManyForList(_) => TOO_MANY_FOR_LIST,
             Self::NoCandidate => "core.candidate-list.no-candidate-at-place",
+            Self::NoMemory => "core.candidate-list.no-memory",
         }
     }
 
@@ -194,7 +200,54 @@ pub struct CandidateList {
     entropies: SecretBytes,
     entropy_length: usize,
     passphrase: Option<SecretText>,
-    own: Vec<Option<SecretText>>,
+    own: Option<OwnPassphrases>,
+}
+
+/// The candidates' own passphrases, one after another in one owner, and where each lies in it: one
+/// protected buffer however many candidates there are, as one each could take more mappings than
+/// the system gives (AUD-019-API001).
+struct OwnPassphrases {
+    text: SecretText,
+    /// Where each candidate's lies, from 0, and its length; 0 for none.
+    spans: zeroize::Zeroizing<Vec<(usize, usize)>>,
+}
+
+/// Redacted: where the passphrases lie tells their lengths.
+impl fmt::Debug for OwnPassphrases {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        crate::secret::redacted(f, "the candidates' passphrases")
+    }
+}
+
+impl OwnPassphrases {
+    /// The passphrases `each`, a candidate's or none, in one owner made to their whole size; none
+    /// where no candidate has one; refused where the system does not give the memory.
+    fn of(each: &[Option<&str>]) -> Result<Option<Self>, ListError> {
+        if each.iter().all(|text| text.is_none_or(str::is_empty)) {
+            return Ok(None);
+        }
+        let total = each.iter().flatten().map(|text| text.len()).sum();
+        let mut bytes = SecretBytes::try_zeroed("the candidates' passphrases", total)
+            .map_err(|_| ListError::NoMemory)?;
+        let mut spans = zeroize::Zeroizing::new(with_room(each.len())?);
+        let mut at = 0;
+        for text in each {
+            let text = text.unwrap_or("");
+            bytes[at..at + text.len()].copy_from_slice(text.as_bytes());
+            spans.push((at, text.len()));
+            at += text.len();
+        }
+        let text = SecretText::from_bytes(bytes).map_err(|_| ListError::PassphraseNotUtf8)?;
+        Ok(Some(Self { text, spans }))
+    }
+
+    /// The passphrase of the candidate `place`; none where it has none.
+    fn get(&self, place: usize) -> Option<&str> {
+        let &(start, length) = self.spans.get(place)?;
+        (length > 0)
+            .then(|| self.text.as_str().get(start..start + length))
+            .flatten()
+    }
 }
 
 /// Which passphrases a list holds.
@@ -230,7 +283,8 @@ pub fn check_list_passphrase(passphrase: &str) -> Result<(), ListError> {
 impl CandidateList {
     /// The list of `entropies`, each `entropy_length` bytes, the BIP39 `passphrase` of them all and
     /// `own`, each one's where it has its own; refused for no candidate or more than a list holds,
-    /// entropies of other lengths, and a passphrase longer than a list takes.
+    /// entropies of other lengths, and a passphrase longer than a list takes; [`ListError::NoMemory`]
+    /// where the system does not give the one buffer of the own passphrases.
     pub fn new(
         entropies: SecretBytes,
         entropy_length: usize,
@@ -247,13 +301,17 @@ impl CandidateList {
             return Err(ListError::RecordCount);
         }
         let passphrase = checked_passphrase(passphrase, "passphrase for all candidates")?;
-        let own = own
+        // Each held to a list's length first, then all copied into one owner.
+        if let Some(place) = own
             .iter()
-            .enumerate()
-            .map(|(index, text)| {
-                checked_passphrase(*text, &format!("passphrase of candidate {}", index + 1))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+            .position(|text| text.is_some_and(|text| text.len() > MAX_PASSPHRASE_BYTES))
+        {
+            return Err(ListError::PassphraseTooLong(format!(
+                "passphrase of candidate {}",
+                place + 1
+            )));
+        }
+        let own = OwnPassphrases::of(own)?;
         Ok(Self {
             entropies,
             entropy_length,
@@ -269,7 +327,7 @@ impl CandidateList {
 
     /// Which passphrases it holds.
     pub fn passphrases(&self) -> ListPassphrases {
-        if self.own.iter().any(Option::is_some) {
+        if self.own.is_some() {
             ListPassphrases::Records
         } else if self.passphrase.is_some() {
             ListPassphrases::List
@@ -286,29 +344,24 @@ impl CandidateList {
         let start = place * self.entropy_length;
         let entropy = &self.entropies[start..start + self.entropy_length];
         let phrase = Phrase::of_entropy(entropy).map_err(|_| ListError::WrongEntropyLength)?;
-        let own = self.own.get(place).and_then(Option::as_ref);
+        let own = self.own.as_ref().and_then(|own| own.get(place));
         let passphrase = own
-            .or(self.passphrase.as_ref())
-            .map_or("", SecretText::as_str);
+            .or(self.passphrase.as_ref().map(SecretText::as_str))
+            .unwrap_or("");
         Ok((phrase, passphrase))
     }
 
     /// The MNCL bytes of the list, in a locked buffer.
     pub fn encode(&self) -> SecretBytes {
-        let per_record = self.own.iter().any(Option::is_some);
+        let per_record = self.own.is_some();
         let field =
             |text: Option<&SecretText>| text.map_or(0, |text| LENGTH_BYTES + text.as_str().len());
         let content = HEADER_BYTES
             + self.passphrase.as_ref().map_or(0, |text| field(Some(text)))
             + self.entropies.len()
-            + if per_record {
-                self.own
-                    .iter()
-                    .map(|text| LENGTH_BYTES + text.as_ref().map_or(0, |text| text.as_str().len()))
-                    .sum()
-            } else {
-                0
-            };
+            + self.own.as_ref().map_or(0, |own| {
+                own.spans.len() * LENGTH_BYTES + own.text.as_str().len()
+            });
         let total = padme_length(content + CRC_BYTES);
         let mut bytes = SecretBytes::zeroed("a candidate list", total);
         let mut at = 0;
@@ -344,9 +397,9 @@ impl CandidateList {
             if per_record {
                 text_field(
                     self.own
-                        .get(place)
-                        .and_then(Option::as_ref)
-                        .map_or("", SecretText::as_str),
+                        .as_ref()
+                        .and_then(|own| own.get(place))
+                        .unwrap_or(""),
                     &mut put,
                 );
             }
@@ -356,7 +409,9 @@ impl CandidateList {
         bytes
     }
 
-    /// The list `bytes` hold; refused for any part out of the format.
+    /// The list `bytes` hold; refused for any part out of the format, checked whole before any
+    /// secret is copied out, and with [`ListError::NoMemory`] where the system does not give its
+    /// buffers.
     pub fn decode(bytes: &[u8]) -> Result<Self, ListError> {
         if bytes.len() > MAX_CANDIDATE_LIST_BYTES {
             return Err(ListError::TooLarge);
@@ -385,14 +440,18 @@ impl CandidateList {
         } else {
             reader.passphrase(1)?
         };
-        let mut entropies = SecretBytes::zeroed("candidate entropies", count * entropy_length);
-        let mut own = Vec::new();
-        for place in 0..count {
-            entropies[place * entropy_length..(place + 1) * entropy_length]
-                .copy_from_slice(reader.take(entropy_length)?);
-            if flags & RECORD_PASSPHRASE_FLAG != 0 {
-                own.push(reader.passphrase(0)?);
-            }
+        // The whole list is checked, to its checksum and padding, before any secret is copied out of
+        // it; then each kind goes into one owner, made where the system gives the memory
+        // (AUD-019-API001).
+        let mut records = with_room(count)?;
+        for _ in 0..count {
+            let entropy = reader.take(entropy_length)?;
+            let own = if flags & RECORD_PASSPHRASE_FLAG == 0 {
+                None
+            } else {
+                reader.passphrase(0)?
+            };
+            records.push((entropy, own));
         }
         let content = reader.at;
         if u32::from_be_bytes(reader.array()?) != crc32(&bytes[..content]) {
@@ -403,13 +462,37 @@ impl CandidateList {
         {
             return Err(ListError::WrongPadding);
         }
+        let mut entropies = SecretBytes::try_zeroed("candidate entropies", count * entropy_length)
+            .map_err(|_| ListError::NoMemory)?;
+        for (place, (entropy, _)) in records.iter().enumerate() {
+            entropies[place * entropy_length..(place + 1) * entropy_length]
+                .copy_from_slice(entropy);
+        }
+        let mut own = with_room(count)?;
+        own.extend(records.iter().map(|&(_, own)| own));
+        let passphrase = match passphrase {
+            Some(text) => {
+                let bytes = SecretBytes::try_copy_of("a list's passphrase", text.as_bytes())
+                    .map_err(|_| ListError::NoMemory)?;
+                Some(SecretText::from_bytes(bytes).map_err(|_| ListError::PassphraseNotUtf8)?)
+            }
+            None => None,
+        };
         Ok(Self {
             entropies,
             entropy_length,
             passphrase,
-            own,
+            own: OwnPassphrases::of(&own)?,
         })
     }
+}
+
+/// An empty list with room for `count` items, refused where the system does not give the memory.
+fn with_room<T>(count: usize) -> Result<Vec<T>, ListError> {
+    let mut list = Vec::new();
+    list.try_reserve_exact(count)
+        .map_err(|_| ListError::NoMemory)?;
+    Ok(list)
 }
 
 /// The bytes of a list, read from the start.
@@ -434,8 +517,9 @@ impl<'a> Reader<'a> {
         self.take(N)?.try_into().map_err(|_| ListError::CutShort)
     }
 
-    /// A passphrase field of at least `minimum` bytes; none for an empty one.
-    fn passphrase(&mut self, minimum: usize) -> Result<Option<SecretText>, ListError> {
+    /// A passphrase field of at least `minimum` bytes, where it lies in the list; none for an empty
+    /// one. Nothing is copied: the list is checked whole first.
+    fn passphrase(&mut self, minimum: usize) -> Result<Option<&'a str>, ListError> {
         let length = usize::from(u16::from_be_bytes(self.array()?));
         if length < minimum || length > MAX_PASSPHRASE_BYTES {
             return Err(ListError::PassphraseLength);
@@ -445,7 +529,7 @@ impl<'a> Reader<'a> {
         }
         let text =
             std::str::from_utf8(self.take(length)?).map_err(|_| ListError::PassphraseNotUtf8)?;
-        Ok(Some(SecretText::copy_of("a list's passphrase", text)))
+        Ok(Some(text))
     }
 }
 
@@ -483,6 +567,34 @@ mod tests {
         assert_eq!(
             CandidateList::decode(b"MNCX").unwrap_err(),
             ListError::NotAList
+        );
+    }
+
+    /// Many candidates of their own passphrases come back each with its own, all of them kept in
+    /// one owner; a passphrase too long is named by its candidate (AUD-019-API001).
+    #[test]
+    fn many_own_passphrases_share_one_owner() {
+        let count = 3000;
+        let entropies = SecretBytes::copy_of("test entropies", &vec![0; 16 * count]);
+        let texts: Vec<String> = (0..count).map(|place| format!("own {place}")).collect();
+        let own: Vec<Option<&str>> = texts
+            .iter()
+            .enumerate()
+            .map(|(place, text)| (place % 3 != 0).then_some(text.as_str()))
+            .collect();
+        let list = CandidateList::new(entropies, 16, Some("all"), &own).unwrap();
+        let read = CandidateList::decode(&list.encode()).unwrap();
+        // One owner for every own passphrase, with where each lies: not one owner each.
+        assert_eq!(read.own.as_ref().map(|own| own.spans.len()), Some(count));
+        for place in [0, 1, 2, 1500, count - 1] {
+            let expected = own[place].unwrap_or("all");
+            assert_eq!(read.candidate(place).unwrap().1, expected, "{place}");
+        }
+        let long = "x".repeat(MAX_PASSPHRASE_BYTES + 1);
+        let entropies = SecretBytes::copy_of("test entropies", &[0; 32]);
+        assert_eq!(
+            CandidateList::new(entropies, 16, None, &[None, Some(&long)]).unwrap_err(),
+            ListError::PassphraseTooLong("passphrase of candidate 2".to_owned())
         );
     }
 }

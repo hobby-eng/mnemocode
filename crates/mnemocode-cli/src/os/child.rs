@@ -29,18 +29,64 @@ pub(crate) struct CommandEnd {
 
 /// Runs this program again with `arguments`.
 pub(crate) fn run_own_process(arguments: &[String]) -> io::Result<CommandEnd> {
-    Command::new(own_program()?)
+    let child = Command::new(own_program()?)
         .args(arguments)
         .env(super::env::FOR_MENU, "1")
-        .status()
-        .map(command_end)
+        .spawn()?;
+    wait_for(child).map(command_end)
+}
+
+/// Runs this program again with its own arguments, as a child of this process: the command of the
+/// first program of a session on macOS, which a child can isolate from the terminal.
+pub(crate) fn run_own_command() -> io::Result<CommandEnd> {
+    let child = Command::new(own_program()?)
+        .args(super::env::arguments())
+        .spawn()?;
+    wait_for(child).map(command_end)
+}
+
+/// The end of `child`. An isolated command may signal only itself: when it stops for Ctrl+Z, the
+/// menu stops the rest of the job, so that the shell takes the terminal back, and waits again once
+/// continued.
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "waitpid is a system call that std offers only without WUNTRACED (RUST-07: the CLI's \
+              os module only)"
+)]
+fn wait_for(child: std::process::Child) -> io::Result<ExitStatus> {
+    use std::os::unix::process::ExitStatusExt as _;
+    let pid = libc::pid_t::try_from(child.id()).map_err(io::Error::other)?;
+    loop {
+        let mut status = 0;
+        // SAFETY: waitpid writes the status, which lives for the call; the child is this
+        // process's own and not yet waited for.
+        if unsafe { libc::waitpid(pid, &raw mut status, libc::WUNTRACED) } == -1 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if libc::WIFSTOPPED(status) {
+            super::signals::stop_job();
+            continue;
+        }
+        return Ok(ExitStatus::from_raw(status));
+    }
+}
+
+/// The end of `child`.
+#[cfg(windows)]
+fn wait_for(mut child: std::process::Child) -> io::Result<ExitStatus> {
+    child.wait()
 }
 
 /// This program's file. On Linux the kernel's link to the running executable, which starts it
 /// even once a newer build has replaced its file, as happens when it is rebuilt while the menu is
 /// open: by its path the command would not start (ENOENT), and the command is the menu's own
 /// program in any case.
-fn own_program() -> io::Result<PathBuf> {
+pub(super) fn own_program() -> io::Result<PathBuf> {
     #[cfg(target_os = "linux")]
     {
         let running = PathBuf::from("/proc/self/exe");
