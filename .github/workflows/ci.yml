@@ -60,6 +60,17 @@ jobs:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
         run: rustup show
+      - name: Build the tests
+        run: cargo test --locked --workspace --no-run
+      # Windows runs a secret command in an AppContainer, which runs only a program in a folder
+      # that ALL RESTRICTED APPLICATION PACKAGES (S-1-15-2-2) may read, as Program Files is.
+      - name: Let the sandboxed worker read the build folder
+        if: runner.os == 'Windows'
+        run: icacls target /grant "*S-1-15-2-2:(OI)(CI)RX" /T /Q
+      # macOS confirms that no other program reads the memory only under the hardened runtime.
+      - name: Sign the program with the hardened runtime
+        if: runner.os == 'macOS'
+        run: codesign --sign - --force --options runtime target/debug/mnemocode
       - name: Run the fast tests
         run: cargo test --locked --workspace
 

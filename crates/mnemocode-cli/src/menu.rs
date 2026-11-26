@@ -677,11 +677,11 @@ impl Closure {
 }
 
 /// The entries closed at the start: after a failed core self-test, whose known answers are those of
-/// every feature, all but the entries that run none; where only this process could not switch off
-/// core dumps, the entries that ask for a secret. Each command checks both again before it starts
-/// and would stop at once, so the menu checks them before its first question.
-fn closed_at_start(protection: &mut Protection) -> Option<Closure> {
-    protection.read_back();
+/// every feature, all but the entries that run none; where a step of the start refuses every
+/// secret (macOS: the controlling terminal kept), the entries that ask for one. Each command
+/// checks both again before it starts and would stop at once, so the menu checks them before its
+/// first question.
+fn closed_at_start(protection: &Protection) -> Option<Closure> {
     if let Err(failure) = self_test::assert_core() {
         return Some(Closure::Features(failure.message()));
     }

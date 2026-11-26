@@ -441,7 +441,7 @@ pub(crate) fn option_value(key: &str) -> String {
 }
 
 /// How each option is named in a sentence (TS 0.1.0's OPTION_LABELS).
-const OPTION_LABELS: [(&str, &str); 102] = [
+const OPTION_LABELS: [(&str, &str); 103] = [
     ("card-name", "card name"),
     ("card-role", "card role"),
     ("card-company", "card company"),
@@ -487,6 +487,7 @@ const OPTION_LABELS: [(&str, &str); 102] = [
     ("format", "representation format"),
     ("heir-sheet", "instructions for heirs file"),
     ("heir-sheet-size", "size of the instructions for heirs"),
+    ("repair", "number of repair words"),
     ("image-format", "image format"),
     ("images-dir", "image output folder"),
     ("index", "word index"),

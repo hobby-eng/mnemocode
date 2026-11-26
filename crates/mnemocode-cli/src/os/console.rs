@@ -34,7 +34,7 @@ pub(crate) fn write_error(bytes: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-mod system {
+pub(super) mod system {
     use super::{Stream, io};
     use std::io::IsTerminal;
     use std::os::fd::{BorrowedFd, RawFd};
@@ -207,7 +207,7 @@ mod system {
 }
 
 #[cfg(windows)]
-mod system {
+pub(super) mod system {
     use super::{Stream, io};
     use std::io::IsTerminal;
     use std::os::windows::io::BorrowedHandle;
@@ -468,9 +468,10 @@ mod system {
     pub(crate) fn restore() {
         let [input, output] = &CODE_PAGES;
         // SAFETY: the calls take code pages only; 0, none read, is refused and changes nothing.
+        // The pages are given back once: a second call, as after a worker that stopped, finds 0.
         unsafe {
-            SetConsoleCP(input.load(Ordering::SeqCst));
-            SetConsoleOutputCP(output.load(Ordering::SeqCst));
+            SetConsoleCP(input.swap(0, Ordering::SeqCst));
+            SetConsoleOutputCP(output.swap(0, Ordering::SeqCst));
         }
     }
 
@@ -479,8 +480,16 @@ mod system {
         let [input, output] = &CODE_PAGES;
         // SAFETY: the calls take code pages, handles and modes only.
         unsafe {
-            input.store(GetConsoleCP(), Ordering::SeqCst);
-            output.store(GetConsoleOutputCP(), Ordering::SeqCst);
+            // The pages found first are kept until restore: a worker's start asks this process to
+            // prepare its console again (os::relay), when it is in UTF-8 already.
+            let _first =
+                input.compare_exchange(0, GetConsoleCP(), Ordering::SeqCst, Ordering::SeqCst);
+            let _first = output.compare_exchange(
+                0,
+                GetConsoleOutputCP(),
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            );
             SetConsoleCP(UTF8);
             SetConsoleOutputCP(UTF8);
             for stream in [Stream::Output, Stream::Error] {
@@ -493,17 +502,59 @@ mod system {
     }
 }
 
-pub(crate) use system::{
-    input_within, is_terminal, read_input, same_terminal, terminal_size, write_all,
-};
+// In a worker each of these asks the parent, which owns the console (relay.rs).
+use super::relay::{in_parent, parent, remote};
+
+/// Writes all of `bytes` to `stream`.
+pub(crate) fn write_all(stream: Stream, bytes: &[u8]) -> io::Result<()> {
+    in_parent!(parent::write_all(stream, bytes.to_vec()));
+    system::write_all(stream, bytes)
+}
+
+/// Reads what standard input has, up to `buffer`'s length; 0 at its end.
+pub(crate) fn read_input(buffer: &mut [u8]) -> io::Result<usize> {
+    if remote() {
+        let read = parent::read_input(buffer.len())?;
+        let length = read.len().min(buffer.len());
+        buffer[..length].copy_from_slice(&read[..length]);
+        return Ok(length);
+    }
+    system::read_input(buffer)
+}
+
+/// Whether standard input has something to read within `milliseconds`.
+pub(crate) fn input_within(milliseconds: u32) -> io::Result<bool> {
+    in_parent!(parent::input_within(milliseconds));
+    system::input_within(milliseconds)
+}
+
+/// Whether `stream` is a terminal.
+pub(crate) fn is_terminal(stream: Stream) -> bool {
+    in_parent!(parent::is_terminal(stream));
+    system::is_terminal(stream)
+}
+
+/// Whether both streams are the same terminal.
+pub(crate) fn same_terminal(first: Stream, second: Stream) -> bool {
+    in_parent!(parent::same_terminal(first, second));
+    system::same_terminal(first, second)
+}
+
+/// The terminal's columns and rows, where standard error is one.
+pub(crate) fn terminal_size() -> Option<(u16, u16)> {
+    in_parent!(parent::terminal_size());
+    system::terminal_size()
+}
 
 /// Prepares the console for UTF-8 and escape sequences, on Windows; nothing elsewhere.
 pub(crate) fn prepare() {
+    in_parent!(parent::prepare());
     system::prepare();
 }
 
 /// Gives the console what [`prepare`] changed back.
 pub(crate) fn restore() {
+    in_parent!(parent::restore());
     system::restore();
 }
 
@@ -511,40 +562,82 @@ pub(crate) fn restore() {
 /// after a command that a signal stopped while it read keys in raw mode. Without it the terminal
 /// would show the keys typed for a command before its first question.
 pub(crate) fn without_echo<T>(body: impl FnOnce() -> T) -> T {
-    let saved = system::enter_no_echo();
+    let saved = Saved::no_echo();
     let result = body();
     if let Some(saved) = &saved {
-        system::leave_raw(saved);
+        saved.give_back(true);
     }
     result
 }
 
 /// Drops what was typed and not read: it answers no question.
 pub(crate) fn drop_typed_ahead() {
+    in_parent!(parent::drop_typed_ahead());
     system::drop_typed_ahead();
+}
+
+/// Terminal modes saved before a change: here, or held by the parent under a number.
+enum Saved {
+    Here(system::Saved),
+    Parent(u32),
+}
+
+impl Saved {
+    /// Raw mode, dropping what was typed ahead.
+    fn raw() -> Option<Self> {
+        if remote() {
+            return parent::enter_raw().map(Self::Parent);
+        }
+        system::enter_raw().map(Self::Here)
+    }
+
+    /// The echo off.
+    fn no_echo() -> Option<Self> {
+        if remote() {
+            return parent::enter_no_echo().map(Self::Parent);
+        }
+        system::enter_no_echo().map(Self::Here)
+    }
+
+    /// The modes saved, back; `last` where they are not needed again.
+    fn give_back(&self, last: bool) {
+        match self {
+            Self::Here(saved) => system::leave_raw(saved),
+            Self::Parent(number) => parent::leave_raw(*number, last),
+        }
+    }
+}
+
+/// SIGTSTP's default, or the handler while raw mode is on, where the console is.
+fn suspend_by_default_there(default: bool) {
+    in_parent!(parent::suspend_by_default(default));
+    suspend_by_default(default);
 }
 
 /// Raw mode on standard input while this lives: the modes before it come back on drop.
 pub(crate) struct RawMode {
-    saved: system::Saved,
+    saved: Saved,
 }
 
 impl RawMode {
     /// Raw mode, dropping what was typed ahead; `None` when standard input is no terminal.
     pub(crate) fn enter() -> Option<Self> {
-        let saved = system::enter_raw()?;
-        suspend_by_default(false);
+        let saved = Saved::raw()?;
+        suspend_by_default_there(false);
         Some(Self { saved })
     }
 
     /// Restores the modes for a while, as before a suspension; [`RawMode::resume`] takes raw mode
     /// again.
     pub(crate) fn pause(&self) {
-        system::leave_raw(&self.saved);
+        self.saved.give_back(false);
     }
 
     /// Takes raw mode again after [`RawMode::pause`].
     pub(crate) fn resume(&self) {
+        if remote() {
+            return parent::resume_raw();
+        }
         // The modes saved first stay the ones restored on drop; those read now are not kept.
         let _now = system::enter_raw();
     }
@@ -552,7 +645,7 @@ impl RawMode {
 
 impl Drop for RawMode {
     fn drop(&mut self) {
-        suspend_by_default(true);
-        system::leave_raw(&self.saved);
+        suspend_by_default_there(true);
+        self.saved.give_back(true);
     }
 }

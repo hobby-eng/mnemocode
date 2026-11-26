@@ -23,6 +23,7 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
                     &MNEMONIC,
                 ],
                 RUN_6,
+                &[&super::options::REPAIR],
             ],
         },
         RESULT_GROUP,

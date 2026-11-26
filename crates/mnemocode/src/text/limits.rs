@@ -34,6 +34,16 @@ impl InputTooLarge {
     pub fn new(what: &'static str, limit: usize) -> Self {
         Self { what, limit }
     }
+
+    /// What is too large, as named at the start of a sentence.
+    pub fn what(&self) -> &'static str {
+        self.what
+    }
+
+    /// The limit, in bytes.
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
 }
 
 impl fmt::Display for InputTooLarge {

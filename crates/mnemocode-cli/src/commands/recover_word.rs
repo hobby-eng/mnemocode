@@ -3,6 +3,7 @@
 //! what to change, keeping the list and its passphrase.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use mnemocode::bip39::sizes::entropy_bytes;
 use mnemocode::bip39::table::english;
@@ -27,6 +28,7 @@ use super::asking::{AfterFailure, WHAT_NOW, after_failure, secret_until};
 use super::candidates_file::{CandidatesFile, ask_candidate_list, stop_without_list_answer};
 use super::found::{candidate_label, candidate_lines, matched_at, matched_on_terminal};
 use super::given::{PATTERN_LIMIT, PHRASE_SECRET_OPTIONS, text_input};
+use super::output_questions::task_folder;
 use super::searching::run_search;
 use super::wallet_options::{AskedEvidence, GivenWallet, given_wallet, wallet_option_given};
 use super::wallet_question::{
@@ -35,7 +37,9 @@ use super::wallet_question::{
 use crate::args::{self, Parsed, assert_asked_not_given, is_on};
 use crate::gate::Stop;
 use crate::input::{Ask, secret_ask};
-use crate::output::{preflight, warn_of_cloud_copies};
+use crate::os::Protection;
+use crate::output::{preflight_answered, task_folder_in, warn_of_cloud_copies};
+use crate::terminal::Chosen as Answer;
 use crate::terminal::result::{ResultNote, note_lines, print, print_note, result_header};
 use crate::terminal::{
     CLOSING_ROWS, Channel, Choice, ListQuestion, NoticeKind, ProgressLine, SEARCH_PROGRESS_SECONDS,
@@ -657,6 +661,37 @@ fn show(found: &mut Found, context: &mut SearchContext<'_>) -> Result<Next, Stop
     Ok(next)
 }
 
+/// Whether a list of the candidates may be kept, where too many words fit to show, asked before the
+/// words; the new folder made for it in the folder chosen, if so.
+fn ask_keep_list() -> Result<Option<PathBuf>, Stop> {
+    let asked = ListQuestion {
+        question: "Save a list of the candidates if too many fit to show?",
+        label: "List",
+        quit: "stops",
+        explanation: None,
+    };
+    let choices = [
+        Choice::noted("No", "the candidates are shown", false),
+        Choice::noted(
+            "Yes",
+            "an encrypted list for the Discovery Scanner; its folder is asked next",
+            true,
+        ),
+    ];
+    match crate::terminal::choose(&asked, None, &choices)? {
+        Answer::One(false) => Ok(None),
+        Answer::One(true) => match task_folder()? {
+            Some(chosen) => Ok(Some(task_folder_in(&chosen)?)),
+            None => Ok(None),
+        },
+        Answer::Back => {
+            crate::terminal::go_back_a_step();
+            Err(Stop::Cancelled)
+        }
+        Answer::Cancelled => Err(Stop::Cancelled),
+    }
+}
+
 /// Searches the candidates of `phrase`, shows them, saves the list, and asks what comes next.
 fn search_and_show(phrase: &PhraseSearch, mut context: SearchContext<'_>) -> Result<Next, Stop> {
     // The search is a step of its own: its screen shows the title and the search, then the result,
@@ -705,21 +740,35 @@ fn list_of(mut options: Vec<String>) -> Result<Option<CandidatesFile>, Stop> {
     // A passphrase chosen for the list is asked on this private screen.
     options.push("--ask-secrets".to_owned());
     let mut parsed = args::parse_arguments(&options)?;
-    preflight(&mut parsed, false)?;
+    // Into the new folder that the isolation granted.
+    preflight_answered(&mut parsed)?;
     warn_of_cloud_copies(&parsed);
     CandidatesFile::of(&parsed)
 }
 
 /// Runs the command.
-pub(crate) fn run(parsed: &Parsed) -> Result<(), Stop> {
+pub(crate) fn run(parsed: &Parsed, protection: &mut Protection) -> Result<(), Stop> {
     let rules = PhraseRules {
         missing: is_on(parsed, "missing-word"),
     };
     let mut target = CandidatesFile::of(parsed)?;
     let mut wallet = given_wallet(parsed)?;
     // A list chosen after a search holds the BIP39 passphrase too; it is offered only where it can.
-    let offers_list =
+    let mut offers_list =
         offers_candidate_list(parsed) && check_list_passphrase(wallet.passphrase()).is_ok();
+    // The isolation comes before the words are read and grants no folder later: whether a list may
+    // be kept, and where, is asked first.
+    if offers_candidate_list(parsed) {
+        let mut folders = Vec::new();
+        if offers_list {
+            match ask_keep_list()? {
+                Some(folder) => folders.push(folder),
+                None => offers_list = false,
+            }
+        }
+        protection.rule_writes(&folders);
+        crate::gate::isolated(protection)?;
+    }
     let asked = is_on(parsed, "ask-secrets");
     if target.is_some() {
         CandidatesFile::check_listable(wallet.passphrase())?;

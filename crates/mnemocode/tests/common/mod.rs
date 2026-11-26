@@ -26,6 +26,14 @@ pub(crate) fn texts(value: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The `count` vectors of a vector file of version 1.
+pub(crate) fn vectors_of(file: &Value, count: usize) -> &Vec<Value> {
+    assert_eq!(file["version"], 1);
+    let vectors = items(&file["vectors"]);
+    assert_eq!(vectors.len(), count);
+    vectors
+}
+
 pub(crate) fn items(value: &Value) -> &Vec<Value> {
     value.as_array().expect("an array")
 }

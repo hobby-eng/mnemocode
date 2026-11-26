@@ -14,6 +14,7 @@ pub mod public_vectors;
 mod qr;
 mod re_encoding;
 mod recovery;
+mod repair_words;
 #[cfg(feature = "sskr")]
 mod sskr;
 #[cfg(all(feature = "sskr", feature = "search-date"))]
@@ -299,7 +300,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(marked)
         .chain(words)
         .chain(&ROWS[LAST_BEFORE_DATES..FIRST_OF_THE_END])
-        .chain([&recovery::BACKUP_CHECK])
+        .chain([&recovery::BACKUP_CHECK, &repair_words::ROW])
         .chain(repair)
         .chain(unmasking)
         .chain(split)

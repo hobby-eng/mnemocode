@@ -629,6 +629,7 @@ impl HeirPage {
         let backup = HeirBackup::Encoded {
             form: thrown(Form::named(form))?,
             words: place(words),
+            repair: 0,
         };
         self.sheet(backup, mode, dates)
     }

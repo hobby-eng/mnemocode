@@ -519,6 +519,111 @@ else:
 For the example of section 1, it prints the numbers above and says that the phrase's
 words must be unmasked with the dates if Seedshift was used.
 
+### Repair words helper
+
+A backup made with repair words (Encode `--repair 3` or `--repair 6`) holds the
+seed phrase's codes first and the repair words after them. The first codes, as
+many as the phrase has words, are read as the sections above say; the repair
+words are needed only when some of those codes are wrong or cannot be read.
+
+Save the following code as `manual_repair.py` and run it the same way. It asks
+for the mode, the number of words and of repair words, then the word numbers of
+all the codes in their order, with `?` for one that cannot be read. It prints the
+places it replaced and filled, and the stored word numbers, which the steps of
+section 4 then unmask in `seedshift`. With 3 repair words it puts right one wrong
+code and one unreadable, or three unreadable; with 6, up to three wrong or six
+unreadable. Beyond that it may find nothing, or another list of words: confirm
+the wallet (section 8). Its output is recovery material, so clear it when
+finished.
+
+```python
+from itertools import combinations
+
+POLYNOMIAL = 0x805  # x^11 + x^2 + 1
+
+
+def mul(a, b):
+    product = 0
+    while b:
+        if b & 1:
+            product ^= a
+        b >>= 1
+        a <<= 1
+        if a & 0x800:
+            a ^= POLYNOMIAL
+    return product
+
+
+def inverse(a):
+    result, power, exponent = 1, a, 2046
+    while exponent:
+        if exponent & 1:
+            result = mul(result, power)
+        power = mul(power, power)
+        exponent >>= 1
+    return result
+
+
+def through(points):
+    # The polynomial through points [(x, y)], as a function of x.
+    weights = []
+    for i, (xi, _) in enumerate(points):
+        denominator = 1
+        for j, (xj, _) in enumerate(points):
+            if j != i:
+                denominator = mul(denominator, xi ^ xj)
+        weights.append(inverse(denominator))
+
+    def value(x):
+        total = 0
+        for i, (xi, yi) in enumerate(points):
+            term = mul(yi, weights[i])
+            for j, (xj, _) in enumerate(points):
+                if j != i:
+                    term = mul(term, x ^ xj)
+            total ^= term
+        return total
+
+    return value
+
+
+mode = input("Mode (direct or seedshift): ").strip()
+k = int(input("Words of the seed phrase (12, 15, 18, 21 or 24): "))
+r = int(input("Repair words (3 or 6): "))
+codes = input("Word numbers of the words and the repair words, ? for an unreadable one: ").split()
+if mode not in ("direct", "seedshift") or k not in (12, 15, 18, 21, 24) or r not in (3, 6):
+    raise ValueError("Choose direct or seedshift, 12 to 24 words and 3 or 6 repair words.")
+if len(codes) != k + r:
+    raise ValueError("Give one word number or ? for each of the words and the repair words.")
+places = [place if place < k else 2047 - (place - k) for place in range(k + r)]
+read = [(place, int(code) - 1) for place, code in enumerate(codes) if code != "?"]
+if len(read) < k or any(not 0 <= value < 2048 for _, value in read):
+    raise ValueError("At least as many readable codes as words, each from 1 to 2048.")
+profile = (1024, (1 if mode == "direct" else 2) * 256 + k)
+found = None
+for wrong in range((len(read) - k) // 2 + 1):
+    for guessed in combinations(range(len(read)), wrong):
+        kept = [(places[place], value) for slot, (place, value) in enumerate(read)
+                if slot not in guessed] + [profile]
+        value = through(kept[:k + 1])
+        if all(value(x) == y for x, y in kept[k + 1:]):
+            found = (value, [read[slot][0] for slot in guessed])
+            break
+    if found:
+        break
+if not found:
+    raise ValueError("No seed phrase within the repair words' reach: check the mode, the counts and the codes.")
+value, replaced = found
+filled = [place for place, code in enumerate(codes) if code == "?"]
+print("Replaced places:", " ".join(str(place + 1) for place in replaced) or "none")
+print("Filled places:", " ".join(str(place + 1) for place in filled) or "none")
+print("Word numbers:", " ".join(str(value(place) + 1) for place in range(k)))
+```
+
+For a public test: mode `direct`, 12 words, 3 repair words and the numbers
+`1 1 342 1 1 1 1 1 1 1 1 4 330 ? 1956` give replaced place 3, filled place 14
+and eleven 1s followed by 4.
+
 ## 8. Confirm the wallet
 
 A checksum checks the spelling and structure, not ownership. Every date produces
