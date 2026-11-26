@@ -376,6 +376,7 @@ const PHRASE_FACTS: HeirSheetFacts = HeirSheetFacts {
     backup: HeirBackup::Encoded {
         form: Form::English,
         words: 12,
+        repair: 0,
     },
     mode: Mode::Direct,
     dates: 0,
@@ -385,6 +386,7 @@ const COLORS_FACTS: HeirSheetFacts = HeirSheetFacts {
     backup: HeirBackup::Encoded {
         form: Form::Colors,
         words: 24,
+        repair: 0,
     },
     mode: Mode::Seedshift,
     dates: 1,
@@ -458,6 +460,7 @@ fn heir_words() -> Result<(), CheckFailure> {
                 backup: HeirBackup::Encoded {
                     form: Form::Colors,
                     words: 13,
+                    repair: 0,
                 },
                 ..COLORS_FACTS
             },

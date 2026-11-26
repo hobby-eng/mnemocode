@@ -21,10 +21,10 @@
   "changes": [
     "Add a scoped recovery-secret owner and pre-free actual-byte test observer; successful ownership transfer preserves the allocation.",
     "Add module/error documentation and workspace formatting/lints; no Shamir arithmetic, randomness or successful wire output is intentionally changed.",
-    "Use the already locked zeroize1.9.1 dependency; no new dependency version."
+    "Use the workspace's zeroize 1.9.2, which the whole graph shares; no new dependency."
   ],
   "downstreamSourceSha256": {
-    "Cargo.toml": "d4b81944f361426ae6ab38407390b766352cde931ae99e060acc395d7d81137d",
+    "Cargo.toml": "da996d3875314c2cc6172709f065f6a2f51cae107cdfba0f11e8d73891de6258",
     "LICENSE.md": "d2c043c3d4bfc59d9898cc60366d4a8d26a677d152148859477dd02be24d2acc",
     "clippy.toml": "42205e005acff1dd5d36837c3c1a93000bd677f84b81f7722fec94c75e609c46",
     "src/error.rs": "be92191000b5ca57d4c0d7d5967de11d317627a656b306352b9aafe0f7084fac",

@@ -52,6 +52,7 @@ mnemocode-cards = { workspace = true, features = [
 mnemocode-embroidery = { workspace = true, features = ["sskr"] }
 getrandom.workspace = true
 zeroize.workspace = true
+secret-protection-core.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
@@ -62,10 +63,8 @@ windows-sys = { workspace = true, features = [
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Console",
-  "Win32_System_ErrorReporting",
   "Win32_System_IO",
   "Win32_System_JobObjects",
-  "Win32_System_LibraryLoader",
   "Win32_System_Threading",
 ] }
 

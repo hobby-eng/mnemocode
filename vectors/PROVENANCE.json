@@ -512,6 +512,10 @@
   "cctv-age/x25519_short_share": {
    "sha256": "2ab19ad9c1554db0598acb4de1ef731b42cc77f2ab855cbc4191e5be50ae2759",
    "source": "the age test kit of C2SP CCTV (https://github.com/C2SP/CCTV/tree/main/age) as the age crate 0.12.1 from crates.io (MIT OR Apache-2.0) carries it in tests/testdata/testkit/, byte for byte"
+  },
+  "repair-words-v1.json": {
+   "sha256": "4008fe773e153f12996bf7439ca47f72a234031ea209609daa2724999309a6b5",
+   "source": "the repair-word vectors of the design agreed with Codex (workspace msg/mnemocode-repair/007, 2026-11-13), computed by reed-solomon-core and independently by Codex; written for this repository"
   }
  }
 }

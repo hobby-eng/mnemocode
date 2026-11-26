@@ -18,6 +18,7 @@ pub mod qr;
 pub mod random;
 pub mod recovery;
 pub mod refusal;
+pub mod repair;
 pub mod search;
 pub mod secret;
 pub mod self_check;

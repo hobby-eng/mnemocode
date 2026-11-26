@@ -29,6 +29,7 @@ pub(crate) mod preview;
 pub(crate) mod re_encode;
 pub(crate) mod recover_date;
 pub(crate) mod recover_word;
+mod repair_questions;
 mod restored_output;
 mod saving;
 mod searching;
@@ -82,7 +83,7 @@ pub(crate) enum Run {
     /// phrase.
     Ruling(fn(&Parsed, &mut Protection) -> Result<(), Stop>),
     /// The self-test, which writes in a temporary folder and reports what protects the process.
-    SelfTest(fn(&Protection) -> Result<(), Stop>),
+    SelfTest(fn(&mut Protection) -> Result<(), Stop>),
 }
 
 /// Settings shared by creating a backup and creating a replacement backup.
@@ -165,7 +166,7 @@ pub(crate) const COMMANDS: [Command; 14] = [
         title: "Recovery",
         options: &[&recover_word::OPTIONS],
         secret: true,
-        run: Run::Options(recover_word::run),
+        run: Run::Ruling(recover_word::run),
         asks_outputs: Some(recover_word::offers_candidate_list),
         check: None,
     },

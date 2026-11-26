@@ -19,6 +19,11 @@ pub fn any_lock_refused() -> bool {
     LOCK_REFUSED.load(Ordering::Relaxed)
 }
 
+/// Records that a secret's buffer could not be locked.
+pub(super) fn record_refusal() {
+    LOCK_REFUSED.store(true, Ordering::Relaxed);
+}
+
 /// The locked pages under a buffer, unlocked when this is dropped. The buffer must stay where it
 /// is while this lives: only a buffer reserved at its final size, which never grows, is locked.
 #[derive(Debug)]

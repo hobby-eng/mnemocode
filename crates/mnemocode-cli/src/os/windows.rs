@@ -1,6 +1,6 @@
-//! Windows protections without an administrator (protections.md, `W-*`): DLLs only from the system
-//! folder, no heap in crash reports, and a job memory limit, each read back. Without an
-//! administrator no program can refuse its own network or file writes; the report says so.
+//! What MnemoCode itself does on Windows at start (protections.md): a job memory limit, read back.
+//! Crash reports without the heap, the DLL search and the other policies are
+//! secret-protection-core's, at its isolation.
 
 #![allow(
     unsafe_code,
@@ -9,52 +9,20 @@
 )]
 
 use std::mem::size_of;
-use std::path::PathBuf;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
-use windows_sys::Win32::System::ErrorReporting::{
-    WER_FAULT_REPORTING_FLAG_NOHEAP, WerGetFlags, WerSetFlags,
-};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject,
 };
-use windows_sys::Win32::System::LibraryLoader::{
-    LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
-};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-use super::protect::{CoreDumps, MEMORY_CAP_BYTES, Needs, Protection};
+use super::protect::{MEMORY_CAP_BYTES, Protection};
 
-/// DLLs from the system's folder only, no heap in crash reports, and the memory cap.
-pub(super) fn start(protection: &mut Protection) -> CoreDumps {
-    // SAFETY: SetDefaultDllDirectories takes flags only.
-    if unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) } == 0 {
-        protection.lack(format!("DLL search: refused (error {})", last_error()));
-    } else {
-        protection.hold("DLLs from the system only");
-    }
-    protection.attempt("crash reports", |protection| {
-        // SAFETY: WerSetFlags takes flags only; WerGetFlags writes the DWORD, which lives for the
-        // call, and GetCurrentProcess returns a pseudo handle that needs no closing.
-        let flags = unsafe {
-            if WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP) != 0 {
-                return Err("WerSetFlags refused".to_owned());
-            }
-            let mut flags = 0;
-            if WerGetFlags(GetCurrentProcess(), &mut flags) != 0 {
-                return Err("WerGetFlags refused".to_owned());
-            }
-            flags
-        };
-        if flags & WER_FAULT_REPORTING_FLAG_NOHEAP == 0 {
-            return Err("the heap is still reported".to_owned());
-        }
-        protection.hold("no heap in crash reports");
-        Ok(())
-    });
+/// The memory cap.
+pub(super) fn start(protection: &mut Protection) {
     protection.attempt("memory cap", |protection| {
         cap_memory()?;
         protection.hold(format!(
@@ -63,7 +31,6 @@ pub(super) fn start(protection: &mut Protection) -> CoreDumps {
         ));
         Ok(())
     });
-    CoreDumps::Untouched
 }
 
 /// Puts this process into a new job whose process-memory limit is the cap, and reads it back.
@@ -136,18 +103,6 @@ unsafe fn read_job(job: HANDLE, cap: usize, size: u32) -> Result<(), String> {
         Err("its limit could not be read back".to_owned())
     }
 }
-
-/// Nothing changes after start: no dumps to read, no tracer read.
-pub(super) use super::protect::unchanged as read_back;
-
-/// Windows has nothing to restrict without an administrator; the report says what.
-pub(super) fn restrict(protection: &mut Protection, _needs: &Needs) {
-    protection.lack("network and file writes: Windows refuses them only for an administrator");
-    protection.lack("core dumps: written only where an administrator set up LocalDumps");
-}
-
-/// Windows rules no writes for an unprivileged program.
-pub(super) const fn rule_writes(_protection: &mut Protection, _folders: &[PathBuf]) {}
 
 /// The error of the call just made.
 fn last_error() -> u32 {

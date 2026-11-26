@@ -11,6 +11,7 @@ mod search;
 use std::rc::Rc;
 
 use mnemocode::backup::Backup;
+use mnemocode::backup::record::Layout;
 use mnemocode::bip32::fingerprint_hex;
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::checks::Part;
@@ -24,6 +25,7 @@ use mnemocode::recovery::backup_check::{
 };
 use mnemocode::recovery::reading::{BackupReading, ReadingRules, ShareKind};
 use mnemocode::refusal::Refusal;
+use mnemocode::repair::Redundancy;
 use wasm_bindgen::prelude::*;
 
 pub use self::found::SearchResult;
@@ -113,6 +115,63 @@ impl ReadBackup {
         })
     }
 
+    /// Reads `backup`, codes without a record that end with `repair` repair words (3 or 6) after
+    /// `words` words, in `mode` and `form` as the person names them, put right by the repair words;
+    /// a ? stands for a code that cannot be read. Refused as the repair words refuse them.
+    pub fn repaired(
+        backup: JsValue,
+        mode: JsValue,
+        form: JsValue,
+        words: f64,
+        repair: f64,
+    ) -> Result<ReadBackup, JsValue> {
+        after_secret(|| {
+            let redundancy = Redundancy::of(place(repair))
+                .ok_or_else(|| JsValue::from_str("Repair words are 3 or 6."))?;
+            let layout = Layout {
+                words: place(words),
+                redundancy,
+            };
+            BackupReading::repaired(
+                &text(&backup)?,
+                needed_mode(&mode)?,
+                needed_form(&form)?,
+                layout,
+            )
+            .map(ReadBackup)
+            .map_err(fail)
+        })
+    }
+
+    /// The places the repair words replaced, counted from 1; undefined without repair words.
+    #[wasm_bindgen(getter, js_name = repairReplaced)]
+    pub fn repair_replaced(&self) -> Option<Vec<u32>> {
+        self.0.repair().map(|report| places(&report.replaced))
+    }
+
+    /// The places the repair words filled, counted from 1; undefined without repair words.
+    #[wasm_bindgen(getter, js_name = repairFilled)]
+    pub fn repair_filled(&self) -> Option<Vec<u32>> {
+        self.0.repair().map(|report| places(&report.filled))
+    }
+
+    /// The codes read and all the codes, words and repair words; undefined without repair words.
+    #[wasm_bindgen(getter, js_name = repairRead)]
+    pub fn repair_read(&self) -> Option<Vec<u32>> {
+        self.0.repair().map(|report| {
+            [report.read, report.layout.codes()]
+                .map(|count| u32::try_from(count).unwrap_or(u32::MAX))
+                .to_vec()
+        })
+    }
+
+    /// The codes read beyond the words, less twice the places replaced: what was left to check the
+    /// result with; undefined without repair words.
+    #[wasm_bindgen(getter, js_name = repairMargin)]
+    pub fn repair_margin(&self) -> Option<f64> {
+        self.0.repair().map(|report| report.margin as f64)
+    }
+
     /// The mode the record or `given` names.
     pub fn mode(&self, given: JsValue) -> Result<Option<String>, JsValue> {
         Ok(self
@@ -197,6 +256,13 @@ impl ReadBackup {
             Ok(codes.expected() as f64)
         })
     }
+}
+
+/// Places from 0 as a page counts them, from 1.
+fn places(list: &[usize]) -> Vec<u32> {
+    list.iter()
+        .map(|place| u32::try_from(place + 1).unwrap_or(u32::MAX))
+        .collect()
 }
 
 /// What the text `text` given for the codes is: "share", "either", or undefined for neither.

@@ -585,6 +585,9 @@ pub(crate) fn ask_until<T, E: std::fmt::Display>(
     mut parse: impl FnMut(&str) -> Result<T, E>,
 ) -> Result<Result<T, Left>, InputError> {
     assert_terminal()?;
+    if secret && !crate::os::may_read_secret() {
+        return Err(InputError::File(crate::os::FileError::NotIsolated));
+    }
     let mut warning: Option<String> = None;
     loop {
         if let Some(text) = &warning {

@@ -135,6 +135,10 @@ jobs:
           path: canonical
       - name: Install the pinned Rust toolchain
         run: rustup show
+      # A secret command runs in an AppContainer, which runs only a program in a folder that ALL
+      # RESTRICTED APPLICATION PACKAGES (S-1-15-2-2) may read, as Program Files is.
+      - name: Let the sandboxed worker read the executable's folder
+        run: icacls canonical /grant "*S-1-15-2-2:(OI)(CI)RX" /T /Q
       - name: Run the executable on its own
         shell: bash
         run: cargo xtask verify-executable canonical/mnemocode-*-win-x64.exe

@@ -15,9 +15,6 @@ impl<T: Zeroize> Storage<T> {
         let bytes = values.capacity() * std::mem::size_of::<T>();
         Self::hold(values, bytes)
     }
-    pub(super) fn large(values: Vec<T>) -> Self {
-        Self::hold(values, 0)
-    }
     fn hold(values: Vec<T>, bytes: usize) -> Self {
         let locked = LockedPages::of(values.as_ptr().cast::<u8>(), bytes);
         Self { values, locked }

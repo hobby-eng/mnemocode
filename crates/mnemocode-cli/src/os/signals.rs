@@ -73,19 +73,25 @@ fn record(signal: Signal) {
     let _first = PENDING.compare_exchange(0, signal.index(), Ordering::SeqCst, Ordering::SeqCst);
 }
 
+// A worker's signals are its parent's, which owns the console (relay.rs).
+use super::relay::{in_parent, parent, remote};
+
 /// The ending signal received, if any.
 pub(crate) fn pending_signal() -> Option<Signal> {
+    in_parent!(parent::pending_signal());
     Signal::of_index(PENDING.load(Ordering::SeqCst))
 }
 
 /// Records a Ctrl+C read among keys that nothing else will read.
 pub(crate) fn cancel() {
+    in_parent!(parent::cancel());
     record(Signal::Interrupt);
 }
 
 /// Forgets a Ctrl+C that was meant for a command, which has ended: it cancels nothing here. An
 /// ending signal stays.
 pub(crate) fn forget_cancel() {
+    in_parent!(parent::forget_cancel());
     if pending_signal().is_some_and(Signal::is_cancel) {
         PENDING.store(0, Ordering::SeqCst);
     }
@@ -94,6 +100,7 @@ pub(crate) fn forget_cancel() {
 /// Says that the cleanup after a signal is done, so that a waiting console handler lets Windows
 /// close the console.
 pub(crate) fn cleanup_done() {
+    in_parent!(parent::cleanup_done());
     CLEANED.store(true, Ordering::SeqCst);
 }
 
@@ -151,12 +158,18 @@ mod system {
     }
 
     /// Stops the process group as SIGTSTP's default would, so that a shell sees its job stopped
-    /// whatever the pipe it stands in, and takes the handler again once continued.
+    /// whatever the pipe it stands in, and takes the handler again once continued. Once isolated
+    /// a command may signal only itself: it stops alone, and the menu that started it stops the
+    /// rest of the job (os::child).
     pub(super) fn stop() {
         install(libc::SIGTSTP, libc::SIG_DFL);
-        // SAFETY: kill takes a process group, 0 for this one, and a signal number; the process
-        // stops until SIGCONT.
-        unsafe { libc::kill(0, libc::SIGTSTP) };
+        // SAFETY: kill takes a process group, 0 for this one, and a signal number; raise takes a
+        // signal number. Either stops the process until SIGCONT.
+        unsafe {
+            if libc::kill(0, libc::SIGTSTP) != 0 {
+                libc::raise(libc::SIGTSTP);
+            }
+        }
         install(libc::SIGTSTP, handler());
     }
 }
@@ -212,9 +225,10 @@ mod system {
     pub(super) fn suspend_by_default(_default: bool) {}
 }
 
-/// Installs the handlers; whether every one reads back as set.
+/// Installs the handlers; whether every one reads back as set. A worker has none: its parent's
+/// handlers take the signals.
 pub(crate) fn handle_signals() -> bool {
-    system::handle_signals()
+    remote() || system::handle_signals()
 }
 
 /// Gives SIGTSTP its default, or, while raw mode is on, the handler.
@@ -225,11 +239,19 @@ pub(super) fn suspend_by_default(default: bool) {
 /// Whether SIGTSTP asked the command to stop; the caller restores the terminal first, then calls
 /// [`suspend_now`], and takes the terminal again once it returns.
 pub(crate) fn suspend_requested() -> bool {
+    in_parent!(parent::suspend_requested());
     SUSPEND.load(Ordering::SeqCst)
+}
+
+/// Stops the whole job of this process, as for a command of the menu that stopped alone.
+#[cfg(unix)]
+pub(super) fn stop_job() {
+    system::stop();
 }
 
 /// Stops the process until it is continued (Unix), then clears the request.
 pub(crate) fn suspend_now() {
+    in_parent!(parent::suspend_now());
     SUSPEND.store(false, Ordering::SeqCst);
     system::stop();
 }

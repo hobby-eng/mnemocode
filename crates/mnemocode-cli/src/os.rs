@@ -7,9 +7,11 @@ mod child;
 mod console;
 mod env;
 mod files;
+mod inherited;
 mod prepared;
 mod protect;
 mod random;
+mod relay;
 mod signals;
 mod swap;
 
@@ -31,14 +33,17 @@ pub(crate) use files::{
     in_temporary_folder, look_at_file, make_folders, may_write,
     new_private_file as write_new_private_file, private_folder as make_private_folder,
     publish_new_file, publish_written_file, read_bounded, read_large_secret_file, read_public_file,
-    read_secret_file, real_path, remove_left, resolve, stop_if_signalled, temporary_folder,
+    read_secret_file, real_path, remove_left, resolve, stop_if_signalled,
 };
 pub(crate) use prepared::{
-    Left as LeftPrepared, is_prepared_folder, is_reserved, prepare_folder, qr_folder_of,
-    remove_unused, reserve_file, task_folder, task_folder_in,
+    Left as LeftPrepared, is_prepared_folder, is_reserved, not_private, prepare_folder,
+    qr_folder_of, remove_unused, reserve_file, task_folder, task_folder_in,
 };
-pub(crate) use protect::{Needs, Protection, ruled_folders};
+pub(crate) use protect::{
+    Needs, Protection, may_read_secret, public_test_data_only, ruled_folders,
+};
 pub(crate) use random::SystemRandom;
+pub(crate) use relay::{WorkerEnd, run_in_worker, serve_as_worker, wants_worker};
 pub(crate) use signals::{
     Signal, cancel, cleanup_done, forget_cancel, handle_signals, pending_signal, suspend_now,
     suspend_requested,
