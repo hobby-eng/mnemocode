@@ -126,7 +126,7 @@ pub(crate) fn saved(folder: &Path, args: &[&str]) -> String {
     let output = run(folder, args);
     let errors = String::from_utf8_lossy(&output.stderr).into_owned();
     assert_eq!(output.status.code(), Some(0), "{args:?}: {errors}");
-    // A test folder is private: a warning here means a drive check that failed.
+    // A test folder is private: a warning here means a check that failed.
     assert!(
         !errors.contains("not private to your account"),
         "{args:?}: {errors}"

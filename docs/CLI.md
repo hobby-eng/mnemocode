@@ -525,10 +525,10 @@ Each output that the options name is made before the seed phrase is read: a file
 and held open, a folder new and private. On Linux no folder is then open to writing but the new
 ones, and the result is written into what was made for it. Where the drive keeps no private
 permissions (FAT32 or exFAT, an external drive on macOS), a warning names that file or folder
-before the seed phrase. The QR images that go with the PDF of
-shares (`--card-qr-png`), whose names come from the shares, go into a new folder named after the
-PDF, such as `shares-qr-codes`, as `4BBF-1-1-qr.png` and so on; the image of one backup's sheet is
-made beside the PDF, as `cards-qr.png`.
+before the seed phrase. The QR images that go with the PDF of shares (`--card-qr-png`), whose names
+come from the shares, go into a new folder named after the PDF, such as `shares-qr-codes`, as
+`4BBF-1-1-qr.png` and so on; the image of one backup's sheet is made beside the PDF, as
+`cards-qr.png`.
 
 A command that ends before it saves, refused or cancelled, leaves those files and folders empty
 where the rules on writes keep them from being removed, and names them: delete them. A failed save
