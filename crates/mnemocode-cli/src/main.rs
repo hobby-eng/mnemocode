@@ -216,6 +216,13 @@ fn main() -> ExitCode {
     terminal::init(Environment::read());
     let argv = arguments();
     if os::wants_worker() && reads_secret(&argv) {
+        // A damaged build stops here, before a worker starts from the same file.
+        if let Err(stop) = self_test::assert_core() {
+            if let Stop::Refused(refusal) = stop {
+                terminal::failure(&refusal.to_string());
+            }
+            return ExitCode::from(1);
+        }
         return ExitCode::from(in_worker(&mut protection));
     }
     // The first program of a session on macOS keeps its terminal: a command runs in a copy of it,
@@ -227,7 +234,8 @@ fn main() -> ExitCode {
 }
 
 /// Runs the command line in a copy of this program, which can give up the terminal that the first
-/// program of a session keeps (os/macos.rs); its exit status.
+/// program of a session keeps (os/macos.rs); its exit status. The terminal's signals reach both; one
+/// sent to this process alone stays with it.
 fn in_own_process() -> u8 {
     match os::run_own_command() {
         Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),

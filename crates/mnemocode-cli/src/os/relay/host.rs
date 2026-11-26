@@ -22,8 +22,9 @@ pub(super) const MOST_CALL: usize = 128 * 1024 * 1024;
 /// The most terminal modes the parent holds for its worker at once; the program nests two.
 const MOST_MODES: usize = 64;
 
-/// The kinds of file a worker may make: those MnemoCode writes, and names without an extension,
-/// so that a worker taken over cannot plant a script or a program where Windows would run it.
+/// The kinds of file a worker may make: those MnemoCode writes, each by its extension, so that a
+/// worker taken over cannot plant a script, a program or a file without an extension that a tool
+/// runs (a git hook, `.gitconfig`, `.ssh\config`) where something would run it.
 const FILE_KINDS: [&str; 6] = ["txt", "pdf", "png", "jpg", "jpeg", "age"];
 
 /// How a command run in a worker ended.
@@ -51,8 +52,11 @@ pub(crate) enum WorkerEnd {
 pub(super) struct Relay<'a> {
     worker: Worker,
     protection: &'a mut Protection,
-    /// The terminal modes saved for the worker, by number; `None` once given back for good.
-    modes: Vec<Option<console::system::Saved>>,
+    /// The terminal modes saved for the worker, by number, each with when it was saved; `None` once
+    /// given back for good.
+    modes: Vec<Option<(u64, console::system::Saved)>>,
+    /// How many modes were saved so far, the order of the next.
+    saved: u64,
     /// What the worker writes to the console, passed on as the program writes it.
     screen: Screen,
 }
@@ -81,6 +85,7 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
         worker,
         protection,
         modes: Vec::new(),
+        saved: 0,
         screen: Screen::default(),
     };
     let ended = relay.serve(Out::default().put(start), false);
@@ -171,18 +176,33 @@ impl Relay<'_> {
         Ok(Out::default().put(&not_begun))
     }
 
-    /// Holds `saved` for the worker; its number, or none past the most held, the modes given back.
+    /// Holds `saved` for the worker in a slot given back before, or a new one; its number, or none
+    /// past the most held at once, the modes given back. The program holds two at most, so only a
+    /// worker taken over meets the limit.
     pub(super) fn hold_mode(&mut self, saved: console::system::Saved) -> Option<u32> {
-        if self.modes.len() >= MOST_MODES {
-            console::system::leave_raw(&saved);
-            return None;
-        }
-        self.modes.push(Some(saved));
-        u32::try_from(self.modes.len() - 1).ok()
+        let slot = match self.modes.iter().position(Option::is_none) {
+            Some(free) => free,
+            None if self.modes.len() < MOST_MODES => {
+                self.modes.push(None);
+                self.modes.len() - 1
+            }
+            None => {
+                console::system::leave_raw(&saved);
+                return None;
+            }
+        };
+        let number = u32::try_from(slot).ok()?;
+        self.saved += 1;
+        self.modes[slot] = Some((self.saved, saved));
+        Some(number)
     }
 
-    /// Writes what the worker sends to `stream`, its sequences filtered (screen.rs).
+    /// Writes what the worker sends to `stream`, its sequences filtered (screen.rs); never to
+    /// standard input.
     pub(super) fn show(&mut self, stream: console::Stream, bytes: &[u8]) -> io::Result<()> {
+        if stream == console::Stream::Input {
+            return Err(refused());
+        }
         let shown = self.screen.filter(stream, bytes);
         console::system::write_all(stream, &shown)
     }
@@ -192,7 +212,7 @@ impl Relay<'_> {
         let Some(slot) = self.modes.get_mut(number as usize) else {
             return;
         };
-        if let Some(saved) = slot {
+        if let Some((_, saved)) = slot {
             console::system::leave_raw(saved);
         }
         if forget {
@@ -202,7 +222,9 @@ impl Relay<'_> {
 
     /// Gives back every mode still held, the first saved last, as a worker that stopped left them.
     fn give_back_modes(&mut self) {
-        for saved in self.modes.drain(..).rev().flatten() {
+        let mut held: Vec<(u64, console::system::Saved)> = self.modes.drain(..).flatten().collect();
+        held.sort_by_key(|(order, _)| std::cmp::Reverse(*order));
+        for (_, saved) in held {
             console::system::leave_raw(&saved);
         }
     }
@@ -215,7 +237,8 @@ impl Relay<'_> {
     }
 
     /// Whether the worker may write what it made into `path`: once the isolation was entered, a
-    /// reserved file or a path beneath a folder made for the outputs, of a kind MnemoCode writes.
+    /// reserved file or a path beneath a folder made for the outputs; a file's kind is checked by
+    /// each call that makes one.
     pub(super) fn may_fill(&self, path: &Path) -> bool {
         may_fill(self.protection.entered(), path)
     }
@@ -255,7 +278,6 @@ fn may_make(entered: bool, path: &Path) -> bool {
 fn may_fill(entered: bool, path: &Path) -> bool {
     entered
         && local(path)
-        && file_kind(path)
         && (prepared::is_reserved(path) || (plain(path) && prepared::beneath_prepared(path)))
 }
 
@@ -274,7 +296,7 @@ pub(super) fn local(path: &Path) -> bool {
 
 /// Whether a file named `path` is of a kind the worker may make ([`FILE_KINDS`]).
 pub(super) fn file_kind(path: &Path) -> bool {
-    path.extension().is_none_or(|kind| {
+    path.extension().is_some_and(|kind| {
         FILE_KINDS
             .iter()
             .any(|known| kind.eq_ignore_ascii_case(known))
@@ -307,8 +329,7 @@ fn refused() -> io::Error {
 pub(super) fn refused_kind() -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "MnemoCode's sandboxed process saves only .txt, .pdf, .png, .jpg, .jpeg and .age files, \
-         or files without an extension.",
+        "MnemoCode's sandboxed process saves only .txt, .pdf, .png, .jpg, .jpeg and .age files.",
     )
 }
 
@@ -405,7 +426,6 @@ mod tests {
             "a.jpg",
             "b.jpeg",
             "list.age",
-            "notes",
         ] {
             assert!(file_kind(Path::new(made)), "{made}");
         }
@@ -418,6 +438,9 @@ mod tests {
             "x.cmd ",
             "x.txt:stream",
             "desktop.ini",
+            "notes",
+            ".gitconfig",
+            "pre-commit",
         ] {
             assert!(!file_kind(Path::new(planted)), "{planted}");
         }
@@ -450,11 +473,11 @@ mod tests {
         assert!(may_make(true, &made.join("sub")));
         assert!(!may_make(true, &elsewhere));
         assert!(may_fill(true, &made.join("codes.txt")));
-        assert!(!may_fill(true, &made.join("update.cmd")));
+        assert!(may_fill(true, &made.join("qr.v2")));
         assert!(!may_fill(true, &made.join("..").join("elsewhere.txt")));
         assert!(!may_fill(true, Path::new("outputs/codes.txt")));
         assert!(!may_fill(true, &elsewhere));
-        let _removed = prepared::remove_unused();
+        // The record of what was made is the process's: other tests read it too, so it stays.
         let _gone = std::fs::remove_dir_all(&root);
     }
 }

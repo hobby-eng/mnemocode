@@ -421,7 +421,8 @@ fn written_finding<E: Refusal>(
 }
 
 /// The check of the backup written down as `backup` and `written_dates` against the result of
-/// `phrase` in `form` and `mode` under `dates`.
+/// `phrase` in `form` and `mode` under `dates`; `repair`, 3 or 6 where the result showed repair
+/// words after its codes, else undefined, has the codes read through them.
 #[wasm_bindgen(js_name = checkBackup)]
 pub fn check_backup(
     phrase: JsValue,
@@ -430,8 +431,18 @@ pub fn check_backup(
     dates: JsValue,
     backup: JsValue,
     written_dates: JsValue,
+    repair: JsValue,
 ) -> Result<BackupFinding, JsValue> {
     after_secret(|| {
+        let repair = if repair.is_undefined() || repair.is_null() {
+            None
+        } else {
+            let words = repair.as_f64().map_or(0, place);
+            Some(
+                Redundancy::of(words)
+                    .ok_or_else(|| JsValue::from_str("Repair words are 3 or 6."))?,
+            )
+        };
         let phrase = phrase_of(&phrase)?;
         let (form, mode) = (needed_form(&form)?, needed_mode(&mode)?);
         let dates = checked_dates(&dates, phrase.len())?;
@@ -443,7 +454,7 @@ pub fn check_backup(
             mode,
             codes,
             dates,
-            repair: None,
+            repair,
         });
         written_finding(&backup, &written_dates, |written| check.check(written))
     })
