@@ -1,0 +1,1571 @@
+{
+  "schemaVersion": 1,
+  "auditId": "AUD-011",
+  "auditNumber": 11,
+  "date": "2026-11-26",
+  "title": "MnemoCode full audit after the secret-protection-core switch, repair words and AppImages",
+  "reviewer": {
+    "name": "Claude Code with one CORE-53 reviewer agent",
+    "model": "claude-opus-5-5",
+    "reasoningEffort": null
+  },
+  "snapshot": {
+    "commit": "10d1e318e4bd2da8c3d4eabebfcca9e36ebcc967",
+    "commitComplete": true,
+    "workingTree": "clean",
+    "remediationCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+    "cargoLockSha256": "0ecab6d0fbb1466e31a169c6b161760950f6eb5c35422562e737bdc0ec1e3925"
+  },
+  "scope": "The whole repository at the baseline commit: the library `mnemocode`, the cards and embroidery crates, the command line `mnemocode-cli` with its os module, the binding `mnemocode-wasm`, `xtask`, the workflows, vectors, vendored crates and documents. Depth follows the change since origin/main: the switch to secret-protection-core (os/protect.rs, inherited.rs, macos.rs, windows.rs, linux.rs), the Windows worker and its relay (os/relay and every os function that dispatches to it), the repair words (repair.rs, the MNC2 record, forms, reading, the CLI and menu paths, the binding, the vectors and the manual helper), the hidden QR block correction on reed-solomon-core, the AppImage and macOS signing in xtask and release.yml, and every document that claims their behaviour were read line by line, by the auditor and by an independent CORE-53 reviewer agent, which only read. Unchanged code was covered by the gates, the coding-rule gate on all 664 files, the extra Clippy lints and the earlier audits AUD-007 to AUD-010, not reread line by line; this is stated as a limitation. Upstream secret-protection-core and reed-solomon-core were read where MnemoCode calls them (isolation outcomes, lower_integrity, Worker::call, Code and CyclicCode), not audited. Only public test data were used (the abandon … about phrases, the vectors of the repository). Heavy work ran under run-capped on the auditor's laptop (Ubuntu 26.04.1, Linux 7.0.0-44, x86-64, 16 threads, 14 GiB). Windows and macOS were linted and compiled here but not run: those rows wait for CI, which needs a push.",
+  "auditKind": "ordinary",
+  "releasePhase": null,
+  "verdict": "INCOMPLETE",
+  "procedureHashes": {
+    "FULL_AUDIT_GUIDE_V2.md": "a1d9b30c3b6cbe0cb1bb597652993380b06c65b8bedaef5c82ce23fb73933b44",
+    "AUDIT_STANDARD.md": "cb022824fb61bba3a59c5bf138f533aaffb0796f34476a54286a21236685ef4d",
+    "AUDIT_TEMPLATE.md": "6dc3bcf05df0f058ec39eee4b528c8a49b2b1044e5c42a71f0845fb62c504e0d",
+    "audit-report.schema.json": "49360df3a7e8e39657e10270f76f47bee5a1801f8e76941536415f35c0376fe5",
+    "audit-report-rust.schema.json": "9a3c9114d1d4a2aa0eedb874b73186e583de898d712dcdb009b328287f7c3600",
+    "code-core.instructions.md": "85716fe32793b1e2bb684ff9123de7342611ff172ced4a0a19d2688a604367a1",
+    "code-rust.instructions.md": "df5664c7b1687d0ade7af51334f0035052e7a19e09464bd220e90c4e8320aff6",
+    "code-tooling.instructions.md": "abefa3feb6f521165fe7d50935824724a6edb08696937788cac59389e7b1fc41",
+    "TARGETS.md": "33e2a09fae58026de0901e25a2d7a1bb0c98fc088cde1aec116da099b4ab40a7"
+  },
+  "targetMatrix": [
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "workspace (mnemocode, cards, embroidery, cli, wasm host tests, xtask)",
+      "target": "x86_64-unknown-linux-gnu",
+      "profile": "dev",
+      "features": "default",
+      "environment": "native Linux 7.0.0-44, Ubuntu 26.04.1, glibc",
+      "required": true,
+      "clippy": "passed",
+      "link": "passed",
+      "run": "passed",
+      "runner": "native",
+      "checks": "cargo xtask check: 950 tests passed, 0 failed (the CLI suite twice, once through the worker); RustSec step failed (AUD-011-BLD003)",
+      "evidence": "local xtask-check.log 94434558a5ea1332"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "mnemocode (library)",
+      "target": "x86_64-unknown-linux-gnu",
+      "profile": "release",
+      "features": "default",
+      "environment": "native Linux",
+      "required": true,
+      "clippy": "passed",
+      "link": "passed",
+      "run": "passed",
+      "runner": "native",
+      "checks": "cargo test --release -p mnemocode --lib: 247 passed (fat LTO, panic = abort ignored by the test harness); the CLI's release build and tests not run here, as a release link of every test binary exceeds this machine's memory budget",
+      "evidence": "local release-library-tests.log 74097d920885fbe1"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "workspace",
+      "target": "aarch64-unknown-linux-gnu",
+      "profile": "dev",
+      "features": "default",
+      "environment": "GitHub ubuntu-24.04-arm (ci.yml portable)",
+      "required": true,
+      "clippy": "passed",
+      "link": "not-run",
+      "run": "not-run",
+      "runner": null,
+      "checks": "Clippy here with the installed target; tests wait for CI",
+      "evidence": "gap: needs a push to run ci.yml"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "mnemocode-cli",
+      "target": "x86_64-pc-windows-gnu",
+      "profile": "dev",
+      "features": "default",
+      "environment": "GitHub windows-2025 (ci.yml portable --target)",
+      "required": true,
+      "clippy": "passed",
+      "link": "not-run",
+      "run": "not-run",
+      "runner": null,
+      "checks": "Clippy here and in cargo xtask check; no MinGW linker on this machine",
+      "evidence": "gap: needs a push to run ci.yml; release verify-executable at the tag"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "workspace",
+      "target": "x86_64-pc-windows-msvc",
+      "profile": "dev",
+      "features": "default",
+      "environment": "GitHub windows-2025 (ci.yml portable)",
+      "required": false,
+      "clippy": "passed",
+      "link": "not-run",
+      "run": "not-run",
+      "runner": null,
+      "checks": "Clippy here with the installed target",
+      "evidence": "gap: needs a push to run ci.yml"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "workspace",
+      "target": "aarch64-apple-darwin",
+      "profile": "dev",
+      "features": "default",
+      "environment": "GitHub macos-15, hardened runtime (ci.yml portable)",
+      "required": true,
+      "clippy": "passed",
+      "link": "not-run",
+      "run": "not-run",
+      "runner": null,
+      "checks": "Clippy here and in cargo xtask check; no Apple SDK here",
+      "evidence": "gap: needs a push to run ci.yml"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "workspace",
+      "target": "x86_64-apple-darwin",
+      "profile": "dev",
+      "features": "default",
+      "environment": "GitHub macos-15-intel (ci.yml portable)",
+      "required": true,
+      "clippy": "passed",
+      "link": "not-run",
+      "run": "not-run",
+      "runner": null,
+      "checks": "Clippy here with the installed target",
+      "evidence": "gap: needs a push to run ci.yml"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "mnemocode-wasm",
+      "target": "wasm32-unknown-unknown",
+      "profile": "wasm",
+      "features": "every module set of wasm-profiles.json",
+      "environment": "wasmi in xtask (wasm verify)",
+      "required": true,
+      "clippy": "passed",
+      "link": "passed",
+      "run": "passed",
+      "runner": "wasmi 2.0.0 (yanked, AUD-011-BLD003)",
+      "checks": "800 entry returns searched for 179 secrets; 29 self-test rows",
+      "evidence": "local xtask-check.log 94434558a5ea1332"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "mnemocode-fuzz",
+      "target": "x86_64-unknown-linux-gnu",
+      "profile": "fuzz (nightly-2026-11-13, ASan)",
+      "features": "embroidery sskr",
+      "environment": "native Linux, cargo-fuzz 0.13.2",
+      "required": true,
+      "clippy": "passed",
+      "link": "passed",
+      "run": "passed",
+      "runner": "libFuzzer",
+      "checks": "text 49070 runs in 31 s, cov 3972; file 1433119 runs in 31 s, cov 177; candidates 549249 runs in 31 s, cov 492; repair 100458 runs in 31 s, cov 1497",
+      "evidence": "local fuzz-*.log"
+    },
+    {
+      "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "package": "AppImage linux-x64 and linux-arm64",
+      "target": "x86_64-unknown-linux-gnu / aarch64-unknown-linux-gnu",
+      "profile": "release",
+      "features": "default",
+      "environment": "GitHub ubuntu-24.04 and -arm (release.yml appimage)",
+      "required": false,
+      "clippy": "passed",
+      "link": "not-run",
+      "run": "not-run",
+      "runner": null,
+      "checks": "the source rows above; the runtime download waits for permission",
+      "evidence": "gap: release workflow only"
+    }
+  ],
+  "checks": [
+    {
+      "check": "cargo xtask check (fmt, dprint, Clippy x86-64 Linux, Windows GNU, macOS ARM64 and every wasm module set, rustdoc, tests, CLI tests through the worker, code rules, copies, Markdown, notices, action pins, wasm build and verify, RustSec)",
+      "snapshot": "571fd0b0428a",
+      "outcome": "failed at its last step only",
+      "counts": "950 tests passed, 0 failed; every step but RustSec passed",
+      "evidence": "local xtask-check.log 94434558a5ea1332"
+    },
+    {
+      "check": "Clippy --workspace --all-targets on aarch64-unknown-linux-gnu, x86_64-apple-darwin, x86_64-pc-windows-msvc (beyond the gate)",
+      "snapshot": "571fd0b0428a",
+      "outcome": "passed",
+      "counts": "three targets",
+      "evidence": "local, before the commit; same tree"
+    },
+    {
+      "check": "cargo audit --no-fetch --deny warnings (Cargo.lock)",
+      "snapshot": "10d1e318e4bd",
+      "outcome": "failed",
+      "counts": "189 crates; wasmi and wasmi_core 2.0.0 yanked; no vulnerability",
+      "evidence": "local cargo-audit.log 2291659c9d038b1b"
+    },
+    {
+      "check": "cargo audit --no-fetch (fuzz/Cargo.lock)",
+      "snapshot": "remediation tree",
+      "outcome": "passed",
+      "counts": "200 crates",
+      "evidence": "local cargo-audit-fuzz.log c3188924b5eb3472"
+    },
+    {
+      "check": "cargo deny --offline check bans sources",
+      "snapshot": "10d1e318e4bd",
+      "outcome": "passed",
+      "counts": "advisories not run: no offline database for cargo-deny",
+      "evidence": "local cargo-deny-bans-sources.log 036f7084c5a6c09b"
+    },
+    {
+      "check": "Clippy with arithmetic_side_effects, cast_*, indexing_slicing, string_slice, mem_forget, multiple_unsafe_ops_per_block, unsafe_op_in_unsafe_fn (triage)",
+      "snapshot": "10d1e318e4bd",
+      "outcome": "triaged",
+      "counts": "991 arithmetic, 534 indexing, 179 slicing, 299 casts, 50 string indexing, 3 unsafe blocks with two operations across mnemocode and mnemocode-cli; in the new code 52, all on bounded values; no defect",
+      "evidence": "local clippy-extra-lints.log 1da488cf4816a715"
+    },
+    {
+      "check": "Miri, strict provenance, each repair, record and form unit test",
+      "snapshot": "571fd0b0428a",
+      "outcome": "passed where it runs",
+      "counts": "11 passed, 7 unsupported (mlock and SPC's secret memory are system calls), 0 undefined behavior",
+      "evidence": "local miri-each-fix.log 7a18a70de9bb71f0"
+    },
+    {
+      "check": "Miri on the baseline",
+      "snapshot": "10d1e318e4bd",
+      "outcome": "passed where it runs",
+      "counts": "12 passed, 6 unsupported",
+      "evidence": "local miri-each.log 06279e404e454521"
+    },
+    {
+      "check": "cargo fuzz run, 30 s each (owner's local budget)",
+      "snapshot": "571fd0b0428a",
+      "outcome": "passed",
+      "counts": "text: 49070 runs, cov 3972, no crash; file: 1433119 runs, cov 177, no crash; candidates: 549249 runs, cov 492, no crash; repair: 100458 runs, cov 1497, no crash",
+      "evidence": "local fuzz-*.log"
+    },
+    {
+      "check": "CLI tests through the worker (MNEMOCODE_TEST_WORKER=1), before the commit",
+      "snapshot": "remediation tree",
+      "outcome": "passed",
+      "counts": "193 passed, 0 failed",
+      "evidence": "local; repeated inside xtask-check"
+    },
+    {
+      "check": "Workspace tests before the baseline commit",
+      "snapshot": "pre-commit tree",
+      "outcome": "failed then fixed",
+      "counts": "733 passed, 1 failed (an xtask count of release files, fixed in the commit)",
+      "evidence": "retained; different snapshot"
+    },
+    {
+      "check": "Self-test of the debug build (Linux)",
+      "snapshot": "pre-commit tree",
+      "outcome": "passed",
+      "counts": "isolation row confirms no new sockets, Landlock and the strict check",
+      "evidence": "retained"
+    },
+    {
+      "check": "CORE-53 review of the baseline commit (agent, read-only)",
+      "snapshot": "10d1e318e4bd",
+      "outcome": "21 points",
+      "counts": "3 high, 3 medium, 7 low, 8 nits; merged into the findings",
+      "evidence": "core53-review.md (workspace tmp, local)"
+    }
+  ],
+  "coverageLedger": [
+    {
+      "checkId": "CHECK-SEC-001",
+      "group": "SEC / secret ownership",
+      "scope": "library, CLI, binding, relay",
+      "method": "source trace of phrase, codes, repair words, keystrokes and outputs through the relay",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-SEC010; relay buffers rely on the zeroing allocator (observation)"
+    },
+    {
+      "checkId": "CHECK-SEC-002",
+      "group": "SEC / isolation",
+      "scope": "CLI on Linux, macOS, Windows",
+      "method": "source review of the SPC options, the strict check and the census; Linux self-test",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-SEC001, FUN001, FUN002"
+    },
+    {
+      "checkId": "CHECK-SEC-003",
+      "group": "SEC / egress",
+      "scope": "Windows relay; Unix reads by name",
+      "method": "source review",
+      "outcome": "failed, fixed",
+      "evidence": "AUD-011-SEC001; Unix residual in SECURITY.md"
+    },
+    {
+      "checkId": "CHECK-SEC-004",
+      "group": "SEC / randomness",
+      "scope": "unchanged",
+      "method": "earlier audits; no change in this snapshot",
+      "outcome": "not-run",
+      "evidence": "unchanged code since AUD-010"
+    },
+    {
+      "checkId": "CHECK-SEC-005",
+      "group": "SEC / lifecycle",
+      "scope": "relay end paths, worker exit, staging",
+      "method": "source review; worker-mode tests",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-API001, SEC006"
+    },
+    {
+      "checkId": "CHECK-SEC-006",
+      "group": "SEC / injection",
+      "scope": "terminal output of the worker",
+      "method": "source review",
+      "outcome": "failed, fixed",
+      "evidence": "AUD-011-SEC003"
+    },
+    {
+      "checkId": "CHECK-SEC-007",
+      "group": "SEC / availability bounds",
+      "scope": "relay decoder",
+      "method": "randomized decode test, review",
+      "outcome": "failed, fixed",
+      "evidence": "AUD-011-SEC005, SEC006"
+    },
+    {
+      "checkId": "CHECK-SEC-008",
+      "group": "SEC / grants",
+      "scope": "program, CI, release",
+      "method": "grants table walked in order",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-SEC002, SEC004"
+    },
+    {
+      "checkId": "CHECK-SEC-009",
+      "group": "SEC / Rust soundness",
+      "scope": "unsafe ledger of os/ and secret/ on each target",
+      "method": "review of the new and changed unsafe blocks (inherited.rs, macos.rs, windows.rs, console.rs), Miri where it runs",
+      "outcome": "passed",
+      "evidence": "no defect; unchanged unsafe blocks rest on AUD-007 to AUD-010"
+    },
+    {
+      "checkId": "CHECK-SEC-010",
+      "group": "SEC / same-user processes",
+      "scope": "worker channel, inherited descriptors",
+      "method": "review; SPC confirms NoMemoryReading for the worker",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-DOC003 (Windows inherited handles)"
+    },
+    {
+      "checkId": "CHECK-FUN-001",
+      "group": "FUN / BIP39",
+      "scope": "unchanged",
+      "method": "earlier audits",
+      "outcome": "not-run",
+      "evidence": "unchanged code"
+    },
+    {
+      "checkId": "CHECK-FUN-002",
+      "group": "FUN / HD derivation",
+      "scope": "not applicable",
+      "method": "MnemoCode derives no keys",
+      "outcome": "not-applicable",
+      "evidence": "no derivation"
+    },
+    {
+      "checkId": "CHECK-FUN-003",
+      "group": "FUN / BIP85, BIP38",
+      "scope": "not applicable",
+      "method": "no such features",
+      "outcome": "not-applicable",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-FUN-004",
+      "group": "FUN / scripts",
+      "scope": "not applicable",
+      "method": "none",
+      "outcome": "not-applicable",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-FUN-005",
+      "group": "FUN / transactions",
+      "scope": "not applicable",
+      "method": "none",
+      "outcome": "not-applicable",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-FUN-006",
+      "group": "FUN / recovery formats",
+      "scope": "repair words, MNC2, hidden QR on reed-solomon-core",
+      "method": "vectors, unit and CLI tests, review against ADR 0013",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-FUN003, FUN004, FUN005"
+    },
+    {
+      "checkId": "CHECK-FUN-007",
+      "group": "FUN / discovery",
+      "scope": "not applicable",
+      "method": "offline tool",
+      "outcome": "not-applicable",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-API-001",
+      "group": "API / dependency calls",
+      "scope": "SPC Isolation, Worker; RSC Code, CyclicCode",
+      "method": "review of the calls and their outcomes",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-FUN001 (lower_integrity)"
+    },
+    {
+      "checkId": "CHECK-API-002",
+      "group": "API / cancellation",
+      "scope": "worker, Ctrl+C",
+      "method": "review",
+      "outcome": "failed, deferred",
+      "evidence": "AUD-011-API002"
+    },
+    {
+      "checkId": "CHECK-API-003",
+      "group": "API / exports",
+      "scope": "binding getters of repair words",
+      "method": "review, wasm verify",
+      "outcome": "passed",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-API-004",
+      "group": "API / encodings",
+      "scope": "MNC2, wire format",
+      "method": "tests, randomized decode",
+      "outcome": "passed",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-API-005",
+      "group": "API / platform fallbacks",
+      "scope": "Windows paths, macOS session leader",
+      "method": "review",
+      "outcome": "failed, fixed",
+      "evidence": "AUD-011-SEC001, FUN002"
+    },
+    {
+      "checkId": "CHECK-BLD-001",
+      "group": "BLD / features",
+      "scope": "wasm module sets, embroidery sskr",
+      "method": "Clippy per module set in the gate",
+      "outcome": "passed",
+      "evidence": "cargo xtask features not run here (memory); release workflow runs it"
+    },
+    {
+      "checkId": "CHECK-BLD-002",
+      "group": "BLD / matrix",
+      "scope": "targets",
+      "method": "derived target matrix",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-BLD002"
+    },
+    {
+      "checkId": "CHECK-BLD-003",
+      "group": "BLD / supply chain",
+      "scope": "both lockfiles",
+      "method": "cargo audit, cargo deny bans sources",
+      "outcome": "failed, deferred",
+      "evidence": "AUD-011-BLD003"
+    },
+    {
+      "checkId": "CHECK-BLD-004",
+      "group": "BLD / canonical bytes",
+      "scope": "canonical container",
+      "method": "not rebuilt here",
+      "outcome": "not-run",
+      "evidence": "release workflow; no change to the Dockerfile"
+    },
+    {
+      "checkId": "CHECK-BLD-005",
+      "group": "BLD / CI and release",
+      "scope": "workflows",
+      "method": "read of every workflow, verify-executable",
+      "outcome": "passed with findings",
+      "evidence": "self-test strings and Windows ACL fixed before the baseline; AUD-011-SEC004, DOC002"
+    },
+    {
+      "checkId": "CHECK-BLD-006",
+      "group": "BLD / every target",
+      "scope": "target matrix",
+      "method": "Clippy on every row; host run; others need a push",
+      "outcome": "partially run",
+      "evidence": "Windows, macOS, Linux ARM64 runs missing"
+    },
+    {
+      "checkId": "CHECK-BLD-007",
+      "group": "BLD / dynamic analysis",
+      "scope": "Miri, fuzz, extra lints, audit",
+      "method": "as the checks say",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-BLD001; sanitizers beyond the fuzz build not run (release audit)"
+    },
+    {
+      "checkId": "CHECK-UI-001",
+      "group": "UI / browser",
+      "scope": "not applicable",
+      "method": "no browser UI in this repository",
+      "outcome": "not-applicable",
+      "evidence": "pages live in multi-chain-wallet-tools"
+    },
+    {
+      "checkId": "CHECK-UI-002",
+      "group": "UI / navigation",
+      "scope": "terminal menu",
+      "method": "pty tests (menu repair question)",
+      "outcome": "passed",
+      "evidence": "menu_guides updated for the repair question"
+    },
+    {
+      "checkId": "CHECK-UI-003",
+      "group": "UI / secret visibility",
+      "scope": "private screen",
+      "method": "pty tests",
+      "outcome": "passed",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-ARC-001",
+      "group": "ARC / ownership",
+      "scope": "module-map.json, os module",
+      "method": "code-rules gate (layers)",
+      "outcome": "passed",
+      "evidence": "none"
+    },
+    {
+      "checkId": "CHECK-ARC-002",
+      "group": "ARC / dead code, duplication",
+      "scope": "workspace",
+      "method": "copies gate, review",
+      "outcome": "passed",
+      "evidence": "one copy found and merged in the remediation"
+    },
+    {
+      "checkId": "CHECK-ARC-003",
+      "group": "ARC / tests",
+      "scope": "relay",
+      "method": "review",
+      "outcome": "failed, fixed",
+      "evidence": "AUD-011-ARC001"
+    },
+    {
+      "checkId": "CHECK-ARC-004",
+      "group": "ARC / coding rules",
+      "scope": "all files",
+      "method": "code-rules gate (681 files), Clippy, review of RUST-16 and RUST-18",
+      "outcome": "failed, fixed",
+      "evidence": "AUD-011-BLD001, BLD002"
+    },
+    {
+      "checkId": "CHECK-DOC-001",
+      "group": "DOC / capabilities",
+      "scope": "README, SECURITY.md, CHANGELOG, ADRs",
+      "method": "read against the code",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-DOC003, DOC004"
+    },
+    {
+      "checkId": "CHECK-DOC-002",
+      "group": "DOC / commands, legal",
+      "scope": "RELEASING.md, CLI.md, notices",
+      "method": "read; notices gate",
+      "outcome": "passed with findings",
+      "evidence": "AUD-011-DOC002"
+    },
+    {
+      "checkId": "CHECK-DOC-003",
+      "group": "DOC / audit records",
+      "scope": "this report",
+      "method": "validator",
+      "outcome": "passed",
+      "evidence": "report-validation.json (local)"
+    },
+    {
+      "checkId": "CHECK-DOC-004",
+      "group": "DOC / claims per target",
+      "scope": "Windows and macOS claims",
+      "method": "claims mapped to code and tests",
+      "outcome": "passed with findings",
+      "evidence": "Windows and macOS claims have tests that run only in CI"
+    }
+  ],
+  "grants": [
+    {
+      "location": "crates/mnemocode-cli/src/os/protect.rs options(), required()",
+      "grant": "secret-protection-core isolation on Linux: seccomp, Landlock, no dumps, no ptrace",
+      "purpose": "keep a compromised command from the network, other processes and files",
+      "admits": "reading any file the account may read; writing beneath the new output folders and into the reserved files; terminal ioctls without TIOCSTI",
+      "narrowestForm": "Landlock writes beneath folders made new for this run, reserved files held open, every refusing option on.",
+      "whyNoNarrower": "the outputs must be written after the secret; reads are needed for the inputs the person names.",
+      "order": "none: entered before any secret, checked process-wide and by the census",
+      "findingId": null
+    },
+    {
+      "location": "os/protect.rs, secret-protection-core Seatbelt",
+      "grant": "macOS sandbox with folder scope, hardened runtime required",
+      "purpose": "the same on macOS",
+      "admits": "reading any file, including /net mounts on demand that reach the network (SECURITY.md)",
+      "narrowestForm": "As Linux.",
+      "whyNoNarrower": "the sandbox profile is the crate's; reads by name are not filtered there.",
+      "order": "none",
+      "findingId": null
+    },
+    {
+      "location": "os/macos.rs",
+      "grant": "TIOCNOTTY at start; a session leader runs its command in a copy of itself",
+      "purpose": "TIOCSTI, which the sandbox does not refuse, needs the controlling terminal",
+      "admits": "the leader process keeps the terminal but runs no command",
+      "narrowestForm": "As is.",
+      "whyNoNarrower": "a session leader cannot give up its terminal.",
+      "order": "none: before any secret",
+      "findingId": "AUD-011-FUN002"
+    },
+    {
+      "location": "os/relay/host.rs, calls.rs",
+      "grant": "Windows parent answering the worker's os calls",
+      "purpose": "give the AppContainer worker the console and the files it may use",
+      "admits": "reading any local file of the account for the worker; console text",
+      "narrowestForm": "Local drives only, file kinds the program writes, CSI sequences the program writes, writes after the isolation beneath what was made, limits and nesting bounded.",
+      "whyNoNarrower": "the worker parses every input the person names and shows every question.",
+      "order": "before the parent's isolation the worker may make empty files and folders on local drives (residual in SECURITY.md)",
+      "findingId": "AUD-011-SEC001, AUD-011-SEC002, AUD-011-SEC003, AUD-011-SEC006, AUD-011-SEC007"
+    },
+    {
+      "location": "secret-protection-core Worker::start, os/relay/host.rs required()",
+      "grant": "AppContainer worker without capabilities, low integrity, no network",
+      "purpose": "hold the secret work away from the network and the files",
+      "admits": "nothing beyond the relay's calls",
+      "narrowestForm": "As is: capability-less LPAC with NoNewSockets and LowIntegrity confirmed.",
+      "whyNoNarrower": "none narrower exists on Windows.",
+      "order": "none: started before any secret",
+      "findingId": null
+    },
+    {
+      "location": "os/windows.rs label_low, os/prepared.rs make",
+      "grant": "low integrity label S:(ML;OICI;NW;;;LW) on each new output folder",
+      "purpose": "let the parent, lowered to low integrity at its isolation, make files there alone",
+      "admits": "other low integrity processes of the account may change what is saved there",
+      "narrowestForm": "The new folders of this run only.",
+      "whyNoNarrower": "SPC always lowers the parent; a folder grant is the only way to save into folders.",
+      "order": "none: labelled before the isolation",
+      "findingId": "AUD-011-FUN001"
+    },
+    {
+      "location": "README, os/relay/host.rs denied_start, ci.yml, release.yml",
+      "grant": "icacls *S-1-15-2-2:RX",
+      "purpose": "let the AppContainer start the program",
+      "admits": "every AppContainer of the machine may read and run the program file",
+      "narrowestForm": "The program file alone.",
+      "whyNoNarrower": "Windows starts an AppContainer only from a file it may read.",
+      "order": "none",
+      "findingId": "AUD-011-SEC004"
+    },
+    {
+      "location": "os/inherited.rs",
+      "grant": "descriptors kept open in an AppImage (read-only pipe, folder, file) whenever APPIMAGE is set",
+      "purpose": "the image's mount must stay alive",
+      "admits": "a launcher that sets APPIMAGE keeps read-only descriptors past the census; no writes through them",
+      "narrowestForm": "Read-only FIFO, folder or regular file only, named to the census.",
+      "whyNoNarrower": "the runtime's descriptors are not otherwise recognisable.",
+      "order": "none: kept at start",
+      "findingId": "AUD-011-DOC004"
+    },
+    {
+      "location": "os/relay.rs wants_worker",
+      "grant": "MNEMOCODE_TEST_WORKER",
+      "purpose": "run the CLI suite through the relay on Linux",
+      "admits": "nothing in a release build: honoured only with debug assertions",
+      "narrowestForm": "Debug builds only.",
+      "whyNoNarrower": "as narrow as it can be.",
+      "order": "none",
+      "findingId": null
+    },
+    {
+      "location": ".github/workflows/ci.yml, audit.yml, fuzz.yml",
+      "grant": "contents: read; persist-credentials: false; actions pinned by commit",
+      "purpose": "check out and test",
+      "admits": "reading the repository",
+      "narrowestForm": "As is.",
+      "whyNoNarrower": "checkout needs read.",
+      "order": "none",
+      "findingId": null
+    },
+    {
+      "location": ".github/workflows/release.yml publish",
+      "grant": "contents: write, id-token: write, attestations: write",
+      "purpose": "create the draft release and attest its files",
+      "admits": "writing releases and tags of the repository during that job",
+      "narrowestForm": "One job, after every check and fuzz job.",
+      "whyNoNarrower": "a draft and its attestations need them.",
+      "order": "none: last job",
+      "findingId": null
+    },
+    {
+      "location": "release.yml appimage, ci.yml (dprint)",
+      "grant": "curl downloads of the AppImage runtime and dprint",
+      "purpose": "build tools",
+      "admits": "running what was downloaded",
+      "narrowestForm": "dprint checked by SHA-256 before use; the runtime checked by xtask against its pinned SHA-256 before it is used or run.",
+      "whyNoNarrower": "neither is packaged.",
+      "order": "none: checked before use",
+      "findingId": null
+    },
+    {
+      "location": "release.yml fuzz, fuzz.yml",
+      "grant": "rustup nightly-2026-11-13 and cargo install cargo-fuzz 0.13.2 --locked",
+      "purpose": "run the fuzz targets",
+      "admits": "code of that toolchain and crate",
+      "narrowestForm": "Pinned date and version, locked install, the fuzz lockfile checked unchanged.",
+      "whyNoNarrower": "cargo-fuzz needs a nightly.",
+      "order": "none",
+      "findingId": "AUD-011-BLD001"
+    },
+    {
+      "location": "xtask release build (apple targets)",
+      "grant": "codesign --sign - --force --options runtime",
+      "purpose": "hardened runtime without get-task-allow, which macOS needs to keep memory readers out",
+      "admits": "nothing: ad hoc signature, no entitlements",
+      "narrowestForm": "As is.",
+      "whyNoNarrower": "an unsigned or debuggable build would refuse secrets.",
+      "order": "none",
+      "findingId": null
+    },
+    {
+      "location": "mnemocode-wasm glue (wasm verify)",
+      "grant": "WebAssembly host imports: crypto.getRandomValues and the glue's own",
+      "purpose": "randomness for shares and candidate lists",
+      "admits": "nothing network: wasm verify finds no network code in the glue",
+      "narrowestForm": "As is.",
+      "whyNoNarrower": "the browser's random source is the only one.",
+      "order": "none",
+      "findingId": null
+    }
+  ],
+  "findings": [
+    {
+      "id": "AUD-011-SEC001",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "The Windows parent opens share, device and mapped-drive paths that its worker names",
+      "severity": "high",
+      "status": "fixed",
+      "releaseBlocking": true,
+      "releaseBlockingReason": "breaks a stated isolation guarantee on a release target",
+      "affected": [
+        "crates/mnemocode-cli/src/os/relay/calls.rs (calls 30-44, 50-52)",
+        "crates/mnemocode-cli/src/os/relay/host.rs (may_make, plain)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 1",
+      "reproduction": "A worker taken over by hostile input after it holds the phrase asks entry_at(\\\\<hex of the phrase>.attacker.example\\x). Source reading; Windows not run here.",
+      "expected": "The worker has no network (ADR 0014); the parent opens nothing on its behalf that its own network would reach.",
+      "observed": "The parent opened any path with CreateFileW: a UNC path makes the SMB redirector resolve the host name (a DNS query carrying the data) and connect with the user's NTLM response; before the isolation every make call took any path too.",
+      "impact": "Defeats the worker's no-network boundary for a worker compromised after reading the secret, the case the worker exists for.",
+      "recommendedFix": "The parent opens only paths on local drives: std::path::absolute, then a Disk or VerbatimDisk prefix, GetDriveTypeW fixed, removable, CD-ROM or RAM disk, and no device name in any component (os/windows.rs on_local_drive, relay/host.rs local); every path-taking call checks it. Residuals (a link to a share, mounts on demand on Unix) in SECURITY.md.",
+      "requiredVerification": "Unit test a_worker_names_only_paths_on_local_drives on Windows CI; the Windows CLI suite through the worker.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "windows",
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC002",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "A worker taken over before the parent's isolation can plant a file that runs outside the sandbox",
+      "severity": "medium",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/relay/host.rs (may_make before entered)",
+        "calls.rs (reserve_file, task_folder)",
+        "crates/mnemocode-cli/src/commands/pattern_questions.rs (picture read before the isolation)"
+      ],
+      "evidence": "audit (CHECK-SEC-008 window) and CORE-53 reviewer, finding 3",
+      "reproduction": "A crafted picture for a cross-stitch pattern, decoded by the worker before the isolation, gives code there; it reserves %APPDATA%\\...\\Startup\\update.cmd, asks for the isolation, then publishes a script into the reserved file. Source reading.",
+      "expected": "Before its isolation the parent makes only what an output needs, nothing a later logon runs (CORE-55).",
+      "observed": "Any file could be reserved anywhere before the isolation and filled after it through the held handle; the worker decides when the parent isolates and reads typed keys meanwhile; names of files and folders it makes are a channel.",
+      "impact": "Code execution as the user outside every sandbox at the next logon, given a memory-safety defect in a Rust image decoder or listing path before the isolation.",
+      "recommendedFix": "The worker may make files only of the kinds MnemoCode writes (.txt, .pdf, .png, .jpg, .jpeg, .age, or none) and only on local drives; after the isolation a task folder is given back, never made anew. The residual (when the isolation comes, names as a channel, a question of its own on the screen) is written in SECURITY.md and ADR 0014.",
+      "requiredVerification": "Unit tests a_worker_makes_files_only_of_the_kinds_the_program_writes and after_the_isolation_a_worker_writes_only_beneath_what_was_made; the CLI suite through the worker.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "windows",
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC003",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "The worker's console output reaches the terminal unfiltered",
+      "severity": "medium",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/relay/calls.rs (write_all)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 4",
+      "reproduction": "A worker taken over writes ESC ] 52 ; c ; <base64 of the phrase> BEL. Source reading.",
+      "expected": "The parent passes on what the program writes: text and its own CSI sequences.",
+      "observed": "Every byte reached the console: OSC 52 sets the clipboard (clipboard history and sync carry it off the machine), OSC 0/2 the window title, queries make the terminal type replies into the input.",
+      "impact": "A channel from a compromised worker to the clipboard, the title and the input.",
+      "recommendedFix": "relay/screen.rs: text, tab, CR, LF and backspace pass, and CSI sequences with the finals m A B C D G H J K and the private modes ?1049 and ?25; OSC, DCS, APC, PM, SOS, C1 controls, other CSI and over-long sequences are dropped, across writes.",
+      "requiredVerification": "Unit tests of screen.rs; the CLI suite through the worker, whose output keeps its styles.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "windows",
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC004",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "The icacls advice opens the program's folder, and what is saved there, to every sandboxed app",
+      "severity": "medium",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/relay/host.rs (denied_start)",
+        "README.md",
+        "docs/design/architect/adr/0014-secret-protection-core.md",
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml"
+      ],
+      "evidence": "CORE-53 reviewer, finding 5",
+      "reproduction": "A person runs Downloads\\mnemocode.exe, follows the message `icacls <folder> /grant *S-1-15-2-2:(OI)(CI)RX`, then saves a backup in the default folder.",
+      "expected": "The narrowest grant: the program file alone (CORE-55).",
+      "observed": "The grant on the folder, inherited by every file made there later, let any AppContainer process read the backups saved there.",
+      "impact": "Saved backups readable by any compromised sandboxed process of the machine.",
+      "recommendedFix": "The message, README and ADR name the file alone (`icacls <mnemocode.exe> /grant *S-1-15-2-2:RX`); CI and the release grant the executable alone, so that their runs check the advice.",
+      "requiredVerification": "Windows CI and the release's Windows job start the worker with the file grant alone.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "windows"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC005",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "The parent keeps every label its worker sends",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/relay/wire.rs (label)"
+      ],
+      "evidence": "audit, and CORE-53 reviewer, finding 7",
+      "reproduction": "A worker sends read_public_file with a new `what` of up to 128 MiB each time.",
+      "expected": "Memory the worker can make the parent keep is bounded.",
+      "observed": "Each new text was leaked with Box::leak for the life of the process.",
+      "impact": "The parent reaches its memory cap and stops; no secret exposure.",
+      "recommendedFix": "At most 256 labels of at most 160 bytes; others read as \"The file\".",
+      "requiredVerification": "Unit test labels_sent_without_end_are_not_kept_without_end.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC006",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "A worker's limits, nested folders and modes can abort the parent without its cleanup",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/files.rs (limit + 1)",
+        "relay/host.rs (PUBLISH_FOLDER in a folder, hold_mode)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 7",
+      "reproduction": "read_secret_file(path, usize::MAX, ...) after the isolation: limit + 1 wraps in a release build and clamp(1, 0) panics; nested PUBLISH_FOLDER grows the stack; enter_raw without end.",
+      "expected": "A hostile message ends the relay as malformed, never the parent.",
+      "observed": "With panic = \"abort\" the parent aborted: held terminal modes and staging folders stayed, unnamed.",
+      "impact": "The terminal left raw and a staging folder that may hold part of an output left unnamed.",
+      "recommendedFix": "Limits capped at the largest call (128 MiB) and added with saturating_add; PUBLISH_FOLDER inside a folder refused as malformed; at most 64 held modes.",
+      "requiredVerification": "Randomized decode test any_bytes_from_the_worker_are_refused_or_read; review of read_bounded.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC007",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "Two write rules check one path while the call makes another",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "relay/host.rs (publish_folder prefix)",
+        "calls.rs (task_folder)",
+        "os/prepared.rs (task_folder numbering)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 8",
+      "reproduction": "After the isolation: task_folder(any, <task folder>) makes <task folder>-1 ... -999 beside it; publish_folder with prefix C:\\x makes a staging folder there.",
+      "expected": "A rule judges every path the call touches.",
+      "observed": "The prefix and the numbered siblings escaped the rule; Landlock or low integrity masked it until finding FUN001 was fixed.",
+      "impact": "New folders outside what the person chose, each then writable.",
+      "recommendedFix": "The prefix must be one plain name; after the isolation task_folder gives back the folder made before and makes none.",
+      "requiredVerification": "Unit test a_staging_prefix_and_a_task_name_are_one_plain_name.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC008",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "The binding's memory probe does not call the repair-word entries",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-wasm/src/probe.rs (phrase_entries)"
+      ],
+      "evidence": "audit",
+      "reproduction": "cargo xtask wasm verify on the baseline: the probe's entries omit EncodedBackup.repairCodes, repairRecord and ReadBackup.repaired.",
+      "expected": "Every secret entry of the binding is searched after it returns (B-WIPE).",
+      "observed": "Three new secret entries were not searched.",
+      "impact": "No evidence that they leave no secret in WebAssembly memory.",
+      "recommendedFix": "repair_entries in the probe: the repair record, the codes and the codes read back.",
+      "requiredVerification": "wasm verify: 800 entry returns searched for 179 secrets (784 and 171 before).",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "wasm"
+      ]
+    },
+    {
+      "id": "AUD-011-SEC009",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "A secret read from standard input skips the isolation check",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/input.rs (read_standard_input)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 12",
+      "reproduction": "Source: read_input_text(\"-\") reads through os::read_bounded without may_read_secret; no flow reaches it before the isolation today.",
+      "expected": "Every reader of a secret asks whether the isolation holds (os/protect.rs).",
+      "observed": "Standard input did not ask.",
+      "impact": "A later flow could read the phrase unisolated without a refusal.",
+      "recommendedFix": "read_standard_input refuses with NotIsolated before the isolation.",
+      "requiredVerification": "Review; the CLI suite, which reads standard input after the isolation.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-SEC010",
+      "category": "SEC",
+      "kind": "finding",
+      "title": "New working copies of codes live outside owner types",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode/src/forms.rs (places, unicode_places, word_codes)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 16",
+      "reproduction": "Source: places returned Vec<Option<u16>>; tokens and the joined text were plain String.",
+      "expected": "Secret working copies are wiped where they end (CORE-24), also for a library user without the zeroing allocator.",
+      "observed": "They relied on the CLI's and the binding's zeroing allocator.",
+      "impact": "Copies of codes left in freed memory of a library user.",
+      "recommendedFix": "places returns SecretVec<Option<u16>>; tokens, the Unicode run and the joined codes are Zeroizing.",
+      "requiredVerification": "Library tests.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-FUN001",
+      "category": "FUN",
+      "kind": "finding",
+      "title": "On Windows the isolated parent cannot save into the folders made for the outputs",
+      "severity": "high",
+      "status": "fixed",
+      "releaseBlocking": true,
+      "releaseBlockingReason": "saving fails on a release target",
+      "affected": [
+        "crates/mnemocode-cli/src/os/protect.rs (Windows enter)",
+        "secret-protection-core 0.2.0 src/os/windows.rs (lower_integrity)",
+        "crates/mnemocode-cli/src/os/prepared.rs (make)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 2",
+      "reproduction": "Menu Encode saving a file: design-files is made at medium integrity before the dates; after the isolation, at low integrity, the parent creates a staging file inside it. Source reading; Windows not run here.",
+      "expected": "Saves into folders made before the secret work on every system.",
+      "observed": "SPC lowers the parent to low integrity at its isolation; folders without a label count as medium with no write up, so ERROR_ACCESS_DENIED for every save into a folder; reserved files still work through their handles.",
+      "impact": "Every menu save and every output folder fails on Windows.",
+      "recommendedFix": "Each folder made for the outputs gets the label S:(ML;OICI;NW;;;LW) when it is made (os/windows.rs label_low), the Windows counterpart of Landlock's grants; a folder that cannot be labelled is removed.",
+      "requiredVerification": "The Windows CLI suite and the release's Windows run, which save into folders.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "windows"
+      ]
+    },
+    {
+      "id": "AUD-011-FUN002",
+      "category": "FUN",
+      "kind": "finding",
+      "title": "On macOS the first program of a session refuses every command that reads a secret",
+      "severity": "medium",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/macos.rs",
+        "crates/mnemocode-cli/src/main.rs"
+      ],
+      "evidence": "audit",
+      "reproduction": "Start MnemoCode as the first program of a session: every pty test (portable-pty 0.9.0 calls setsid and TIOCSCTTY), tmux new-window, ssh host mnemocode. TIOCNOTTY returns EINVAL for a session leader. Source reading; macOS not run here.",
+      "expected": "The controlling terminal given up wherever a person starts the program.",
+      "observed": "Protection::refuse stopped every secret command and the self-test's isolation row; the macOS terminal step had no test on the target.",
+      "impact": "The macOS CI suite would fail at the next push; such launches refused.",
+      "recommendedFix": "A session leader runs its command in a copy of itself (os::run_own_command, as the menu does), which is no leader and gives the terminal up; macOS test a_command_gives_up_its_controlling_terminal.",
+      "requiredVerification": "macOS CI: the pty suite and the new test.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "macos"
+      ]
+    },
+    {
+      "id": "AUD-011-FUN003",
+      "category": "FUN",
+      "kind": "finding",
+      "title": "The backup check after Encode ignores the repair words and calls a correct backup wrong",
+      "severity": "medium",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/commands/encode.rs (EncodedOriginal)",
+        "crates/mnemocode/src/recovery/backup_check.rs"
+      ],
+      "evidence": "CORE-53 reviewer, finding 6",
+      "reproduction": "Encode 12 words with --repair 3 and check the backup as written down: all 15 codes typed.",
+      "expected": "The check compares every code written down, the repair words included.",
+      "observed": "\"The backup has 12 codes; these are 15.\"; 24 + 3 was refused as unreadable; a wrong repair word was never found.",
+      "impact": "A correct backup reported wrong; a wrong repair word missed.",
+      "recommendedFix": "EncodedOriginal carries the repair words; the typed codes are read through them, and every place they replaced or filled is a finding.",
+      "requiredVerification": "Library test a_backup_with_repair_words_is_checked_with_them.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-FUN004",
+      "category": "FUN",
+      "kind": "finding",
+      "title": "decode --repair keeps codes past the layout and leaves --words unchecked against an MNC2 record",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/commands/given.rs (repaired, backup_from_options)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 14",
+      "reproduction": "decode --repair 3 --words 12 with 17 codes; an MNC2 12+3 record with --repair 3 --words 15.",
+      "expected": "ADR 0013: the count must match; --words agrees with the record.",
+      "observed": "Trailing codes were dropped as decoys; --words went unchecked when --repair was given.",
+      "impact": "A mistyped backup read without notice.",
+      "recommendedFix": "Exactly k + r codes; --words compared with an MNC2 record in every case.",
+      "requiredVerification": "CLI repair tests.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-FUN005",
+      "category": "FUN",
+      "kind": "finding",
+      "title": "\"Filled\" names unreadable repair-word places that nothing rebuilds",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode/src/repair.rs (read)",
+        "vectors/repair-words-v1.json (bound case)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 15",
+      "reproduction": "The bound case: place 13 (repair word 1) unreadable.",
+      "expected": "A place reported filled was rebuilt; the vector's value is checked.",
+      "observed": "Only word places were rebuilt; the vector's \"532\" was never compared.",
+      "impact": "A report that claims more than was done.",
+      "recommendedFix": "Every unreadable place is rebuilt, repair words included (Repaired.filled_codes); the vector's value is checked.",
+      "requiredVerification": "tests/repair_words.rs the_cases_of_the_file_hold.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-API001",
+      "category": "API",
+      "kind": "finding",
+      "title": "When the worker exits on its own, the parent leaves the cleanup to it",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/main.rs (in_worker)",
+        "relay/host.rs (run)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 9",
+      "reproduction": "A worker that exits without remove_left, remove_unused or restore, as a debug panic through catch_unwind (exit 101) does.",
+      "expected": "Staging folders, prepared files and the console are the parent's to give back (CORE-56).",
+      "observed": "The parent returned the status alone.",
+      "impact": "Leftovers unnamed; a 101 exit silent.",
+      "recommendedFix": "On a normal exit the parent restores the console, removes and names what stayed, and names exit 101 as a defect.",
+      "requiredVerification": "Review; the CLI suite through the worker.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-API002",
+      "category": "API",
+      "kind": "finding",
+      "title": "Ctrl+C cannot end a worker that stops answering",
+      "severity": "low",
+      "status": "deferred",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "relay/host.rs (Worker::call without a deadline)"
+      ],
+      "evidence": "CORE-53 reviewer, finding 10",
+      "reproduction": "A worker that hangs never asks for pending signals.",
+      "expected": "Each promise has its cancelled path (CORE-56).",
+      "observed": "Ctrl+C is recorded and nothing ends; closing the window does.",
+      "impact": "A hung command until the window closes; no secret exposure.",
+      "recommendedFix": "Deferred: SPC's call_within gives the worker up at its deadline, so it cannot poll; a cancellable wait needs SPC's support. Recorded in SECURITY.md.",
+      "requiredVerification": "A pty test that hangs the worker, once SPC offers a cancellable wait.",
+      "fixCommit": null,
+      "tags": [
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-API003",
+      "category": "API",
+      "kind": "finding",
+      "title": "word_codes writes \"?\" for an index outside the list, and places splits unlike the other readers",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode/src/forms.rs"
+      ],
+      "evidence": "CORE-53 reviewer, findings 17 and 18",
+      "reproduction": "word_codes(&[2048]); codes joined by U+0085 or #.",
+      "expected": "A public function refuses what it cannot write; one tokenizer per form.",
+      "observed": "\"?\" (the unreadable mark) was written; places split on Rust's whitespace while read and leading_codes split on ECMAScript spaces and #.",
+      "impact": "Confusing output and counts for unusual input.",
+      "recommendedFix": "word_codes gives None for an index the list does not have; places splits with english_tokens and code_tokens.",
+      "requiredVerification": "Library test codes_with_unreadable_places_name_their_one_form.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-BLD001",
+      "category": "BLD",
+      "kind": "finding",
+      "title": "The repository has no fuzz target (RUST-18)",
+      "severity": "medium",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "(repository)"
+      ],
+      "evidence": "audit (CHECK-ARC-004, RUST-18)",
+      "reproduction": "Search: no cargo-fuzz target outside docs/audits/AUD-001-harnesses.",
+      "expected": "Every parser of untrusted input has a fuzz target with its own lockfile, run by the release workflow (RUST-18).",
+      "observed": "None for typed text, records, card and pattern files, QR images, candidate lists, the repair words or the relay decoder.",
+      "impact": "Parser defects reach releases unexercised.",
+      "recommendedFix": "fuzz/ with its own lockfile and the targets text, file, candidates and repair; release.yml job fuzz (90 s each, before publishing) and fuzz.yml (30 min each after a tag); the relay decoder, in the executable, has a randomized test of every call.",
+      "requiredVerification": "Each target run locally for 30 s; the randomized relay test.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-BLD002",
+      "category": "BLD",
+      "kind": "finding",
+      "title": "CI runs no tests on three targets that releases ship (RUST-16)",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        ".github/workflows/ci.yml (portable)"
+      ],
+      "evidence": "audit (CHECK-BLD-006, RUST-16)",
+      "reproduction": "Read of ci.yml: portable ran windows-2025 (MSVC) and macos-15 only.",
+      "expected": "Every target a release ships is tested in CI, and linted.",
+      "observed": "Linux ARM64, Intel macOS and the Windows GNU build ran only verify-executable at release; no Clippy on Linux ARM64 and Intel macOS.",
+      "impact": "Target-specific defects found at release time or by users.",
+      "recommendedFix": "portable runs ubuntu-24.04-arm, macos-15-intel and windows-2025 with --target x86_64-pc-windows-gnu too, with Clippy on each.",
+      "requiredVerification": "A CI run of the remediation commit (needs a push).",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-BLD003",
+      "category": "BLD",
+      "kind": "finding",
+      "title": "The probe engine wasmi 2.0.0 of xtask is yanked",
+      "severity": "low",
+      "status": "deferred",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "xtask/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "evidence": "audit (CHECK-BLD-007)",
+      "reproduction": "cargo audit --no-fetch --deny warnings with the local RustSec database of 2026-11-25.",
+      "expected": "The gate's RustSec step passes.",
+      "observed": "wasmi 2.0.0 and wasmi_core 2.0.0 yanked: the local gate's audit step fails; 2.0.3 is the newest version the cached index lists as not yanked.",
+      "impact": "A red gate; xtask only, nothing that ships.",
+      "recommendedFix": "Move to wasmi 2.0.3; deferred because it needs a download from crates.io, which waits for the owner's permission.",
+      "requiredVerification": "cargo audit and wasm verify after the update.",
+      "fixCommit": null,
+      "tags": []
+    },
+    {
+      "id": "AUD-011-ARC001",
+      "category": "ARC",
+      "kind": "finding",
+      "title": "The relay's trust boundary has no tests of its own",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/relay/host.rs",
+        "calls.rs"
+      ],
+      "evidence": "CORE-53 reviewer, finding 11",
+      "reproduction": "Search: no unit test of may_make, may_fill or the dispatch on hostile input.",
+      "expected": "Each path of a boundary has a test (CORE-56).",
+      "observed": "Only wire round trips were tested; the benign worker ran the suites.",
+      "impact": "Rule regressions unnoticed.",
+      "recommendedFix": "Unit tests of the write rules, file kinds and plain names, the screen filter, the Windows path check and a randomized decode of every call.",
+      "requiredVerification": "cargo test -p mnemocode-cli relay::",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "relay"
+      ]
+    },
+    {
+      "id": "AUD-011-DOC001",
+      "category": "DOC",
+      "kind": "finding",
+      "title": "There is no docs/audits/TARGETS.md",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "docs/audits/"
+      ],
+      "evidence": "audit (17.3)",
+      "reproduction": "ls docs/audits/TARGETS.md",
+      "expected": "Section 17 and RUST-16: the repository lists its targets, runners, budgets and gaps.",
+      "observed": "Missing; this audit derived the targets.",
+      "impact": "Audits and CI coverage rest on a reconstruction.",
+      "recommendedFix": "TARGETS.md written; AGENTS.md points to it.",
+      "requiredVerification": "Reconciliation in the next audit.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-DOC002",
+      "category": "DOC",
+      "kind": "finding",
+      "title": "The release guide and the README miss the AppImages",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "docs/RELEASING.md",
+        "README.md"
+      ],
+      "evidence": "audit (CHECK-DOC-002)",
+      "reproduction": "RELEASING.md: \"exactly the eleven files of a release\"; xtask release_files lists thirteen.",
+      "expected": "The documents name the files a release holds.",
+      "observed": "Eleven files named; no AppImage in the README.",
+      "impact": "A maintainer checking a draft against the guide finds two files unexplained.",
+      "recommendedFix": "Thirteen files named; the README names the AppImages.",
+      "requiredVerification": "Review.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    },
+    {
+      "id": "AUD-011-DOC003",
+      "category": "DOC",
+      "kind": "finding",
+      "title": "The documents say Windows passes a started program only the handles meant for it",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "crates/mnemocode-cli/src/os/inherited.rs",
+        "CHANGELOG.md"
+      ],
+      "evidence": "CORE-53 reviewer, finding 13",
+      "reproduction": "A launcher that calls CreateProcess with bInheritHandles passes every inheritable handle.",
+      "expected": "Claims as true on Windows as on Linux and macOS.",
+      "observed": "\"nothing left open from the program that started it\" for every system.",
+      "impact": "A reader trusts a census that Windows does not make.",
+      "recommendedFix": "Comments, CHANGELOG and SECURITY.md say the Windows parent neither lists nor closes inherited handles and the worker inherits none.",
+      "requiredVerification": "Review.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": [
+        "windows"
+      ]
+    },
+    {
+      "id": "AUD-011-DOC004",
+      "category": "DOC",
+      "kind": "finding",
+      "title": "Repair-word mode, the test worker's check and the AppImage's grants are described wrongly or not at all",
+      "severity": "low",
+      "status": "fixed",
+      "releaseBlocking": false,
+      "releaseBlockingReason": null,
+      "affected": [
+        "README.md",
+        "docs/CLI.md",
+        "docs/design/architect/adr/0013-repair-words.md",
+        "crates/mnemocode-cli/src/os/protect.rs",
+        "xtask/src/appimage.rs",
+        "SECURITY.md"
+      ],
+      "evidence": "audit and CORE-53 reviewer, findings 19-21",
+      "reproduction": "README said Decode needs --mode with --repair while it defaults to direct; the Unix test worker's thread-only check was not explained; an AppImage's bytes follow the runner's squashfs-tools and APPIMAGE keeps read-only descriptors for any launcher.",
+      "expected": "Documents describe what the code does and what each grant admits (CORE-55).",
+      "observed": "Each was wrong or missing.",
+      "impact": "Readers misled about defaults and residuals.",
+      "recommendedFix": "README, CLI.md and ADR 0013 say the mode is needed where it is not direct; protect.rs explains the weaker test check; appimage.rs and SECURITY.md record the rebuild gap and the APPIMAGE grant.",
+      "requiredVerification": "Review.",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "tags": []
+    }
+  ],
+  "observations": [],
+  "remediation": [
+    {
+      "id": "AUD-011-SEC001",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "Unit test a_worker_names_only_paths_on_local_drives on Windows CI; the Windows CLI suite through the worker."
+    },
+    {
+      "id": "AUD-011-SEC002",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-SEC003",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-SEC004",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "Windows CI and the release's Windows job start the worker with the file grant alone."
+    },
+    {
+      "id": "AUD-011-SEC005",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-SEC006",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-SEC007",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-SEC008",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-SEC009",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-SEC010",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-FUN001",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "The Windows CLI suite and the release's Windows run, which save into folders."
+    },
+    {
+      "id": "AUD-011-FUN002",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "macOS CI: the pty suite and the new test."
+    },
+    {
+      "id": "AUD-011-FUN003",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-FUN004",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-FUN005",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-API001",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-API002",
+      "status": "deferred",
+      "fixCommit": null,
+      "verificationCommit": null,
+      "evidence": "A pty test that hangs the worker, once SPC offers a cancellable wait."
+    },
+    {
+      "id": "AUD-011-API003",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-BLD001",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-BLD002",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "A CI run of the remediation commit (needs a push)."
+    },
+    {
+      "id": "AUD-011-BLD003",
+      "status": "deferred",
+      "fixCommit": null,
+      "verificationCommit": null,
+      "evidence": "cargo audit and wasm verify after the update."
+    },
+    {
+      "id": "AUD-011-ARC001",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-DOC001",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-DOC002",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-DOC003",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    },
+    {
+      "id": "AUD-011-DOC004",
+      "status": "fixed",
+      "fixCommit": "571fd0b0428abe9036852c374d73bce39cac8998",
+      "verificationCommit": null,
+      "evidence": "the Linux gate on the remediation commit passed its tests (unit, CLI, worker mode), wasm verify and the fuzz runs"
+    }
+  ],
+  "limitations": "What the evidence shows: on Linux x86-64 the whole test suite passes in one process and through the worker, the WebAssembly files pass their memory probe with every secret entry, the fuzz targets ran without a crash, Miri found no undefined behavior where it runs, and Clippy passes for every target of the matrix. What it does not show: any run on Windows, macOS or Linux ARM64, so the Windows relay rules, the low integrity labels, the file-only icacls grant and the macOS session-leader path are verified by reading and by the Linux worker mode only; a release build of the command line and the AppImages; the canonical container; cargo xtask features. Unchanged code was not reread line by line and rests on AUD-007 to AUD-010 and the gates. secret-protection-core and reed-solomon-core were read where MnemoCode calls them, not audited. Residual risks the program cannot close are in SECURITY.md: on Windows a worker taken over before the isolation can name files and folders it makes and decides when the isolation comes; low integrity programs may change the outputs; a link on a local drive to a share is followed; on macOS and Linux reads by name can reach network mounts; a hung worker ends with its window. This is a tested-coverage statement, not a certification.",
+  "observationsText": "- Secret bytes cross the Windows relay in ordinary vectors (keystrokes, outputs, screen text); the zeroing allocator wipes each when it is freed, but they are not locked and may reach swap, which the program warns about. A future change could hold relay messages in locked buffers.\n- Typed secret vectors (`SecretVec`) keep MnemoCode's own page locks (secret/pages.rs), as secret-protection-core offers only byte secrets; ADR 0014 says so.\n- Miri cannot run the repair-word tests, because their buffers lock pages through system calls; a Miri-only path is not added, by the workspace's rule.\n- The fuzz target `file` reaches little code in 30 seconds (coverage 177), as random bytes stop at the file signatures; a seed corpus of a card PDF, a pattern PDF and a QR image would take it into the readers.\n- The independent reviewer's 21 points were each checked against the source before they became findings here; none was withdrawn.",
+  "startedUtc": "2026-11-26T06:21:19Z"
+}
