@@ -9,29 +9,24 @@ use super::super::console::Stream;
 const ESC: u8 = 0x1b;
 /// The final bytes of the CSI sequences the program writes.
 const FINALS: &[u8] = b"mABCDGHJK";
-/// The private modes it sets and resets: the private screen and the cursor.
-const PRIVATE: [&[u8]; 2] = [b"?1049", b"?25"];
+/// The one private mode it sets and resets: the private screen.
+const PRIVATE: &[u8] = b"?1049";
 /// The longest CSI sequence passed on; a longer one is dropped.
 const LONGEST: usize = 32;
 /// Enters the private screen.
 const ENTER_PRIVATE: &[u8] = b"\x1b[?1049h";
 /// Leaves the private screen.
 const LEAVE_PRIVATE: &[u8] = b"\x1b[?1049l";
-/// Hides the cursor.
-const HIDE_CURSOR: &[u8] = b"\x1b[?25l";
-/// Shows the cursor.
-const SHOW_CURSOR: &[u8] = b"\x1b[?25h";
 /// Clears the private screen, then leaves it, as terminal.rs does.
 const CLEAR_AND_LEAVE: &[u8] = b"\x1b[2J\x1b[H\x1b[?1049l";
 
-/// Where the filter is in what the worker sent to each stream, and what the worker left set on
-/// the console: the private screen and a hidden cursor, each with the stream that set it.
+/// Where the filter is in what the worker sent to each stream, and the stream on which the worker
+/// entered the private screen, while it is up.
 #[derive(Default)]
 pub(super) struct Screen {
     output: State,
     error: State,
     private_screen: Option<Stream>,
-    hidden_cursor: Option<Stream>,
 }
 
 /// The filter's place in a stream.
@@ -64,50 +59,29 @@ impl Screen {
         for &byte in bytes {
             step(state, byte, &mut shown);
         }
-        // What passes holds whole sequences only, so the last of each pair tells what is set.
-        note(
-            &mut self.private_screen,
-            stream,
-            &shown,
-            [ENTER_PRIVATE, LEAVE_PRIVATE],
-        );
-        note(
-            &mut self.hidden_cursor,
-            stream,
-            &shown,
-            [HIDE_CURSOR, SHOW_CURSOR],
-        );
+        // What passes holds whole sequences only, so the last one tells whether the screen is up.
+        let last = |sequence: &[u8]| {
+            shown
+                .windows(sequence.len())
+                .rposition(|window| window == sequence)
+        };
+        // None sorts first: entered after the last leave, or with none, means up.
+        let (entered, left) = (last(ENTER_PRIVATE), last(LEAVE_PRIVATE));
+        if entered > left {
+            self.private_screen = Some(stream);
+        } else if left.is_some() {
+            self.private_screen = None;
+        }
         shown
     }
 
-    /// What gives the console back from a worker that stopped with the private screen up or the
-    /// cursor hidden, each for the stream that set it: the screen cleared, so that a phrase shown
-    /// there does not stay, and left; the cursor shown.
-    pub(super) fn left_set(&mut self) -> Vec<(Stream, &'static [u8])> {
-        let screen = self
-            .private_screen
+    /// What gives the console back from a worker that stopped with the private screen up, on the
+    /// stream that entered it: the screen cleared, so that a phrase shown there does not stay,
+    /// then left.
+    pub(super) fn left_up(&mut self) -> Option<(Stream, &'static [u8])> {
+        self.private_screen
             .take()
-            .map(|stream| (stream, CLEAR_AND_LEAVE));
-        let cursor = self
-            .hidden_cursor
-            .take()
-            .map(|stream| (stream, SHOW_CURSOR));
-        screen.into_iter().chain(cursor).collect()
-    }
-}
-
-/// Records in `mode` whether `shown`, written to `stream`, last set it or gave it back.
-fn note(mode: &mut Option<Stream>, stream: Stream, shown: &[u8], [set, back]: [&[u8]; 2]) {
-    let last = |sequence: &[u8]| {
-        shown
-            .windows(sequence.len())
-            .rposition(|window| window == sequence)
-    };
-    match (last(set), last(back)) {
-        (Some(on), Some(off)) if on > off => *mode = Some(stream),
-        (Some(_), None) => *mode = Some(stream),
-        (_, Some(_)) => *mode = None,
-        (None, None) => {}
+            .map(|stream| (stream, CLEAR_AND_LEAVE))
     }
 }
 
@@ -209,7 +183,7 @@ fn character(sequence: &[u8], shown: &mut Vec<u8>) -> State {
 /// Whether the CSI sequence of `body` and `last` is one the program writes.
 fn allowed(body: &[u8], last: u8) -> bool {
     if body.starts_with(b"?") {
-        return matches!(last, b'h' | b'l') && PRIVATE.contains(&body);
+        return matches!(last, b'h' | b'l') && body == PRIVATE;
     }
     FINALS.contains(&last)
         && body
@@ -232,7 +206,6 @@ mod tests {
             b"\x1b[1;36mMnemoCode\x1b[0m",
             b"\x1b[48;2;10;20;30m \x1b[0m",
             b"\x1b[?1049h\x1b[2J\x1b[H\x1b[3A\x1b[2B\x1b[4C\x1b[J\x1b[2K\x1b[?1049l",
-            b"\x1b[?25l\x1b[?25h",
         ] {
             assert_eq!(shown(written), written);
         }
@@ -245,7 +218,7 @@ mod tests {
         assert_eq!(shown(b"a\x1b]0;title\x1b\\b"), b"ab");
         assert_eq!(shown(b"a\x1bP1$qm\x1b\\b"), b"ab");
         assert_eq!(shown(b"a\x1b[6nb\x1b[cc\x1b[21td"), b"abcd");
-        assert_eq!(shown(b"a\x1b[?2004hb\x1b[20hc"), b"abc");
+        assert_eq!(shown(b"a\x1b[?2004hb\x1b[20hc\x1b[?25ld"), b"abcd");
         assert_eq!(shown("a\u{9d}52;c;x\u{7}b\u{9b}6nc".as_bytes()), b"abc");
         assert_eq!(shown(b"a\x07b\x00c\x7fd"), b"abcd");
         // A lead byte cut short, then a lone continuation byte, make no C1 control.
@@ -272,18 +245,18 @@ mod tests {
     fn a_private_screen_left_up_is_cleared_and_left() {
         let mut screen = Screen::default();
         let _shown = screen.filter(Stream::Error, b"\x1b[?10");
-        let _shown = screen.filter(Stream::Error, b"49h\x1b[2J\x1b[Hword word\x1b[?25l");
-        assert_eq!(
-            screen.left_set(),
-            [
-                (Stream::Error, CLEAR_AND_LEAVE),
-                (Stream::Error, SHOW_CURSOR)
-            ]
-        );
-        assert!(screen.left_set().is_empty());
-        // A worker that gave both back leaves nothing to give back.
-        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h\x1b[?25l\x1b[?25h");
-        let _shown = screen.filter(Stream::Output, b"\x1b[2J\x1b[H\x1b[?1049l");
-        assert!(screen.left_set().is_empty());
+        let _shown = screen.filter(Stream::Error, b"49h\x1b[2J\x1b[Hword word");
+        assert_eq!(screen.left_up(), Some((Stream::Error, CLEAR_AND_LEAVE)));
+        assert_eq!(screen.left_up(), None);
+        // Left on the other stream, then entered again in one write: up.
+        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h");
+        let _shown = screen.filter(Stream::Output, b"\x1b[?1049l\x1b[?1049h");
+        assert_eq!(screen.left_up(), Some((Stream::Output, CLEAR_AND_LEAVE)));
+        // A leave inside a string the filter drops leaves nothing.
+        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h\x1b]0;\x1b[?1049l\x07");
+        assert_eq!(screen.left_up(), Some((Stream::Error, CLEAR_AND_LEAVE)));
+        // A worker that left it leaves nothing to give back.
+        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h\x1b[2J\x1b[H\x1b[?1049l");
+        assert_eq!(screen.left_up(), None);
     }
 }

@@ -47,7 +47,8 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   and exFAT, which keep no labels, only the relay's rules hold the writes there. Files on such a
   drive have no access list either: every account's programs outside a sandbox can read and change
   them, whether a sandboxed one, the AppContainer worker included, can open them by itself is not
-  yet checked on Windows, and the program names such a folder in a warning, as on Unix. The
+  yet checked on Windows, and the program names a folder or file made there in a warning, as on
+  Unix. The
   parent opens only paths on local drives for the worker (no share, device or mapped drive, which
   its network would reach), lets it make only files of the kinds MnemoCode writes (.txt, .pdf,
   .png, .jpg, .jpeg, .age), and passes on to the console only text and the sequences the
