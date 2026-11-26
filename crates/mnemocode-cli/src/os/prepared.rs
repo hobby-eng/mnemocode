@@ -34,7 +34,7 @@ pub(super) struct Granted {
 #[cfg(not(unix))]
 impl Granted {
     /// Whether the folder has the access list of the folder above; on FAT32 and exFAT it has none,
-    /// and every account's programs may read and change what is saved in it.
+    /// and every account's programs outside a sandbox may read and change what is saved in it.
     const fn is_private(&self) -> bool {
         self.keeps_access_lists
     }
@@ -293,19 +293,33 @@ pub(super) const fn held_descriptors() -> Vec<i32> {
     Vec::new()
 }
 
-/// The folders made on a drive that keeps no private permissions (on Windows, no access lists),
-/// where the drive's own access applies, for the person to be told.
+/// The folders and reserved files made on a drive that keeps no private permissions (on Windows,
+/// no access lists), where the drive's own access applies, for the person to be told.
 pub(crate) fn not_private() -> Vec<PathBuf> {
     in_parent!(parent::not_private());
     prepared()
         .iter()
-        .filter_map(|entry| match &entry.made {
-            Made::Folder { held, .. } | Made::Task { held, .. } if !held.is_private() => {
-                Some(entry.path.clone())
-            }
-            _ => None,
+        .filter(|entry| match &entry.made {
+            Made::Folder { held, .. } | Made::Task { held, .. } => !held.is_private(),
+            Made::File(file) => !file_is_private(file, &entry.path),
         })
+        .map(|entry| entry.path.clone())
         .collect()
+}
+
+/// Whether the reserved `file` kept the owner-only mode it was made with: a drive without Unix
+/// modes gives it the mount's.
+#[cfg(unix)]
+fn file_is_private(file: &File, _path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    file.metadata()
+        .is_ok_and(|status| status.permissions().mode() & 0o077 == 0)
+}
+
+/// Whether the drive of the reserved file `path` keeps access lists, so that it has its folder's.
+#[cfg(windows)]
+fn file_is_private(_file: &File, path: &Path) -> bool {
+    super::windows::keeps_labels(path).unwrap_or(false)
 }
 
 /// Whether the folder `path` holds nothing.
@@ -391,6 +405,27 @@ mod tests {
             );
             assert_eq!(fs::read(&kept).unwrap(), b"public test record");
             assert!(!unused.exists());
+        })
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reserved_file_open_to_others_is_named_for_a_warning() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::os::in_temporary_folder("mnemocode-shared-", |folder| {
+            let private = folder.join("phrase.txt");
+            let shared = folder.join("cards.pdf");
+            reserve_file(&private).unwrap();
+            reserve_file(&shared).unwrap();
+            // As a drive without Unix modes gives the mount's.
+            fs::set_permissions(&shared, fs::Permissions::from_mode(0o644)).unwrap();
+            let named: Vec<PathBuf> = not_private()
+                .into_iter()
+                .filter(|path| path.starts_with(folder))
+                .collect();
+            assert_eq!(named, std::slice::from_ref(&shared));
+            let _removed = remove_unused_within(|path| path.starts_with(folder));
         })
         .unwrap();
     }

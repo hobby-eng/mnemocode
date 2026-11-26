@@ -58,7 +58,8 @@ pub(super) fn start(protection: &mut Protection) {
 /// writing up: the isolation lowers the parent to low integrity, which may make files only where
 /// such a label allows, as Landlock grants the new folders on Linux. A low process of the account
 /// may change what lies there. Whether it labelled: a drive that keeps no access lists (FAT32,
-/// exFAT) takes no label, and every account's programs may read and change what lies there.
+/// exFAT) takes no label, and every account's programs outside a sandbox may read and change what
+/// lies there.
 pub(super) fn label_low(path: &Path) -> io::Result<bool> {
     if !keeps_labels(path)? {
         return Ok(false);
@@ -125,7 +126,7 @@ const VOLUME_PATH_UNITS: u32 = 261;
 
 /// Whether the volume of `path` keeps access lists and labels. NTFS and ReFS do; FAT and exFAT
 /// keep none, and integrity levels do not apply there, so a low process writes as any other.
-fn keeps_labels(path: &Path) -> io::Result<bool> {
+pub(super) fn keeps_labels(path: &Path) -> io::Result<bool> {
     let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut root = [0_u16; VOLUME_PATH_UNITS as usize];
     // SAFETY: the name is NUL-terminated; the buffer holds VOLUME_PATH_UNITS units for the call.
