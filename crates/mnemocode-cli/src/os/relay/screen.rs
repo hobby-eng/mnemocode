@@ -13,12 +13,25 @@ const FINALS: &[u8] = b"mABCDGHJK";
 const PRIVATE: [&[u8]; 2] = [b"?1049", b"?25"];
 /// The longest CSI sequence passed on; a longer one is dropped.
 const LONGEST: usize = 32;
+/// Enters the private screen.
+const ENTER_PRIVATE: &[u8] = b"\x1b[?1049h";
+/// Leaves the private screen.
+const LEAVE_PRIVATE: &[u8] = b"\x1b[?1049l";
+/// Hides the cursor.
+const HIDE_CURSOR: &[u8] = b"\x1b[?25l";
+/// Shows the cursor.
+const SHOW_CURSOR: &[u8] = b"\x1b[?25h";
+/// Clears the private screen, then leaves it, as terminal.rs does.
+const CLEAR_AND_LEAVE: &[u8] = b"\x1b[2J\x1b[H\x1b[?1049l";
 
-/// Where the filter is in what the worker sent to each stream.
+/// Where the filter is in what the worker sent to each stream, and what the worker left set on
+/// the console: the private screen and a hidden cursor, each with the stream that set it.
 #[derive(Default)]
 pub(super) struct Screen {
     output: State,
     error: State,
+    private_screen: Option<Stream>,
+    hidden_cursor: Option<Stream>,
 }
 
 /// The filter's place in a stream.
@@ -51,7 +64,50 @@ impl Screen {
         for &byte in bytes {
             step(state, byte, &mut shown);
         }
+        // What passes holds whole sequences only, so the last of each pair tells what is set.
+        note(
+            &mut self.private_screen,
+            stream,
+            &shown,
+            [ENTER_PRIVATE, LEAVE_PRIVATE],
+        );
+        note(
+            &mut self.hidden_cursor,
+            stream,
+            &shown,
+            [HIDE_CURSOR, SHOW_CURSOR],
+        );
         shown
+    }
+
+    /// What gives the console back from a worker that stopped with the private screen up or the
+    /// cursor hidden, each for the stream that set it: the screen cleared, so that a phrase shown
+    /// there does not stay, and left; the cursor shown.
+    pub(super) fn left_set(&mut self) -> Vec<(Stream, &'static [u8])> {
+        let screen = self
+            .private_screen
+            .take()
+            .map(|stream| (stream, CLEAR_AND_LEAVE));
+        let cursor = self
+            .hidden_cursor
+            .take()
+            .map(|stream| (stream, SHOW_CURSOR));
+        screen.into_iter().chain(cursor).collect()
+    }
+}
+
+/// Records in `mode` whether `shown`, written to `stream`, last set it or gave it back.
+fn note(mode: &mut Option<Stream>, stream: Stream, shown: &[u8], [set, back]: [&[u8]; 2]) {
+    let last = |sequence: &[u8]| {
+        shown
+            .windows(sequence.len())
+            .rposition(|window| window == sequence)
+    };
+    match (last(set), last(back)) {
+        (Some(on), Some(off)) if on > off => *mode = Some(stream),
+        (Some(_), None) => *mode = Some(stream),
+        (_, Some(_)) => *mode = None,
+        (None, None) => {}
     }
 }
 
@@ -210,5 +266,24 @@ mod tests {
         let mut screen = Screen::default();
         let _begun = screen.filter(Stream::Error, b"\x1b]0;");
         assert_eq!(screen.filter(Stream::Output, b"text"), b"text");
+    }
+
+    #[test]
+    fn a_private_screen_left_up_is_cleared_and_left() {
+        let mut screen = Screen::default();
+        let _shown = screen.filter(Stream::Error, b"\x1b[?10");
+        let _shown = screen.filter(Stream::Error, b"49h\x1b[2J\x1b[Hword word\x1b[?25l");
+        assert_eq!(
+            screen.left_set(),
+            [
+                (Stream::Error, CLEAR_AND_LEAVE),
+                (Stream::Error, SHOW_CURSOR)
+            ]
+        );
+        assert!(screen.left_set().is_empty());
+        // A worker that gave both back leaves nothing to give back.
+        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h\x1b[?25l\x1b[?25h");
+        let _shown = screen.filter(Stream::Output, b"\x1b[2J\x1b[H\x1b[?1049l");
+        assert!(screen.left_set().is_empty());
     }
 }

@@ -44,12 +44,14 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   same point as a command without a worker; it lowers the parent to low integrity, so each folder
   made for the outputs carries a low integrity label, the counterpart of Landlock's grants; on FAT32
   and exFAT, which keep no labels, only the relay's rules hold the writes there. Files on such a
-  drive have no access list either: every account's programs can read and change them, and whether
-  the AppContainer worker can open them by itself is not yet checked on Windows. The
+  drive have no access list either: every account's programs outside a sandbox can read and change
+  them, whether a sandboxed one, the AppContainer worker included, can open them by itself is not
+  yet checked on Windows, and the program names such a folder in a warning, as on Unix. The
   parent opens only paths on local drives for the worker (no share, device or mapped drive, which
   its network would reach), lets it make only files of the kinds MnemoCode writes (.txt, .pdf,
   .png, .jpg, .jpeg, .age), and passes on to the console only text and the sequences the
-  program writes (no OSC, which sets the clipboard and the title). The program file must let ALL RESTRICTED APPLICATION
+  program writes (no OSC, which sets the clipboard and the title); a worker that stops with the
+  private screen up has it cleared and left by the parent, so a phrase shown there does not stay. The program file must let ALL RESTRICTED APPLICATION
   PACKAGES read and run it, as Program Files does; elsewhere `icacls <mnemocode.exe> /grant
   *S-1-15-2-2:RX` on the file alone, as a grant on its folder would reach what is saved there.
 - Linux and macOS run the command in its own process. Debug builds on Unix run it in a worker when

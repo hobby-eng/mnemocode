@@ -57,10 +57,11 @@ pub(super) fn start(protection: &mut Protection) {
 /// Labels the new folder `path` low integrity, inherited by what is made in it (`OICI`), with no
 /// writing up: the isolation lowers the parent to low integrity, which may make files only where
 /// such a label allows, as Landlock grants the new folders on Linux. A low process of the account
-/// may change what lies there.
-pub(super) fn label_low(path: &Path) -> io::Result<()> {
+/// may change what lies there. Whether it labelled: a drive that keeps no access lists (FAT32,
+/// exFAT) takes no label, and every account's programs may read and change what lies there.
+pub(super) fn label_low(path: &Path) -> io::Result<bool> {
     if !keeps_labels(path)? {
-        return Ok(());
+        return Ok(false);
     }
     let label: Vec<u16> = "S:(ML;OICI;NW;;;LW)".encode_utf16().chain([0]).collect();
     let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
@@ -109,7 +110,7 @@ pub(super) fn label_low(path: &Path) -> io::Result<()> {
     // SAFETY: frees the descriptor ConvertStringSecurityDescriptorToSecurityDescriptorW gave, once.
     unsafe { LocalFree(descriptor) };
     if status == 0 {
-        Ok(())
+        Ok(true)
     } else {
         Err(io::Error::from_raw_os_error(
             i32::try_from(status).unwrap_or(i32::MAX),
