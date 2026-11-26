@@ -1,7 +1,7 @@
 //! The parent's side of the relay (relay.rs): it starts the worker before it isolates itself,
 //! answers each of its calls with the os module's own function, under the rules on writes, enters
 //! its own isolation where the command asks for it, and, when the worker stops, gives the terminal
-//! back and removes what was made for nothing.
+//! modes and screen back and removes what was made for nothing.
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -90,6 +90,7 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
     };
     let ended = relay.serve(Out::default().put(start), false);
     relay.give_back_modes();
+    relay.give_back_screen();
     // The console keeps UTF-8 until main has written its last messages, which may name folders;
     // main gives the code pages back after them.
     let reason = match ended {
@@ -226,6 +227,14 @@ impl Relay<'_> {
         held.sort_by_key(|(order, _)| std::cmp::Reverse(*order));
         for (_, saved) in held {
             console::system::leave_raw(&saved);
+        }
+    }
+
+    /// Clears and leaves the private screen and shows the cursor where a worker that stopped left
+    /// them so, before main's messages; a worker that ended well left nothing.
+    fn give_back_screen(&mut self) {
+        for (stream, bytes) in self.screen.left_set() {
+            let _written = console::system::write_all(stream, bytes);
         }
     }
 

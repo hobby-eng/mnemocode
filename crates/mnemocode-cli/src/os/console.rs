@@ -468,7 +468,7 @@ pub(super) mod system {
     pub(crate) fn restore() {
         let [input, output] = &CODE_PAGES;
         // SAFETY: the calls take code pages only; 0, none read, is refused and changes nothing.
-        // The pages are given back once: a second call, as after a worker that stopped, finds 0.
+        // The pages are given back once: a second call finds 0 and changes nothing.
         unsafe {
             SetConsoleCP(input.swap(0, Ordering::SeqCst));
             SetConsoleOutputCP(output.swap(0, Ordering::SeqCst));

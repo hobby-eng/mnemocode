@@ -135,8 +135,8 @@ calls! { relay;
     11 prepare() -> () {
         console::system::prepare();
     }
-    /// The console as before [`prepare`]: given back by the parent itself when the worker ends, so
-    /// that a worker cannot change the code page under the output filter (screen.rs) meanwhile.
+    /// The console as before [`prepare`]: given back by the parent itself after its last messages
+    /// (main.rs), so that a worker cannot change the code page under the output filter (screen.rs).
     12 restore() -> () {}
     /// SIGTSTP's default, or the handler while raw mode is on.
     13 suspend_by_default(default: bool) -> () {
@@ -300,7 +300,6 @@ calls! { relay;
         prepared::qr_folder_of(&pdf)
     }
     /// The prepared folders others may reach.
-    #[cfg_attr(not(unix), expect(dead_code, reason = "Windows prepares no folder others may reach"))]
     57 not_private() -> Vec<PathBuf> {
         prepared::not_private()
     }
