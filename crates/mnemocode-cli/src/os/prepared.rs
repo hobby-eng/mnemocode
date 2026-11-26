@@ -24,10 +24,21 @@ use super::relay::{in_parent, parent};
 #[cfg(unix)]
 pub(super) type Granted = secret_protection_core::WritableFolder;
 /// Windows grants no folder: the folder is made with a low integrity label, which lets the isolated
-/// parent make files in it (make), and nothing is held.
+/// parent make files in it (make), and nothing is held but whether its drive keeps access lists.
 #[cfg(not(unix))]
 #[derive(Debug)]
-pub(super) struct Granted;
+pub(super) struct Granted {
+    keeps_access_lists: bool,
+}
+
+#[cfg(not(unix))]
+impl Granted {
+    /// Whether the folder has the access list of the folder above; on FAT32 and exFAT it has none,
+    /// and every account's programs may read and change what is saved in it.
+    const fn is_private(&self) -> bool {
+        self.keeps_access_lists
+    }
+}
 
 /// Makes the new folder `path`, private, for the isolation to grant.
 #[cfg(unix)]
@@ -35,16 +46,19 @@ fn make(path: &Path) -> io::Result<Granted> {
     secret_protection_core::WritableFolder::create(path)
 }
 
-/// Makes the new folder `path`, private, labelled low integrity for the isolated parent to make
-/// files in (windows.rs); a folder that cannot be labelled is removed again.
+/// Makes the new folder `path`, with the access list of the folder above, labelled low integrity
+/// for the isolated parent to make files in (windows.rs); on a drive that keeps no access lists it
+/// has neither. A folder that cannot be labelled is removed again.
 #[cfg(windows)]
 fn make(path: &Path) -> io::Result<Granted> {
     super::files::private_folder(path)?;
-    if let Err(error) = super::windows::label_low(path) {
-        let _removed = fs::remove_dir(path);
-        return Err(error);
+    match super::windows::label_low(path) {
+        Ok(keeps_access_lists) => Ok(Granted { keeps_access_lists }),
+        Err(error) => {
+            let _removed = fs::remove_dir(path);
+            Err(error)
+        }
     }
-    Ok(Granted)
 }
 
 /// What was made for an output or a task.
@@ -279,9 +293,8 @@ pub(super) const fn held_descriptors() -> Vec<i32> {
     Vec::new()
 }
 
-/// The folders made on a drive that keeps no private permissions, where the drive's own access
-/// applies, for the person to be told.
-#[cfg(unix)]
+/// The folders made on a drive that keeps no private permissions (on Windows, no access lists),
+/// where the drive's own access applies, for the person to be told.
 pub(crate) fn not_private() -> Vec<PathBuf> {
     in_parent!(parent::not_private());
     prepared()
@@ -293,12 +306,6 @@ pub(crate) fn not_private() -> Vec<PathBuf> {
             _ => None,
         })
         .collect()
-}
-
-/// Windows uses the access list of the folder above.
-#[cfg(not(unix))]
-pub(crate) const fn not_private() -> Vec<PathBuf> {
-    Vec::new()
 }
 
 /// Whether the folder `path` holds nothing.

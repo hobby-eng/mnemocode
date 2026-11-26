@@ -323,6 +323,7 @@ fn in_worker(protection: &mut Protection) -> u8 {
             1
         }
     };
+    // The console is given back here only, after every message (relay/host.rs leaves it).
     os::restore();
     os::cleanup_done();
     status
