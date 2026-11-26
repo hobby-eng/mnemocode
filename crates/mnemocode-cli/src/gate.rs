@@ -100,7 +100,7 @@ pub(crate) fn isolated(protection: &Protection) -> Result<(), Stop> {
 }
 
 /// Names each folder or file made for the results that others may reach: on a drive that keeps no
-/// private permissions, or on macOS also below a folder that lets others in.
+/// private permissions, and on macOS also a folder below one that lets others in.
 fn warn_of_shared_outputs() {
     for made in crate::os::not_private() {
         notice(
