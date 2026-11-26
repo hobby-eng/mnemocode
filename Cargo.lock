@@ -1052,7 +1052,8 @@ dependencies = [
 [[package]]
 name = "reed-solomon-core"
 version = "0.2.0"
-source = "git+https://github.com/hobby-eng/reed-solomon-core?rev=74c805398b8f2604f44297f2e455963de8cb58a3#74c805398b8f2604f44297f2e455963de8cb58a3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dd77e56e6d09fb81205a46ffa58af1f310c9ca410a6fbfb89c49bff9a4f9b91"
 dependencies = [
  "bytemuck",
  "secret-protection-core",

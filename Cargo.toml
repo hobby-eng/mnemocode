@@ -106,8 +106,8 @@ zeroize = { version = "=1.9.2", features = ["zeroize_derive"] }
 # wiped buffers, workers. The program's main protection.
 secret-protection-core = "=0.2.0"
 # Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), and each
-# block of a hidden QR record. Released on GitHub only: the commit of the signed tag v0.2.0.
-reed-solomon-core = { version = "=0.2.0", git = "https://github.com/hobby-eng/reed-solomon-core", rev = "74c805398b8f2604f44297f2e455963de8cb58a3" }
+# block of a hidden QR record.
+reed-solomon-core = "=0.2.0"
 # Host services
 getrandom = "=0.4.3"
 libc = "=0.2.191"
