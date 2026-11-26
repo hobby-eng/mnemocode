@@ -299,7 +299,7 @@ calls! { relay;
     56 qr_folder_of(pdf: PathBuf) -> Option<PathBuf> {
         prepared::qr_folder_of(&pdf)
     }
-    /// The prepared folders others may reach.
+    /// The prepared folders and files others may reach.
     57 not_private() -> Vec<PathBuf> {
         prepared::not_private()
     }

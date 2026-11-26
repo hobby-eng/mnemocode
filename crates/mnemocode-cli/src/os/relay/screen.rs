@@ -8,7 +8,7 @@ use super::super::console::Stream;
 
 const ESC: u8 = 0x1b;
 /// The final bytes of the CSI sequences the program writes.
-const FINALS: &[u8] = b"mABCDGHJK";
+const FINALS: &[u8] = b"mABCHJK";
 /// The one private mode it sets and resets: the private screen.
 const PRIVATE: &[u8] = b"?1049";
 /// The longest CSI sequence passed on; a longer one is dropped.
@@ -217,7 +217,10 @@ mod tests {
         assert_eq!(shown(b"a\x1b]52;c;cGhyYXNl\x07b"), b"ab");
         assert_eq!(shown(b"a\x1b]0;title\x1b\\b"), b"ab");
         assert_eq!(shown(b"a\x1bP1$qm\x1b\\b"), b"ab");
-        assert_eq!(shown(b"a\x1b[6nb\x1b[cc\x1b[21td"), b"abcd");
+        assert_eq!(
+            shown(b"a\x1b[6nb\x1b[cc\x1b[21td\x1b[2De\x1b[5Gf"),
+            b"abcdef"
+        );
         assert_eq!(shown(b"a\x1b[?2004hb\x1b[20hc\x1b[?25ld"), b"abcd");
         assert_eq!(shown("a\u{9d}52;c;x\u{7}b\u{9b}6nc".as_bytes()), b"abc");
         assert_eq!(shown(b"a\x07b\x00c\x7fd"), b"abcd");
