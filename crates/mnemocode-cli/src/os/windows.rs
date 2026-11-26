@@ -27,7 +27,9 @@ use windows_sys::Win32::Security::Authorization::{
 use windows_sys::Win32::Security::{
     ACL, GetSecurityDescriptorSacl, LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
 };
-use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDriveTypeW, GetVolumeInformationW, GetVolumePathNameW,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
@@ -57,6 +59,9 @@ pub(super) fn start(protection: &mut Protection) {
 /// such a label allows, as Landlock grants the new folders on Linux. A low process of the account
 /// may change what lies there.
 pub(super) fn label_low(path: &Path) -> io::Result<()> {
+    if !keeps_labels(path)? {
+        return Ok(());
+    }
     let label: Vec<u16> = "S:(ML;OICI;NW;;;LW)".encode_utf16().chain([0]).collect();
     let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
     // SAFETY: the string is NUL-terminated and lives for the call, which writes a descriptor that
@@ -112,6 +117,40 @@ pub(super) fn label_low(path: &Path) -> io::Result<()> {
     }
 }
 
+/// The flag of a volume that keeps access lists and integrity labels (winnt.h).
+const FILE_PERSISTENT_ACLS: u32 = 0x8;
+/// The longest volume path GetVolumePathNameW writes here, its NUL included.
+const VOLUME_PATH_UNITS: u32 = 261;
+
+/// Whether the volume of `path` keeps access lists and labels. NTFS and ReFS do; FAT and exFAT
+/// keep none, and integrity levels do not apply there, so a low process writes as any other.
+fn keeps_labels(path: &Path) -> io::Result<bool> {
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut root = [0_u16; VOLUME_PATH_UNITS as usize];
+    // SAFETY: the name is NUL-terminated; the buffer holds VOLUME_PATH_UNITS units for the call.
+    if unsafe { GetVolumePathNameW(name.as_ptr(), root.as_mut_ptr(), VOLUME_PATH_UNITS) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut flags = 0_u32;
+    // SAFETY: the call above NUL-terminated the root; only the flags are written, into a live u32.
+    let read = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &raw mut flags,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(flags & FILE_PERSISTENT_ACLS != 0)
+}
+
 /// Whether `path`, made absolute against the current folder, lies on a local drive: never a share,
 /// a device, a drive mapped to a share, or a name that Windows gives to a device.
 pub(super) fn on_local_drive(path: &Path) -> bool {
@@ -126,7 +165,12 @@ pub(super) fn on_local_drive(path: &Path) -> bool {
         },
         _ => return false,
     };
-    if parts.any(|part| matches!(part, Component::Normal(name) if device_name(name))) {
+    // No Win32 name holds a `?`: `\??\` begins an NT path, which CreateFileW opens as it is,
+    // a share included, while absolute() reads it as a folder of the current drive.
+    if parts.any(|part| {
+        matches!(part, Component::Normal(name)
+            if device_name(name) || name.to_string_lossy().contains(['?', '*']))
+    }) {
         return false;
     }
     let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
@@ -257,6 +301,9 @@ mod tests {
             r"C:\x\CONOUT$",
             "C:\\x\\lpt\u{b9}",
             r"C:\x\aux .txt",
+            r"\??\UNC\attacker.example\share\x.txt",
+            r"\??\C:\x.txt",
+            "/??/UNC/attacker.example/share/x.txt",
         ] {
             assert!(!on_local_drive(Path::new(remote)), "{remote}");
         }
