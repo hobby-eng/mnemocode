@@ -43,7 +43,8 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   empty files and new folders; after it, it may write only into a reserved file or beneath a folder
   made for the outputs, the set Landlock allows on Linux. The parent enters its own isolation at the
   same point as a command without a worker; it lowers the parent to low integrity, so each folder
-  made for the outputs carries a low integrity label, the counterpart of Landlock's grants. The
+  made for the outputs carries a low integrity label, the counterpart of Landlock's grants; on FAT32
+  and exFAT, which keep no labels, only the relay's rules hold the writes there. The
   parent opens only paths on local drives for the worker (no share, device or mapped drive, which
   its network would reach), lets it make only files of the kinds MnemoCode writes (.txt, .pdf,
   .png, .jpg, .jpeg, .age), and passes on to the console only text and the sequences the

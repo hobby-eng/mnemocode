@@ -36,7 +36,9 @@ pub fn without_separators(text: &str) -> String {
 
 /// The elements of `text`, in capitals.
 pub fn code_tokens(text: &str) -> Vec<String> {
-    text.to_uppercase()
+    // The upper-case copy of what was typed is wiped once the tokens are taken.
+    let upper = zeroize::Zeroizing::new(text.to_uppercase());
+    upper
         .split(is_separator)
         .filter(|token| !token.is_empty())
         .map(str::to_owned)

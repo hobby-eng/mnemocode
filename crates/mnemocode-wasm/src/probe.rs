@@ -716,7 +716,7 @@ fn recovery_entries(
         js(given.dates),
         js(codes),
         js(given.dates),
-        JsValue::UNDEFINED,
+        None,
     );
     met.ok("check backup", checked);
     let written = format!("{}; {}", shares[0], shares[1]);
