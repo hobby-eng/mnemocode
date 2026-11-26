@@ -2,12 +2,13 @@
 //! terminal, through which code in the process could type commands into the terminal (TIOCSTI),
 //! which the sandbox does not refuse. The first program of a session cannot give it up: there each
 //! command runs in a copy of the program, which can (main.rs). Core dumps, the
-//! debugger and the sandbox are secret-protection-core's, at its isolation.
+//! debugger and the sandbox are secret-protection-core's, at its isolation. It also tells a volume
+//! that ignores owners, for the warning about an output file there.
 
 #![allow(
     unsafe_code,
-    reason = "open, ioctl and close are system calls that Rust offers only through unsafe foreign \
-              functions (RUST-07: the CLI's os module only)"
+    reason = "open, ioctl, close and fstatfs are system calls that Rust offers only through unsafe \
+              foreign functions (RUST-07: the CLI's os module only)"
 )]
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -99,4 +100,19 @@ fn open_terminal() -> Result<Option<i32>, String> {
 /// errno of the call just made.
 fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+}
+
+/// Whether the volume of the open file `descriptor` is mounted to ignore owners and modes, as macOS
+/// mounts external drives by default: there every account counts as the owner. Unknown counts as
+/// ignored.
+pub(super) fn owners_ignored(descriptor: std::os::fd::RawFd) -> bool {
+    let mut volume = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: fstatfs takes a descriptor the caller holds open and fills the statfs when it
+    // succeeds.
+    if unsafe { libc::fstatfs(descriptor, volume.as_mut_ptr()) } != 0 {
+        return true;
+    }
+    // SAFETY: filled by the call that just succeeded.
+    let volume = unsafe { volume.assume_init() };
+    volume.f_flags & libc::MNT_IGNORE_OWNERSHIP.cast_unsigned() != 0
 }

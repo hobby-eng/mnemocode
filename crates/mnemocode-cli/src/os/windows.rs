@@ -28,7 +28,7 @@ use windows_sys::Win32::Security::{
     ACL, GetSecurityDescriptorSacl, LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    GetDriveTypeW, GetVolumeInformationW, GetVolumePathNameW,
+    GetDriveTypeW, GetVolumeInformationByHandleW, GetVolumeInformationW, GetVolumePathNameW,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
@@ -126,7 +126,7 @@ const VOLUME_PATH_UNITS: u32 = 261;
 
 /// Whether the volume of `path` keeps access lists and labels. NTFS and ReFS do; FAT and exFAT
 /// keep none, and integrity levels do not apply there, so a low process writes as any other.
-pub(super) fn keeps_labels(path: &Path) -> io::Result<bool> {
+fn keeps_labels(path: &Path) -> io::Result<bool> {
     let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut root = [0_u16; VOLUME_PATH_UNITS as usize];
     // SAFETY: the name is NUL-terminated; the buffer holds VOLUME_PATH_UNITS units for the call.
@@ -146,6 +146,20 @@ pub(super) fn keeps_labels(path: &Path) -> io::Result<bool> {
             ptr::null_mut(),
             0,
         )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(flags & FILE_PERSISTENT_ACLS != 0)
+}
+
+/// Whether the volume of the open file `handle` keeps access lists, asked of the handle, not a path.
+pub(super) fn handle_keeps_labels(handle: std::os::windows::io::RawHandle) -> io::Result<bool> {
+    let mut flags = 0_u32;
+    let (none, no_name) = (ptr::null_mut(), ptr::null_mut());
+    // SAFETY: the caller holds the file open for the call; only the flags are written.
+    let read = unsafe {
+        GetVolumeInformationByHandleW(handle, no_name, 0, none, none, &raw mut flags, no_name, 0)
     };
     if read == 0 {
         return Err(io::Error::last_os_error());
