@@ -319,15 +319,24 @@ impl Wire for io::Error {
     }
 }
 
-/// The labels that came across the relay, kept for the life of the worker: a message names its
+/// The labels that came across the relay, kept for the life of the process: a message names its
 /// subject with a `&'static str`, and the program's labels are few.
 static LABELS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+/// The most labels kept, and the longest: the program's own are fewer and shorter, so that a worker
+/// sending others cannot make its parent keep memory without end. Others read as [`OTHER_LABEL`].
+const MOST_LABELS: usize = 256;
+const LONGEST_LABEL: usize = 160;
+const OTHER_LABEL: &str = "The file";
 
 /// `text` as a label that lives as long as the program.
 pub(super) fn label(text: &str) -> &'static str {
     let mut labels = LABELS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(known) = labels.iter().find(|known| **known == text) {
         return known;
+    }
+    if labels.len() >= MOST_LABELS || text.len() > LONGEST_LABEL {
+        return OTHER_LABEL;
     }
     let leaked: &'static str = Box::leak(text.to_owned().into_boxed_str());
     labels.push(leaked);
@@ -644,6 +653,17 @@ mod tests {
         let read = again(&failure);
         assert_eq!(read.to_string(), failure.to_string());
         assert_eq!(read.code(), failure.code());
+    }
+
+    #[test]
+    fn labels_sent_without_end_are_not_kept_without_end() {
+        // Other tests fill the same table meanwhile: a label reads as itself or as the other one.
+        for number in 0..2 * MOST_LABELS {
+            let text = format!("label {number}");
+            assert!([text.as_str(), OTHER_LABEL].contains(&label(&text)));
+        }
+        assert!(LABELS.lock().unwrap().len() <= MOST_LABELS);
+        assert_eq!(label(&"x".repeat(LONGEST_LABEL + 1)), OTHER_LABEL);
     }
 
     #[test]

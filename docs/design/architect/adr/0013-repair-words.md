@@ -50,9 +50,9 @@ threshold k + 1:
 ### How they are read
 
 1. The codes are taken place by place, k + r of them; `?` stands for one that cannot be read. The
-   count must match. Without a record, the person names r and the mode (`decode --repair`, or the
-   menu's question, asked only where the count of codes fits a layout with repair words); the
-   program never picks a layout.
+   count must match. Without a record, the person names r (`decode --repair`, or the menu's question,
+   asked only where the count of codes fits a layout with repair words) and the mode where it is
+   not direct; the program never picks a layout.
 2. `reed-solomon-core` corrects the code word with the profile supplied, then rebuilds the unreadable
    places of the phrase.
 3. The first k words are the stored phrase; its BIP39 checksum and the dates follow as for any

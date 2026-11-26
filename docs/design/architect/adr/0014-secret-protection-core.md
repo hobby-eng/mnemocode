@@ -28,8 +28,9 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   runtime on macOS.
 - **MnemoCode's own steps:** the memory cap, closing the descriptors a launcher left open, the
   zeroing allocator, typed secret vectors, the swap warning and the console. On macOS the program
-  gives up its controlling terminal at start, as the sandbox does not refuse TIOCSTI; a program that
-  leads its session cannot, and asks for no secret.
+  gives up its controlling terminal at start, as the sandbox does not refuse TIOCSTI; the first
+  program of a session cannot, and runs its command in a copy of itself, which can, as the menu
+  runs each of its commands.
 - **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret` and
   `WorkArea`; a file too large for the lock budget stays a wiped vector.
 - **Windows runs each secret command in a worker.** A Windows process cannot keep itself off the
@@ -40,9 +41,14 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   with its own console, files and signals. Before the parent's isolation the worker may only make
   empty files and new folders; after it, it may write only into a reserved file or beneath a folder
   made for the outputs, the set Landlock allows on Linux. The parent enters its own isolation at the
-  same point as a command without a worker. The program folder must let ALL RESTRICTED APPLICATION
-  PACKAGES read and run it, as Program Files does; elsewhere `icacls <folder> /grant
-  *S-1-15-2-2:(OI)(CI)RX`.
+  same point as a command without a worker; it lowers the parent to low integrity, so each folder
+  made for the outputs carries a low integrity label, the counterpart of Landlock's grants. The
+  parent opens only paths on local drives for the worker (no share, device or mapped drive, which
+  its network would reach), lets it make only files of the kinds MnemoCode writes (.txt, .pdf,
+  .png, .jpg, .jpeg, .age, or none), and passes on to the console only text and the sequences the
+  program writes (no OSC, which sets the clipboard and the title). The program file must let ALL RESTRICTED APPLICATION
+  PACKAGES read and run it, as Program Files does; elsewhere `icacls <mnemocode.exe> /grant
+  *S-1-15-2-2:RX` on the file alone, as a grant on its folder would reach what is saved there.
 - Linux and macOS run the command in its own process. Debug builds on Unix run it in a worker when
   `MNEMOCODE_TEST_WORKER=1`, so that the whole test suite passes through the relay too.
 
@@ -55,6 +61,8 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
 - On Windows the parent still sees what is typed and what is saved; the worker holds the secret work
   and every parser of what is read. A compromised worker can ask the parent to read any file of the
   person's, but after the isolation it can write only into the outputs made before it: those the
-  person's answers name, unless the worker was compromised before the isolation, when it could have
-  made empty files and new folders of its own choosing. It can write any bytes to the console, as
-  any terminal program can.
+  person's answers name. A worker taken over before the isolation, through what it reads first (a
+  picture's header, a folder's listing), decides when the isolation comes and can make empty files
+  and new folders anywhere the account may write, whose names can carry what it learned. The parent
+  cannot tell an output the person named from one the worker chose. The worker can write any bytes
+  to the console, as any terminal program can.

@@ -23,7 +23,8 @@ use super::relay::{in_parent, parent};
 /// A folder made for the isolation to grant: secret-protection-core's, held open until then.
 #[cfg(unix)]
 pub(super) type Granted = secret_protection_core::WritableFolder;
-/// Windows grants no folder: the folder is only made, and nothing is held.
+/// Windows grants no folder: the folder is made with a low integrity label, which lets the isolated
+/// parent make files in it (make), and nothing is held.
 #[cfg(not(unix))]
 #[derive(Debug)]
 pub(super) struct Granted;
@@ -34,10 +35,16 @@ fn make(path: &Path) -> io::Result<Granted> {
     secret_protection_core::WritableFolder::create(path)
 }
 
-/// Makes the new folder `path`, private.
-#[cfg(not(unix))]
+/// Makes the new folder `path`, private, labelled low integrity for the isolated parent to make
+/// files in (windows.rs); a folder that cannot be labelled is removed again.
+#[cfg(windows)]
 fn make(path: &Path) -> io::Result<Granted> {
-    super::files::private_folder(path).map(|()| Granted)
+    super::files::private_folder(path)?;
+    if let Err(error) = super::windows::label_low(path) {
+        let _removed = fs::remove_dir(path);
+        return Err(error);
+    }
+    Ok(Granted)
 }
 
 /// What was made for an output or a task.

@@ -218,7 +218,34 @@ fn main() -> ExitCode {
     if os::wants_worker() && reads_secret(&argv) {
         return ExitCode::from(in_worker(&mut protection));
     }
+    // The first program of a session on macOS keeps its terminal: a command runs in a copy of it,
+    // as each command of the menu does.
+    if os::leads_session() && !argv.is_empty() {
+        return ExitCode::from(in_own_process());
+    }
     ExitCode::from(run(&argv, &mut protection))
+}
+
+/// Runs the command line in a copy of this program, which can give up the terminal that the first
+/// program of a session keeps (os/macos.rs); its exit status.
+fn in_own_process() -> u8 {
+    match os::run_own_command() {
+        Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),
+        Ok(end) => {
+            terminal::failure(&format!(
+                "The command stopped unexpectedly ({}).",
+                end.reason()
+            ));
+            u8::try_from(end.code).unwrap_or(1)
+        }
+        Err(error) => {
+            terminal::failure(&format!(
+                "The command could not be started ({}).",
+                os::start_failure(&error)
+            ));
+            1
+        }
+    }
 }
 
 /// The command line of the worker: the parent's, with its environment and its protection.
@@ -247,11 +274,27 @@ fn reads_secret(argv: &[String]) -> bool {
             .any(|argument| HELP_FLAGS.contains(&argument.as_str()))
 }
 
+/// The exit status of a worker whose command panicked (relay/worker.rs).
+const PANICKED: u8 = 101;
+
 /// Runs the command line in a worker; the exit status. The worker shows its own messages; this
 /// process says only why a worker did not start or stopped, and what stayed.
 fn in_worker(protection: &mut Protection) -> u8 {
     let status = match os::run_in_worker(protection) {
-        os::WorkerEnd::Exited(status) => return status,
+        // What stayed of what was made is removed and named here too, whatever the worker did.
+        os::WorkerEnd::Exited {
+            status,
+            left,
+            unused,
+        } => {
+            if status == PANICKED {
+                terminal::failure(
+                    "The process that did the work stopped on a defect of the program. Please report it.",
+                );
+            }
+            report_left(left, unused);
+            status
+        }
         os::WorkerEnd::NotStarted(reason) => {
             terminal::failure(&reason);
             1

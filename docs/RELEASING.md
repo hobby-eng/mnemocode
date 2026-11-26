@@ -56,7 +56,7 @@ The tag runs `.github/workflows/release.yml`: the executables for Linux and Wind
 page's WebAssembly file in the canonical container (`packaging/Dockerfile.reproducible`), a second
 build from no cache compared byte for byte (`cargo xtask reproducible`), the macOS executables on
 macOS runners, each of the five executables run on its own system, `cargo xtask features`, every
-check of CI on the tagged commit, then a draft release with `SHA256SUMS` and build attestations. The
+fuzz target of `fuzz/` for 90 seconds, every check of CI on the tagged commit, then a draft release with `SHA256SUMS` and build attestations. The
 imports of the Windows executable are checked on the file that ships. Run by hand on another commit
 (`workflow_dispatch`), the workflow does the same and makes no draft. To compare a release with a
 build of your own, run `cargo xtask reproducible` on the tagged commit with its files in

@@ -15,7 +15,9 @@ use mnemocode::dates::{DATE_FORMAT_TEXT, Date, maximum_dates, parse_date};
 use mnemocode::forms::Form;
 use mnemocode::forms::hints::BIP39;
 use mnemocode::modes::{DateWords, Mode};
-use mnemocode::recovery::reading::{BackupReading, ReadingRules, RepairReport, mode_conflict_of};
+use mnemocode::recovery::reading::{
+    BackupReading, ReadingError, ReadingRules, RepairReport, mode_conflict_of,
+};
 use mnemocode::refusal::Refusal;
 use mnemocode::repair::{Redundancy, places_text};
 use mnemocode::secret::{SecretText, SecretVec};
@@ -374,6 +376,14 @@ pub(crate) fn backup_from_options(
         },
     )?;
     let reading = match (repair, reading.repair(), reading.has_record()) {
+        // --words agrees with the words an MNC2 record names, with --repair or without.
+        (_, Some(named), _) if words.is_some_and(|given| given != named.layout.words) => {
+            return Err(ReadingError::RepairWords {
+                given: words.unwrap_or_default(),
+                named: named.layout.words,
+            }
+            .into());
+        }
         (Some(given), Some(named), _) if given != named.layout.redundancy => {
             return Err(GivenError::RepairConflict(Some(named.layout.redundancy.words())).into());
         }
@@ -416,9 +426,8 @@ pub(crate) fn repair_option(parsed: &Parsed) -> Result<Option<Redundancy>, Given
 }
 
 /// The codes `text` without a record, ending with `redundancy` repair words, put right by them:
-/// in the mode and the form the options name, or the form the codes most likely are; the words of
-/// the phrase given with --words, the codes after the repair words being decoys, or all the codes
-/// but the repair words.
+/// in the mode and the form the options name, or the one form whose codes they are; exactly the
+/// words, --words where it is given, and the repair words.
 fn repaired(
     parsed: &Parsed,
     text: &str,
@@ -432,12 +441,10 @@ fn repaired(
     let places = form.places(text)?.len();
     let words = words.unwrap_or_else(|| places.saturating_sub(redundancy.words()));
     let layout = Layout { words, redundancy };
-    if !WORD_COUNTS.contains(&words) || places < layout.codes() {
+    if !WORD_COUNTS.contains(&words) || places != layout.codes() {
         return Err(GivenError::RepairCount(places).into());
     }
-    // Cards end with decoys: only the words and the repair words are read.
-    let codes = form.leading_codes(text, layout.codes());
-    Ok(BackupReading::repaired(&codes, mode, form, layout)?)
+    Ok(BackupReading::repaired(text, mode, form, layout)?)
 }
 
 /// What the repair words of a backup did: the places replaced and filled, and what was left to

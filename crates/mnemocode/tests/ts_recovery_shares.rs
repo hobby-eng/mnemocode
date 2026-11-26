@@ -147,6 +147,7 @@ fn a_written_backup_is_checked_as_ts_checks_it() {
         mode: Mode::Seedshift,
         codes: masked.shifted.clone(),
         dates,
+        repair: None,
     });
     assert_eq!(
         Form::English

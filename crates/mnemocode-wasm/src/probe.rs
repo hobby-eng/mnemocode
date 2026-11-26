@@ -339,6 +339,10 @@ fn phrase_entries(given: Given<'_>, met: &mut Met) {
             met.text(codes);
         }
         met.ok("encoded fingerprint", backup.encoded_fingerprint());
+        // Repair words go with the forms of one code a word.
+        if form != "colors" {
+            repair_entries(&backup, (form, mode, given.phrase), met);
+        }
         drop(backup);
         met.returned("drop of a backup");
     }
@@ -354,6 +358,26 @@ fn phrase_entries(given: Given<'_>, met: &mut Met) {
         js("seedshift"),
     );
     met.refused("encode in no form", refused);
+}
+
+/// The repair words of `backup`, in `form` and `mode`, of `phrase`: the codes with them, their
+/// record, and the codes read back through them.
+fn repair_entries(backup: &EncodedBackup, (form, mode, phrase): (&str, &str, &str), met: &mut Met) {
+    if let Some(record) = met.ok("repair record", backup.repair_record(6.0))
+        && let Some((_, codes)) = record.rsplit_once(':')
+    {
+        met.text(codes);
+    }
+    let Some(codes) = met.ok("repair codes", backup.repair_codes(3.0)) else {
+        return;
+    };
+    met.text(&codes);
+    let words = phrase.split_whitespace().count() as f64;
+    let read = ReadBackup::repaired(js(&codes), js(mode), js(form), words, 3.0);
+    if let Some(reading) = met.ok("repaired reading", read) {
+        drop(reading);
+        met.returned("drop of a decoding");
+    }
 }
 
 /// The entries of the word tables, on a phrase typed where they are asked.

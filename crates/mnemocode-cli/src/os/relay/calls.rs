@@ -14,7 +14,7 @@ use super::super::files::{self, Entry, FileError, FileLook};
 use super::super::prepared::{self, Left};
 use super::super::protect::{Needs, View};
 use super::super::signals::{self, Signal};
-use super::host::Relay;
+use super::host::{MOST_CALL, Relay, file_kind, local, refused_kind};
 use super::wire::{In, Out, malformed};
 
 /// The worker's last call: its exit status.
@@ -58,6 +58,22 @@ macro_rules! calls {
                 _ => Err(malformed()),
             }
         }
+
+        /// Reads the arguments of the call `tag` from `input` as [`run`] does, and runs nothing.
+        #[cfg(test)]
+        fn decode(tag: u8, input: &mut In<'_>) -> io::Result<()> {
+            match tag {
+                $($tag => {
+                    let _arguments: ($($kind,)*) = input.get()?;
+                    input.end()
+                })*
+                _ => Err(malformed()),
+            }
+        }
+
+        /// The tag of every call.
+        #[cfg(test)]
+        const TAGS: &[u8] = &[$($tag),*];
     };
 }
 
@@ -69,7 +85,7 @@ fn refused() -> io::Error {
 calls! { relay;
     /// Writes `bytes` to `stream`.
     1 write_all(stream: Stream, bytes: Vec<u8>) -> io::Result<()> {
-        console::system::write_all(stream, &bytes)
+        relay.show(stream, &bytes)
     }
     /// Up to `capacity` bytes of standard input.
     2 read_input(capacity: usize) -> io::Result<Vec<u8>> {
@@ -97,11 +113,11 @@ calls! { relay;
     }
     /// Raw mode; the number of the modes saved, which the parent holds.
     7 enter_raw() -> Option<u32> {
-        console::system::enter_raw().map(|saved| relay.hold_mode(saved))
+        console::system::enter_raw().and_then(|saved| relay.hold_mode(saved))
     }
     /// Echo off; the number of the modes saved.
     8 enter_no_echo() -> Option<u32> {
-        console::system::enter_no_echo().map(|saved| relay.hold_mode(saved))
+        console::system::enter_no_echo().and_then(|saved| relay.hold_mode(saved))
     }
     /// The modes saved under `number` back; `forget` gives them up after.
     9 leave_raw(number: u32, forget: bool) -> () {
@@ -153,24 +169,24 @@ calls! { relay;
     }
     /// What is at `path`.
     30 entry_at(path: PathBuf) -> io::Result<Entry> {
-        files::entry_at(&path)
+        if local(&path) { files::entry_at(&path) } else { Err(refused()) }
     }
     /// `path` with its links resolved.
     31 real_path(path: PathBuf) -> io::Result<PathBuf> {
-        files::real_path(&path)
+        if local(&path) { files::real_path(&path) } else { Err(refused()) }
     }
     /// What a look at the file `path` says.
     32 look_at_file(path: PathBuf) -> io::Result<FileLook> {
-        files::look_at_file(&path)
+        if local(&path) { files::look_at_file(&path) } else { Err(refused()) }
     }
     /// The files of `folder` that end in one of `endings`.
     33 files_ending(folder: PathBuf, endings: Vec<String>) -> io::Result<Vec<PathBuf>> {
         let endings: Vec<&str> = endings.iter().map(String::as_str).collect();
-        files::files_ending(&folder, &endings)
+        if local(&folder) { files::files_ending(&folder, &endings) } else { Err(refused()) }
     }
     /// The folders in `folder`.
     34 folders_in(folder: PathBuf) -> io::Result<Vec<PathBuf>> {
-        files::folders_in(&folder)
+        if local(&folder) { files::folders_in(&folder) } else { Err(refused()) }
     }
     /// Whether a file may be made in `folder`.
     35 may_write(folder: PathBuf) -> bool {
@@ -183,20 +199,36 @@ calls! { relay;
     /// A secret file read whole.
     37 read_secret_file(path: PathBuf, limit: usize, what: String, regular: bool)
         -> Result<SecretBytes, FileError> {
-        files::read_secret_file(&path, limit, super::wire::label(&what), regular)
+        let what = super::wire::label(&what);
+        // No answer is larger than a call: a larger limit only lets the worker abort the parent.
+        if local(&path) {
+            files::read_secret_file(&path, limit.min(MOST_CALL), what, regular)
+        } else {
+            Err(FileError::Unreadable(what))
+        }
     }
     /// A public file read whole.
     38 read_public_file(path: PathBuf, limit: usize, what: String) -> Result<Vec<u8>, FileError> {
-        files::read_public_file(&path, limit, super::wire::label(&what))
+        let what = super::wire::label(&what);
+        if local(&path) {
+            files::read_public_file(&path, limit.min(MOST_CALL), what)
+        } else {
+            Err(FileError::Unreadable(what))
+        }
     }
     /// A large secret file read whole.
     39 read_large_secret_file(path: PathBuf, limit: usize, what: String)
         -> Result<SecretBytes, FileError> {
-        files::read_large_secret_file(&path, limit, super::wire::label(&what))
+        let what = super::wire::label(&what);
+        if local(&path) {
+            files::read_large_secret_file(&path, limit.min(MOST_CALL), what)
+        } else {
+            Err(FileError::Unreadable(what))
+        }
     }
     /// Whether the file `path` starts with `prefix`.
     40 file_starts_with(path: PathBuf, prefix: Vec<u8>) -> bool {
-        files::file_starts_with(&path, &prefix)
+        local(&path) && files::file_starts_with(&path, &prefix)
     }
     /// The staging folders that stayed, removed where they can be.
     41 remove_left() -> Vec<PathBuf> {
@@ -208,11 +240,19 @@ calls! { relay;
     }
     /// The new private file `path` holding `bytes`.
     43 new_private_file(path: PathBuf, bytes: Vec<u8>) -> io::Result<()> {
-        if relay.may_fill(&path) { files::new_private_file(&path, &bytes) } else { Err(refused()) }
+        if !file_kind(&path) {
+            Err(refused_kind())
+        } else if relay.may_fill(&path) {
+            files::new_private_file(&path, &bytes)
+        } else {
+            Err(refused())
+        }
     }
     /// `bytes` published as the new private file `path`.
     44 publish_new_file(path: PathBuf, bytes: Vec<u8>) -> Result<(), FileError> {
-        if relay.may_fill(&path) {
+        if !file_kind(&path) {
+            Err(FileError::System(refused_kind()))
+        } else if relay.may_fill(&path) {
             files::publish_new_file(&path, &bytes)
         } else {
             Err(FileError::System(refused()))
@@ -220,7 +260,13 @@ calls! { relay;
     }
     /// The new file `path` reserved.
     50 reserve_file(path: PathBuf) -> Result<(), FileError> {
-        if relay.may_make(&path) { prepared::reserve_file(&path) } else { Err(FileError::System(refused())) }
+        if !file_kind(&path) {
+            Err(FileError::System(refused_kind()))
+        } else if relay.may_make(&path) {
+            prepared::reserve_file(&path)
+        } else {
+            Err(FileError::System(refused()))
+        }
     }
     /// The new folder `path` of an output made.
     51 prepare_folder(path: PathBuf, beside: Option<PathBuf>) -> Result<(), FileError> {
@@ -232,7 +278,7 @@ calls! { relay;
     }
     /// The new folder of a task's files in `chosen`.
     52 task_folder(chosen: PathBuf, name: String) -> Result<PathBuf, FileError> {
-        if relay.may_make(&chosen.join(&name)) {
+        if relay.may_make_task(&chosen, &name) {
             prepared::task_folder(&chosen, &name)
         } else {
             Err(FileError::System(refused()))
@@ -282,5 +328,86 @@ calls! { relay;
     /// The swap areas that are not encrypted.
     70 unprotected_swap() -> Option<String> {
         super::super::swap::unprotected_swap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fixed run of pseudo-random numbers (xorshift), the same on every run.
+    struct Numbers(u64);
+
+    impl Numbers {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, end: u64) -> usize {
+            usize::try_from(self.next() % end).unwrap_or(0)
+        }
+    }
+
+    /// Reads `bytes` as each call, and as the parent's own three: refused or read, never a panic.
+    fn read_every_way(bytes: &[u8]) {
+        for tag in TAGS {
+            let _read = decode(*tag, &mut In::new(bytes));
+        }
+        let _exit: io::Result<u8> = In::new(bytes).get();
+        let _folder: io::Result<(PathBuf, String, String)> = In::new(bytes).get();
+        let _written: io::Result<Result<(), FileError>> = In::new(bytes).get();
+    }
+
+    // RUST-18: the parent reads every call from a worker that may have been taken over.
+    #[test]
+    fn any_bytes_from_the_worker_are_refused_or_read() {
+        let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
+        let sent = [
+            Out::default().put(&(Stream::Output, vec![1u8, 2, 3])).0,
+            Out::default()
+                .put(&(
+                    PathBuf::from("/a/b"),
+                    64usize,
+                    String::from("The file"),
+                    true,
+                ))
+                .0,
+            Out::default()
+                .put(&(vec![PathBuf::from("/a"), PathBuf::from("/b")],))
+                .0,
+            Out::default()
+                .put(&(PathBuf::from("/a"), Some(PathBuf::from("/b"))))
+                .0,
+            Out::default()
+                .put(&Err::<(), FileError>(FileError::FailedSaveLeftCopy {
+                    staging: PathBuf::from("/s"),
+                    cause: Box::new(FileError::BlankPath),
+                }))
+                .0,
+        ];
+        for _ in 0..20_000 {
+            let length = numbers.below(48);
+            let random: Vec<u8> = (0..length).map(|_| numbers.next() as u8).collect();
+            read_every_way(&random);
+            let mut changed = sent[numbers.below(sent.len() as u64)].clone();
+            match numbers.below(3) {
+                0 => changed.truncate(numbers.below(changed.len() as u64 + 1)),
+                1 => changed.push(numbers.next() as u8),
+                _ => {
+                    let place = numbers.below(changed.len() as u64);
+                    changed[place] ^= 1 << numbers.below(8);
+                }
+            }
+            read_every_way(&changed);
+        }
+        // Lengths and counts at their largest ask for nothing they do not hold.
+        for tag in TAGS {
+            let mut huge = vec![*tag];
+            huge.extend_from_slice(&[0xff; 16]);
+            let _read = decode(*tag, &mut In::new(&huge[1..]));
+        }
     }
 }
