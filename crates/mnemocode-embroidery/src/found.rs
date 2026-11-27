@@ -131,7 +131,8 @@ pub fn form_of(text: &str) -> Form {
 }
 
 /// The words of the phrase that `text`, a backup's codes, record or legend line, holds; none where
-/// it does not tell, as for printed cards, which end with decoys.
+/// it does not tell, as for printed cards, which end with decoys. An MNC2 record names them; codes
+/// without a record are counted, repair words after them included, which only a record tells.
 #[must_use]
 pub fn words_of(text: &str) -> Option<usize> {
     if legend::is_line(text) {
@@ -141,7 +142,11 @@ pub fn words_of(text: &str) -> Option<usize> {
             .map(|read| read.record().as_str().split_whitespace().count());
     }
     let (form, codes) = match parse_record(text) {
-        Ok(Some(record)) => (record.form, record.payload),
+        // An MNC2 record names its words; its codes end with repair words.
+        Ok(Some(record)) => match record.repair {
+            Some(layout) => return Some(layout.words),
+            None => (record.form, record.payload),
+        },
         _ => (Form::likely(text), text),
     };
     form.read(codes).ok().map(|indexes| indexes.len())
@@ -643,6 +648,22 @@ mod tests {
         fn fill(&mut self, bytes: &mut [u8]) -> Result<(), RandomError> {
             bytes.fill(self.0);
             Ok(())
+        }
+    }
+
+    // AUD-012-API003: an MNC2 record's words are those it names, not its codes with the repair
+    // words, also with a code that cannot be read; codes without a record are counted.
+    #[test]
+    fn a_record_with_repair_words_names_its_words() {
+        let fifteen = ["abandon"; 15].join(" ");
+        let with_mark = format!("? {}", ["abandon"; 14].join(" "));
+        for (text, words) in [
+            (format!("MNC2:direct:english:12+3:{fifteen}"), Some(12)),
+            (format!("MNC2:direct:english:12+3:{with_mark}"), Some(12)),
+            (format!("MNC1:direct:english:{fifteen}"), Some(15)),
+            (fifteen.clone(), Some(15)),
+        ] {
+            assert_eq!(words_of(&text), words, "{}", &text[..4]);
         }
     }
 

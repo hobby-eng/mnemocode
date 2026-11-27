@@ -26,10 +26,11 @@ pub use pages::any_lock_refused;
 
 use crate::refusal::Refusal;
 
-/// The bytes of the stack that [`scrub_stack`] overwrites: the deepest secret entry, the QR reader,
-/// leaves data some 77 KiB down, so this keeps about two thirds more. The `wasm` gate measures
-/// every self-check row on each build and refuses one that reaches this size (ARCHITECTURE.md §6).
-pub const STACK_SCRUB_BYTES: usize = 128 * 1024;
+/// The bytes of the stack that [`scrub_stack`] overwrites, secret-protection-core's: the deepest
+/// secret entry, the QR reader, leaves data some 77 KiB down, so this keeps about two thirds more.
+/// The `wasm` gate measures every self-check row on each build and refuses one that reaches this
+/// size (ARCHITECTURE.md §6).
+pub const STACK_SCRUB_BYTES: usize = secret_protection_core::CLEARED_STACK_BYTES;
 
 /// A secret did not fit the buffer reserved for it: the reserved size was computed too small.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,11 +139,16 @@ pub struct SecretBytes {
 }
 
 impl SecretBytes {
-    /// The owner of `secret`; a buffer the system did not lock is recorded for the lock warning.
-    fn kept(label: &'static str, secret: Secret) -> Self {
+    /// Records `secret` for the lock warning where the system did not lock it.
+    fn note_lock(secret: &Secret) {
         if secret.capacity() > 0 && !secret.is_locked() {
             pages::record_refusal();
         }
+    }
+
+    /// The owner of `secret`; a buffer the system did not lock is recorded for the lock warning.
+    fn kept(label: &'static str, secret: Secret) -> Self {
+        Self::note_lock(&secret);
         Self {
             bytes: Store::Kept(secret),
             label,
@@ -150,17 +156,22 @@ impl SecretBytes {
     }
 
     /// Bytes that `fill` writes into a buffer of `capacity` bytes, locked first. A `fill` that fails
-    /// leaves what it wrote to be wiped here; it never writes past `capacity`.
+    /// leaves what it wrote to be wiped here; it never writes past `capacity`. The lock is recorded
+    /// before the fill, so that a fill that fails still brings the lock warning.
     pub fn build<E>(
         label: &'static str,
         capacity: usize,
         fill: impl FnOnce(&mut Filler<'_>) -> Result<(), E>,
     ) -> Result<Self, E> {
         let mut secret = Secret::with_capacity(capacity);
+        Self::note_lock(&secret);
         fill(&mut Filler {
             secret: &mut secret,
         })?;
-        Ok(Self::kept(label, secret))
+        Ok(Self {
+            bytes: Store::Kept(secret),
+            label,
+        })
     }
 
     /// A copy of `bytes` in a buffer reserved at their size and locked before the copy is written.
@@ -283,9 +294,10 @@ impl SecretText {
         }
     }
 
-    /// Takes `text`: copied into a secret buffer, and the string dropped, which the zeroing
-    /// allocator wipes. The caller's earlier preparation is not retroactively protected.
+    /// Takes `text`: copied into a secret buffer, then the string wiped, its whole allocation, and
+    /// dropped, also without the zeroing allocator. Copies the caller made earlier are its own.
     pub fn take(label: &'static str, text: String) -> Self {
+        let text = Zeroizing::new(text);
         Self::copy_of(label, &text)
     }
 
@@ -411,10 +423,15 @@ pub fn equal_bytes(left: &[u8], right: &[u8]) -> bool {
 
 /// Overwrites [`STACK_SCRUB_BYTES`] of the stack below the caller, where the calls it made left
 /// copies that their owners never wiped (the bip39 crate's PBKDF2 pads, HMAC states and returned
-/// arrays), with zeroize's own `zeroize_stack`. Only what lies below the caller is reached: the
-/// work must run in a function that is never inlined into it, as the binding's `after_secret`
-/// runs it (ARCHITECTURE.md §6).
+/// arrays), with secret-protection-core's `clear_stack`. Only what lies below the caller is
+/// reached: the work must run in a function that is never inlined into it, as the binding's
+/// `after_secret` runs it (ARCHITECTURE.md §6). On WebAssembly that crate writes nothing, as it
+/// cannot tell how much stack lies below; the binding's stack is known and the `wasm` gate checks
+/// it, so zeroize's `zeroize_stack` writes it there.
 pub fn scrub_stack() {
+    #[cfg(not(target_arch = "wasm32"))]
+    secret_protection_core::clear_stack();
+    #[cfg(target_arch = "wasm32")]
     zeroize::zeroize_stack::<STACK_SCRUB_BYTES>();
 }
 

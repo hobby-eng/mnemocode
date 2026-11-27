@@ -136,14 +136,17 @@ pub fn serialize_record(mode: Mode, form: Form, payload: &str) -> Result<String,
 }
 
 /// The MNC2 record of the codes `payload`, trimmed, in `form` and `mode`, with the words and repair
-/// words of `layout`; refused for codes that are only white space, a mode without repair words and
-/// a form in colours.
+/// words of `layout`; refused for codes that are only white space, a mode without repair words, a
+/// form in colours and a word count no phrase has, which the reader would refuse.
 pub fn serialize_repair_record(
     mode: Mode,
     form: Form,
     layout: Layout,
     payload: &str,
 ) -> Result<String, RecordError> {
+    if !is_word_count(layout.words) {
+        return Err(RecordError::Layout);
+    }
     if !matches!(mode, Mode::Direct | Mode::Seedshift) {
         return Err(RecordError::RepairMode);
     }
@@ -346,5 +349,18 @@ mod tests {
             serialize_repair_record(Mode::Direct, Form::Colors, layout, "1"),
             Err(RecordError::Format)
         );
+        // AUD-012-API001: the writer refuses what the reader refuses, every word count around those
+        // a phrase has.
+        for words in 0..=25 {
+            let layout = Layout {
+                words,
+                redundancy: Redundancy::Three,
+            };
+            let written = serialize_repair_record(Mode::Direct, Form::Indexes, layout, "1");
+            assert_eq!(written.is_ok(), is_word_count(words), "{words}");
+            if let Ok(record) = written {
+                assert_eq!(parse_record(&record).unwrap().unwrap().repair, Some(layout));
+            }
+        }
     }
 }
