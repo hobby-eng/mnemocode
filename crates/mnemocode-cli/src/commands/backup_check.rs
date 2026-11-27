@@ -23,7 +23,7 @@ use mnemocode::sskr::typed::SHARE_SEPARATOR_BYTE;
 use super::asking::{AfterFailure, WHAT_NOW, after_failure, secret_until};
 use super::backup_questions::CODES_AGAIN_LABEL;
 use super::date_search::{DATES_AGAIN_LABEL, ask_dates};
-use super::given::{DECODE_ENTRY, PHRASE_LIMIT, SHARE_SET_LIMIT};
+use super::given::{DECODE_ENTRY, PATH_LIMIT, SHARE_SET_LIMIT};
 use super::share_repair::share_answer_hint;
 use crate::args::{Parsed, choice_option};
 use crate::gate::Stop;
@@ -187,6 +187,11 @@ fn offer_check(
     }
 }
 
+/// The longest backup in English words that Encode offers to check: an MNC2 header naming the
+/// longest mode, then 24 words and six repair words of eight letters, a space after each.
+const LONGEST_ENGLISH_BACKUP: usize = "MNC2:seedshift-legacy-valid:english:24+6:".len() + 30 * 9;
+const _: () = assert!(LONGEST_ENGLISH_BACKUP <= PATH_LIMIT);
+
 /// The check after an encoded seed phrase.
 pub(crate) fn offer_encoded_check(
     original: EncodedOriginal,
@@ -198,12 +203,14 @@ pub(crate) fn offer_encoded_check(
     }
     let check = EncodedBackupCheck::new(original);
     let hints = LineWordHints::new(codes_list, |line| line);
+    // As Decode's question: the codes of any form, repair words and a record header included,
+    // which 24 Seedshift words in English with six repair words take past a phrase's 256 bytes.
     let ask = Ask {
         hints: Some(&hints),
         ..secret_ask(
             "Enter your backup as written down:",
             "the backup you wrote down",
-            PHRASE_LIMIT,
+            PATH_LIMIT,
         )
     };
     offer_check(

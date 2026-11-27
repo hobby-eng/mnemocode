@@ -18,8 +18,9 @@ use mnemocode::sskr::typed::{SHARE_SEPARATOR, SHARE_SEPARATOR_BYTE};
 use super::asking::{AfterFailure, WHAT_NOW, after_failure, or_back_or_cancel, value_until};
 use super::found::report_fingerprint;
 use super::given::{
-    ENCODED_INPUT_FILE, PATH_LIMIT, SHARE_READER, SHARE_SET_LIMIT, detected_form, encoded_input,
-    encoded_input_from_question, given_form, given_mode, phrase_words, report_repair,
+    ENCODED_INPUT_FILE, GivenError, PATH_LIMIT, SHARE_READER, SHARE_SET_LIMIT, detected_form,
+    encoded_input, encoded_input_from_question, given_form, given_mode, layout_given, phrase_words,
+    repair_option, report_repair,
 };
 use super::repair_questions::asked_layout;
 use crate::args::{Given, Parsed, choice_option};
@@ -616,30 +617,52 @@ fn checked_backup(
     }
 }
 
-/// `reading` put right by its repair words: those its record names, or those the person says the
-/// codes end with, asked where their count allows it; the mode is asked first then, as the repair
-/// words depend on it. Codes without repair words come back as they are.
+/// `reading` put right by its repair words: those its record names, those --repair names, or those
+/// the person says the codes end with, asked where their count allows it; the mode is asked first
+/// then, as the repair words depend on it. Codes without repair words come back as they are.
+/// --repair follows the command line's rule (given.rs): it agrees with an MNC2 record, an MNC1
+/// record takes none, and a count it does not fit is typed again.
 fn with_repair_words(
     reading: BackupReading,
     text: &str,
     settled: &mut Settled,
     question: BackupQuestion<'_>,
 ) -> Result<Result<BackupReading, Again>, Stop> {
+    let given = repair_option(question.parsed)?;
     if let Some(report) = reading.repair() {
+        if given.is_some_and(|given| given != report.layout.redundancy) {
+            let named = report.layout.redundancy.words();
+            return again_of(Err(GivenError::RepairConflict(Some(named)).into()));
+        }
         report_repair(report);
         return Ok(Ok(reading));
     }
     if reading.has_record() {
+        if given.is_some() {
+            return again_of(Err(GivenError::RepairConflict(None).into()));
+        }
         return Ok(Ok(reading));
     }
-    let Some(form) = given_form(question.parsed)?.or_else(|| Form::of_places(text)) else {
-        return Ok(Ok(reading));
+    let given_form = given_form(question.parsed)?;
+    let form = match (given, given_form.or_else(|| Form::of_places(text))) {
+        (_, Some(form)) => form,
+        (Some(_), None) => Form::likely(text),
+        (None, None) => return Ok(Ok(reading)),
     };
-    let Some(layout) = asked_layout(text, form)? else {
-        return Ok(Err(Again(None)));
-    };
-    let Some(layout) = layout else {
-        return Ok(Ok(reading));
+    let layout = if let Some(redundancy) = given {
+        let words = phrase_words(question.parsed)?;
+        match again_of(layout_given(text, form, words, redundancy))? {
+            Ok(layout) => layout,
+            Err(again) => return Ok(Err(again)),
+        }
+    } else {
+        let Some(layout) = asked_layout(text, form)? else {
+            return Ok(Err(Again(None)));
+        };
+        let Some(layout) = layout else {
+            return Ok(Ok(reading));
+        };
+        layout
     };
     let mode = match *settled {
         Settled::Mode(mode) => mode,

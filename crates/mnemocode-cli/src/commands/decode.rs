@@ -38,7 +38,7 @@ use super::encode::fingerprint_of;
 use super::found::{candidate_label, report_checksum, show_original_phrase};
 use super::given::{
     PHRASE_LIMIT, assert_asked_encoded_input, assert_one_encoded_source, backup_from_options,
-    dates, given_form, last_word_option, transform_mode,
+    dates, given_form, last_word_option, repair_option, transform_mode,
 };
 use super::marked_search::{
     MissingCodesAnswers, MissingOutcome, report_found, search_missing_codes,
@@ -549,6 +549,7 @@ pub(crate) fn decode_with_questions(
     assert_one_encoded_source(parsed)?;
     transform_mode(parsed, None)?;
     given_form(parsed)?;
+    repair_option(parsed)?;
     let mut wallet = given_wallet(parsed)?;
     let given = given_answers(parsed, &wallet)?;
     let input_kind = input_kind_of(parsed)?;
