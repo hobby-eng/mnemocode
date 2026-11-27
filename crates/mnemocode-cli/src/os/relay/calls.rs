@@ -132,8 +132,8 @@ calls! { relay;
         console::system::drop_typed_ahead();
     }
     /// The console prepared for UTF-8 and escape sequences.
-    11 prepare() -> () {
-        console::system::prepare();
+    11 prepare() -> bool {
+        console::system::prepare()
     }
     /// The console as before [`prepare`]: given back by the parent itself after its last messages
     /// (main.rs), so that a worker cannot change the code page under the output filter (screen.rs).

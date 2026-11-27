@@ -77,7 +77,7 @@ pub(super) fn serve(run: fn() -> u8) -> bool {
 
 /// Takes the parent's first request and starts the command thread; the ends the handler keeps.
 fn begin(request: &[u8], run: fn() -> u8) -> Option<Ends> {
-    let mut input = In::new(request);
+    let mut input = In::from_parent(request);
     let start: Start = input.get().ok()?;
     input.end().ok()?;
     START.set(start).ok()?;
@@ -130,7 +130,7 @@ fn parent_gone() -> ! {
 /// as one ends the worker, as a parent gone would.
 pub(super) fn ask<A: Wire, R: Wire>(tag: u8, arguments: &A) -> R {
     let answer = exchange(Out::default().put(&tag).put(arguments).0);
-    let mut input = In::new(&answer);
+    let mut input = In::from_parent(&answer);
     let read = input.get().and_then(|value| input.end().map(|()| value));
     read.unwrap_or_else(|_: io::Error| parent_gone())
 }

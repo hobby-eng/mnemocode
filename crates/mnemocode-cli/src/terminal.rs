@@ -124,19 +124,23 @@ struct Context {
     error: bool,
     /// Whether standard output is the terminal of standard error, where the private screen is.
     output_private: bool,
+    /// Whether standard error's console shows escape sequences, as it read back on Windows: the
+    /// private screen and the questions need them.
+    sequences: bool,
 }
 
 static CONTEXT: OnceLock<Context> = OnceLock::new();
 
 /// Reads the environment and the streams once; `main` calls it at start.
 pub(crate) fn init(environment: Environment) {
-    os::prepare();
+    let sequences = os::prepare();
     let _first = CONTEXT.set(Context {
         environment,
         input: os::is_terminal(Stream::Input),
         output: os::is_terminal(Stream::Output),
         error: os::is_terminal(Stream::Error),
         output_private: os::same_terminal(Stream::Output, Stream::Error),
+        sequences,
     });
 }
 
@@ -147,6 +151,7 @@ fn context() -> &'static Context {
         output: false,
         error: false,
         output_private: false,
+        sequences: false,
     })
 }
 
@@ -211,9 +216,10 @@ pub(crate) fn gets_color(channel: Channel) -> bool {
 }
 
 /// Whether questions can be asked: keys are read from a terminal on standard input and drawn on one
-/// on standard error, which is not TERM=dumb.
+/// on standard error, which is not TERM=dumb and shows escape sequences. A console that did not
+/// read back as showing them never gets the private screen, so a secret result is refused there.
 pub(crate) fn terminal_available() -> bool {
-    terminals_attached() && !context().environment.dumb_terminal
+    terminals_attached() && !context().environment.dumb_terminal && context().sequences
 }
 
 /// Whether standard input and standard error are terminals, whatever their type.
