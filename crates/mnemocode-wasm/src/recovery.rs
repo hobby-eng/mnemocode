@@ -25,7 +25,7 @@ use mnemocode::recovery::backup_check::{
 };
 use mnemocode::recovery::reading::{BackupReading, ReadingRules, ShareKind};
 use mnemocode::refusal::Refusal;
-use mnemocode::repair::Redundancy;
+use mnemocode::repair::{Redundancy, RepairError};
 use wasm_bindgen::prelude::*;
 
 pub use self::found::SearchResult;
@@ -126,8 +126,8 @@ impl ReadBackup {
         repair: f64,
     ) -> Result<ReadBackup, JsValue> {
         after_secret(|| {
-            let redundancy = Redundancy::of(place(repair))
-                .ok_or_else(|| JsValue::from_str("Repair words are 3 or 6."))?;
+            let redundancy =
+                Redundancy::of(place(repair)).ok_or_else(|| refused(&RepairError::Count))?;
             let layout = Layout {
                 words: place(words),
                 redundancy,
@@ -436,10 +436,9 @@ pub fn check_backup(
     after_secret(|| {
         let repair = match repair {
             None => None,
-            Some(words) => Some(
-                Redundancy::of(place(words))
-                    .ok_or_else(|| JsValue::from_str("Repair words are 3 or 6."))?,
-            ),
+            Some(words) => {
+                Some(Redundancy::of(place(words)).ok_or_else(|| refused(&RepairError::Count))?)
+            }
         };
         let phrase = phrase_of(&phrase)?;
         let (form, mode) = (needed_form(&form)?, needed_mode(&mode)?);

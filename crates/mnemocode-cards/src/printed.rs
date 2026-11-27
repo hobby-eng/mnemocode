@@ -5,6 +5,8 @@
 //! print; every file of one backup or share has the same document ID. The count of the set is not
 //! kept, as no card names it either.
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::fmt::Write as _;
 
 use mnemocode::secret::{SecretBytes, SecretText};
@@ -20,6 +22,13 @@ const BACKUP_GROUP: &str = "Card colours";
 const SHARE_GROUP: &str = "Series ";
 const PACKET_START: &str = "<x:xmpmeta";
 const PACKET_END: &str = "</x:xmpmeta>";
+/// The most codes a page keeps, and the highest number of one: a sheet's cards, the most there are
+/// (`sheet::MAX_SHEET_CARDS`, which templates.rs checks it against).
+pub(crate) const MOST_PAGE_CODES: usize = 64;
+/// The longest code: a colour's six hexadecimal digits.
+const LONGEST_CODE: usize = 6;
+/// The most codes read from one file: a sheet of every share of the largest set, 16 groups of 16.
+pub const MOST_FILE_CODES: usize = 16 * 16 * MOST_PAGE_CODES;
 
 /// The codes a page of cards prints, as its file keeps them.
 #[derive(Clone, PartialEq, Eq)]
@@ -149,10 +158,18 @@ pub struct Page {
 }
 
 /// The pages of cards that `file`, a PDF, PNG or JPEG of this program's cards, keeps; none for any
-/// other file.
+/// other file, nor for one that keeps more codes than any export writes.
 #[must_use]
 pub fn pages_in(file: &[u8]) -> Vec<Page> {
+    pages_within(file, MOST_FILE_CODES)
+}
+
+/// [`pages_in`] where the file may keep at most `most_codes` codes, as a folder's files share one
+/// such bound: none past it, read no further than a page beyond (AUD-012-SEC005).
+#[must_use]
+pub fn pages_within(file: &[u8], most_codes: usize) -> Vec<Page> {
     let mut pages = Vec::new();
+    let mut codes = 0;
     let mut from = 0;
     while let Some(start) = find(file, PACKET_START.as_bytes(), from) {
         let Some(end) = find(file, PACKET_END.as_bytes(), start) else {
@@ -162,6 +179,10 @@ pub fn pages_in(file: &[u8]) -> Vec<Page> {
         if let Ok(packet) = std::str::from_utf8(&file[start..from])
             && let Some(page) = page_of(packet)
         {
+            codes += page.codes.len();
+            if codes > most_codes {
+                return Vec::new();
+            }
             pages.push(page);
         }
     }
@@ -185,11 +206,16 @@ fn page_of(packet: &str) -> Option<Page> {
     let document = document.to_owned();
     let mut codes = Vec::new();
     let mut from = 0;
+    // A page is refused at the first code past what a sheet holds, before it is kept.
     while let Some((name, end)) = element(packet, "xmpG:swatchName", from) {
         from = end;
         let (number, code) = name.split_once(' ')?;
         let number: usize = number.parse().ok()?;
-        if number == 0 || code.is_empty() || !code.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if codes.len() == MOST_PAGE_CODES
+            || !(1..=MOST_PAGE_CODES).contains(&number)
+            || !(1..=LONGEST_CODE).contains(&code.len())
+            || !code.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
             return None;
         }
         codes.push((number, SecretText::copy_of("printed codes", code)));
@@ -299,16 +325,17 @@ pub struct Found {
 /// document ID, and each set of shares once, by its identifier, in the order first found.
 #[must_use]
 pub fn found_in(files: &[Vec<Page>]) -> Vec<Found> {
-    // Each part by its document or share reference: its numbered codes and what is wrong.
-    type Part<'a> = (String, Vec<(usize, &'a str)>, Option<PrintedError>);
-    // Each backup or set, by its key, then its parts.
+    // Each part's codes by their number, and what is wrong.
+    type Part<'a> = (BTreeMap<usize, &'a str>, Option<PrintedError>);
+    // Each backup or set, with its parts by their document or share reference.
     struct Gathered<'a> {
-        key: String,
         set: Option<String>,
         files: Vec<usize>,
-        parts: Vec<Part<'a>>,
+        parts: BTreeMap<String, Part<'a>>,
     }
     let mut gathered: Vec<Gathered<'_>> = Vec::new();
+    // Where each backup or set lies in `gathered`, by its key.
+    let mut places: BTreeMap<String, usize> = BTreeMap::new();
     for (file, pages) in files.iter().enumerate() {
         for page in pages {
             let set = page
@@ -322,66 +349,54 @@ pub fn found_in(files: &[Vec<Page>]) -> Vec<Found> {
                 || page.document.clone(),
                 |share| format!("{share} {}", page.document),
             );
-            let at = match gathered.iter().position(|found| found.key == key) {
-                Some(at) => at,
-                None => {
-                    gathered.push(Gathered {
-                        key,
-                        set,
-                        files: Vec::new(),
-                        parts: Vec::new(),
-                    });
-                    gathered.len() - 1
-                }
-            };
+            let at = *places.entry(key).or_insert_with(|| {
+                gathered.push(Gathered {
+                    set,
+                    files: Vec::new(),
+                    parts: BTreeMap::new(),
+                });
+                gathered.len() - 1
+            });
             let found = &mut gathered[at];
-            if !found.files.contains(&file) {
+            // Files come in their order: one is new to this backup or set unless it came last.
+            if found.files.last() != Some(&file) {
                 found.files.push(file);
             }
-            let place = match found.parts.iter().position(|(name, _, _)| *name == part) {
-                Some(place) => place,
-                None => {
-                    found.parts.push((part, Vec::new(), None));
-                    found.parts.len() - 1
-                }
-            };
-            let (_, numbered, trouble) = &mut found.parts[place];
+            let (numbered, trouble) = found.parts.entry(part).or_default();
             for (number, code) in &page.codes {
-                match numbered.iter().find(|(known, _)| known == number) {
-                    Some((_, known)) if *known != code.as_str() => {
+                match numbered.entry(*number) {
+                    Entry::Occupied(known) if *known.get() != code.as_str() => {
                         trouble.get_or_insert(PrintedError::Different(*number));
                     }
-                    Some(_) => {}
-                    None => numbered.push((*number, code.as_str())),
+                    Entry::Occupied(_) => {}
+                    Entry::Vacant(slot) => {
+                        slot.insert(code.as_str());
+                    }
                 }
             }
         }
     }
     gathered
         .into_iter()
-        .map(|mut found| {
-            found.parts.sort_by(|a, b| a.0.cmp(&b.0));
-            Found {
-                files: found.files,
-                set: found.set,
-                parts: found
-                    .parts
-                    .into_iter()
-                    .map(|(_, numbered, trouble)| match trouble {
-                        Some(trouble) => Err(trouble),
-                        None => in_order(numbered),
-                    })
-                    .collect(),
-            }
+        .map(|found| Found {
+            files: found.files,
+            set: found.set,
+            parts: found
+                .parts
+                .into_values()
+                .map(|(numbered, trouble)| match trouble {
+                    Some(trouble) => Err(trouble),
+                    None => in_order(&numbered),
+                })
+                .collect(),
         })
         .collect()
 }
 
-/// `numbered`, the codes of one backup or share, in the order of their numbers as a person types
+/// `numbered`, the codes of one backup or share by their numbers, in that order as a person types
 /// them; refused where a number is missing.
-fn in_order(mut numbered: Vec<(usize, &str)>) -> Result<SecretText, PrintedError> {
-    numbered.sort_unstable_by_key(|(number, _)| *number);
-    for (place, (number, _)) in numbered.iter().enumerate() {
+fn in_order(numbered: &BTreeMap<usize, &str>) -> Result<SecretText, PrintedError> {
+    for (place, number) in numbered.keys().enumerate() {
         if *number != place + 1 {
             return Err(PrintedError::Missing(place + 1));
         }
@@ -391,14 +406,10 @@ fn in_order(mut numbered: Vec<(usize, &str)>) -> Result<SecretText, PrintedError
     }
     // One buffer of the whole length at once: a growing one would leave copies behind.
     let shown = |code: &str| code.len() + usize::from(code.len() == 6);
-    let length = numbered
-        .iter()
-        .map(|(_, code)| shown(code) + 1)
-        .sum::<usize>()
-        - 1;
+    let length = numbered.values().map(|code| shown(code) + 1).sum::<usize>() - 1;
     let mut text = SecretBytes::large("printed codes", vec![b' '; length]);
     let mut at = 0;
-    for (_, code) in &numbered {
+    for code in numbered.values() {
         if code.len() == 6 {
             text[at] = b'#';
             at += 1;
@@ -454,5 +465,57 @@ mod tests {
         ] {
             assert!(read_back(&other, None).is_empty(), "{other:?}");
         }
+    }
+
+    // AUD-012-SEC005: a page keeps no more codes than a sheet holds, numbered within it, each no
+    // longer than a colour; a page past that is refused before its codes are kept.
+    #[test]
+    fn a_page_past_the_size_of_a_sheet_is_refused() {
+        let document = document_id(&["01 7684".to_owned()]);
+        let page = |swatches: Vec<(String, String)>| {
+            let kept = Kept {
+                document: document.clone(),
+                share: None,
+                swatches,
+            };
+            pages_in(xmp(&kept).as_bytes())
+        };
+        let codes = |count: usize, last: &str| {
+            (1..=count)
+                .map(|number| {
+                    let code = if number == count { last } else { "7684" };
+                    (format!("{number:02} {code}"), "#000064".to_owned())
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(page(codes(MOST_PAGE_CODES, "7684"))[0].codes.len(), 64);
+        assert_eq!(page(codes(MOST_PAGE_CODES, "000064")).len(), 1);
+        assert!(page(codes(MOST_PAGE_CODES + 1, "7684")).is_empty());
+        assert!(page(codes(3, "0000064")).is_empty());
+        let far = vec![("65 7684".to_owned(), "#000064".to_owned())];
+        assert!(page(far).is_empty());
+    }
+
+    // A file keeps at most the codes its bound allows, MOST_FILE_CODES by itself: one page more,
+    // and none of its pages is kept.
+    #[test]
+    fn a_file_past_its_codes_keeps_none() {
+        let numbered: Vec<String> = (1..=MOST_PAGE_CODES)
+            .map(|number| format!("{number:02} 7684"))
+            .collect();
+        let kept = Kept {
+            document: document_id(&numbered),
+            share: None,
+            swatches: numbered
+                .iter()
+                .map(|code| (code.clone(), "#000064".to_owned()))
+                .collect(),
+        };
+        let page = xmp(&kept);
+        let file = [page.as_bytes(), page.as_bytes(), page.as_bytes()].concat();
+        assert_eq!(pages_within(&file, 3 * MOST_PAGE_CODES).len(), 3);
+        assert!(pages_within(&file, 3 * MOST_PAGE_CODES - 1).is_empty());
+        assert!(pages_within(&file, 0).is_empty());
+        assert_eq!(MOST_FILE_CODES, 16 * 16 * MOST_PAGE_CODES);
     }
 }

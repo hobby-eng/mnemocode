@@ -358,7 +358,7 @@ instance after a `WebAssembly.RuntimeError`. Large secret-bearing result aggrega
 heap owners across exported class returns and destruction: inactive enum payload and padding can
 carry earlier stack bytes even when the logical fields are only protected owners. `EncodedBackup`
 therefore boxes its `Encoding` inside the scrubbed work frame. A secret result leaves as one JS
-string on request; the binding calls `secret::scrub_stack` (safe code over zeroize) after each secret call
+string on request; the binding calls `secret::scrub_stack` after each secret call (secret-protection-core's `clear_stack` on native systems; zeroize's `zeroize_stack` on WebAssembly, where that crate writes nothing)
 (CAP-SSKR-ENGINE-MEMORY-WIPE, generalised). Its size is one named constant set from the deepest
 stack measured over every secret entry, with the measurement and the margin written beside it, as TS
 did for the engine alone (16 KiB, more than five times the 2,936 bytes measured,

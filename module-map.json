@@ -530,6 +530,8 @@
     "export.sskr-render.no-document-at-index": "A retained share document index must be below the descriptor count for every layout.",
     "repair.mode": "repair words asked for in the Original Seedshift, which has none (ADR 0013)",
     "repair.word-count": "repair words for a word count no phrase has (ADR 0013)",
+    "repair.count": "a number of repair words other than 3 or 6, which the binding takes from a page (AUD-012-API002)",
+    "repair.form": "repair words asked for in a form whose codes take none, the colours (AUD-012-API002)",
     "repair.places": "codes of a backup with repair words that are not as many as its words and repair words (ADR 0013)",
     "repair.too-few-readable": "fewer readable codes than the phrase has words, which repair words cannot rebuild (ADR 0013)",
     "repair.unresolved": "codes that agree with no phrase within the repair words' reach (ADR 0013)",
