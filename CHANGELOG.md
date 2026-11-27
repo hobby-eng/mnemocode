@@ -7,7 +7,7 @@
 - A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes (`encode --repair 3|6`; in the menu, a question after Seedshift). Decode puts a few wrong or unreadable codes right with them, without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. It names the places it replaced and filled, and how many codes were left to check the result with. The codes before the repair words are the backup as it would be without them. [README](README.md#repair-words), [design](docs/design/architect/adr/0013-repair-words.md).
 - Saved codes do not say whether they end with repair words: `decode --repair` names them, and the menu asks where the number of codes fits. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names them itself. Colors, shares, cards and patterns take none.
 - The sheet for heirs names the repair words; the manual recovery guide has a helper without dependencies that uses them. The startup self-test checks them against vectors computed independently.
-- In the WebAssembly files, `EncodedBackup.repairCodes` and `repairRecord` write them, `ReadBackup.repaired` with `repairReplaced`, `repairFilled`, `repairRead` and `repairMargin` reads them, and `checkBackup` takes their number as its last argument.
+- In the WebAssembly files, `HeirPage.encodedSheet` takes the number of repair words as its last argument, a refusal of a number of repair words or of a form carries its code (`repair.count`, `repair.form`), `BackupFiles.add` refuses a name that is no text, `EncodedBackup.repairCodes` and `repairRecord` write them, `ReadBackup.repaired` with `repairReplaced`, `repairFilled`, `repairRead` and `repairMargin` reads them, and `checkBackup` takes their number as its last argument.
 
 ### Protection
 
@@ -31,6 +31,7 @@
 ### Reading backups from files
 
 - A card file whose metadata names its share set or its document in another form than MnemoCode writes is not taken for cards: that text was shown in the list of what a folder holds, where a crafted file could send the terminal escape sequences.
+- The cards of all the files of a folder keep at most as many codes as one export writes; past that, a file counts as one that holds nothing MnemoCode reads.
 
 ## 0.2.0
 
