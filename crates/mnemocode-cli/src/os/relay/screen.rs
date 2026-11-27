@@ -20,13 +20,21 @@ const LEAVE_PRIVATE: &[u8] = b"\x1b[?1049l";
 /// Clears the private screen, then leaves it, as terminal.rs does.
 const CLEAR_AND_LEAVE: &[u8] = b"\x1b[2J\x1b[H\x1b[?1049l";
 
-/// Where the filter is in what the worker sent to each stream, and the stream on which the worker
-/// entered the private screen, while it is up.
+/// Where the filter is in what the worker sent to each stream, and whether the private screen is up
+/// on each stream's terminal, standard output's and standard error's, as what reached it set it.
 #[derive(Default)]
 pub(super) struct Screen {
     output: State,
     error: State,
-    private_screen: Option<Stream>,
+    up: [bool; 2],
+}
+
+/// The place of `stream` in [`Screen::up`]; standard input takes no writes.
+const fn slot(stream: Stream) -> usize {
+    match stream {
+        Stream::Error => 1,
+        Stream::Input | Stream::Output => 0,
+    }
 }
 
 /// The filter's place in a stream.
@@ -59,7 +67,13 @@ impl Screen {
         for &byte in bytes {
             step(state, byte, &mut shown);
         }
-        // What passes holds whole sequences only, so the last one tells whether the screen is up.
+        shown
+    }
+
+    /// Records what `shown`, passed on to `stream` whole where `whole`, did to its terminal's
+    /// private screen. What passes holds whole sequences only, so the last one tells; a write that
+    /// failed may have entered it, but is not trusted to have left it.
+    pub(super) fn delivered(&mut self, stream: Stream, shown: &[u8], whole: bool) {
         let last = |sequence: &[u8]| {
             shown
                 .windows(sequence.len())
@@ -67,21 +81,27 @@ impl Screen {
         };
         // None sorts first: entered after the last leave, or with none, means up.
         let (entered, left) = (last(ENTER_PRIVATE), last(LEAVE_PRIVATE));
-        if entered > left {
-            self.private_screen = Some(stream);
-        } else if left.is_some() {
-            self.private_screen = None;
+        let up = &mut self.up[slot(stream)];
+        if entered > left || (!whole && entered.is_some()) {
+            *up = true;
+        } else if whole && left.is_some() {
+            *up = false;
         }
-        shown
     }
 
-    /// What gives the console back from a worker that stopped with the private screen up, on the
-    /// stream that entered it: the screen cleared, so that a phrase shown there does not stay,
-    /// then left.
-    pub(super) fn left_up(&mut self) -> Option<(Stream, &'static [u8])> {
-        self.private_screen
-            .take()
+    /// The streams whose terminal a worker that stopped left with the private screen up, and what
+    /// gives it back: the screen cleared, so that a phrase shown there does not stay, then left.
+    pub(super) fn left_up(&self) -> Vec<(Stream, &'static [u8])> {
+        [Stream::Output, Stream::Error]
+            .into_iter()
+            .filter(|stream| self.up[slot(*stream)])
             .map(|stream| (stream, CLEAR_AND_LEAVE))
+            .collect()
+    }
+
+    /// Records that `stream`'s terminal was given back.
+    pub(super) fn given_back(&mut self, stream: Stream) {
+        self.up[slot(stream)] = false;
     }
 }
 
@@ -247,19 +267,43 @@ mod tests {
     #[test]
     fn a_private_screen_left_up_is_cleared_and_left() {
         let mut screen = Screen::default();
-        let _shown = screen.filter(Stream::Error, b"\x1b[?10");
-        let _shown = screen.filter(Stream::Error, b"49h\x1b[2J\x1b[Hword word");
-        assert_eq!(screen.left_up(), Some((Stream::Error, CLEAR_AND_LEAVE)));
-        assert_eq!(screen.left_up(), None);
-        // Left on the other stream, then entered again in one write: up.
-        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h");
-        let _shown = screen.filter(Stream::Output, b"\x1b[?1049l\x1b[?1049h");
-        assert_eq!(screen.left_up(), Some((Stream::Output, CLEAR_AND_LEAVE)));
-        // A leave inside a string the filter drops leaves nothing.
-        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h\x1b]0;\x1b[?1049l\x07");
-        assert_eq!(screen.left_up(), Some((Stream::Error, CLEAR_AND_LEAVE)));
-        // A worker that left it leaves nothing to give back.
-        let _shown = screen.filter(Stream::Error, b"\x1b[?1049h\x1b[2J\x1b[H\x1b[?1049l");
-        assert_eq!(screen.left_up(), None);
+        // What reaches a terminal, passed through the filter as host.rs passes it.
+        let send = |screen: &mut Screen, stream, bytes: &[u8], whole| {
+            let shown = screen.filter(stream, bytes);
+            screen.delivered(stream, &shown, whole);
+        };
+        send(&mut screen, Stream::Error, b"\x1b[?10", true);
+        send(
+            &mut screen,
+            Stream::Error,
+            b"49h\x1b[2J\x1b[Hword word",
+            true,
+        );
+        assert_eq!(screen.left_up(), [(Stream::Error, CLEAR_AND_LEAVE)]);
+        screen.given_back(Stream::Error);
+        assert!(screen.left_up().is_empty());
+        // AUD-012-SEC003: a leave on standard output leaves standard error's screen up.
+        send(&mut screen, Stream::Error, b"\x1b[?1049h", true);
+        send(&mut screen, Stream::Output, b"\x1b[?1049l", true);
+        assert_eq!(screen.left_up(), [(Stream::Error, CLEAR_AND_LEAVE)]);
+        // A leave that did not reach the terminal is not trusted; a later one that did is.
+        send(
+            &mut screen,
+            Stream::Error,
+            b"\x1b[2J\x1b[H\x1b[?1049l",
+            false,
+        );
+        assert_eq!(screen.left_up(), [(Stream::Error, CLEAR_AND_LEAVE)]);
+        send(
+            &mut screen,
+            Stream::Error,
+            b"\x1b[2J\x1b[H\x1b[?1049l",
+            true,
+        );
+        assert!(screen.left_up().is_empty());
+        // An enter that may have reached it is; a leave inside a string the filter drops is not.
+        send(&mut screen, Stream::Error, b"\x1b[?1049hword", false);
+        send(&mut screen, Stream::Error, b"\x1b]0;\x1b[?1049l\x07", true);
+        assert_eq!(screen.left_up(), [(Stream::Error, CLEAR_AND_LEAVE)]);
     }
 }

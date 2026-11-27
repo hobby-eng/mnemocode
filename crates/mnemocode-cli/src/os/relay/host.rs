@@ -205,7 +205,9 @@ impl Relay<'_> {
             return Err(refused());
         }
         let shown = self.screen.filter(stream, bytes);
-        console::system::write_all(stream, &shown)
+        let written = console::system::write_all(stream, &shown);
+        self.screen.delivered(stream, &shown, written.is_ok());
+        written
     }
 
     /// Gives back the modes saved under `number`; `forget` lets them go after.
@@ -233,8 +235,10 @@ impl Relay<'_> {
     /// Clears and leaves the private screen where a worker that stopped left it up, before main's
     /// messages; a worker that ended well left nothing.
     fn give_back_screen(&mut self) {
-        if let Some((stream, bytes)) = self.screen.left_up() {
-            let _written = console::system::write_all(stream, bytes);
+        for (stream, bytes) in self.screen.left_up() {
+            if console::system::write_all(stream, bytes).is_ok() {
+                self.screen.given_back(stream);
+            }
         }
     }
 
