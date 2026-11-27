@@ -438,13 +438,26 @@ fn repaired(
     let form = given_form(parsed)?
         .or_else(|| Form::of_places(text))
         .unwrap_or_else(|| Form::likely(text));
+    let layout = layout_given(text, form, words, redundancy)?;
+    Ok(BackupReading::repaired(text, mode, form, layout)?)
+}
+
+/// The layout of the codes `text` in `form` that end with the `redundancy` repair words --repair
+/// names: exactly the words, --words where it is given, and the repair words; refused where their
+/// count fits no phrase. The command line and the private screen read --repair alike.
+pub(crate) fn layout_given(
+    text: &str,
+    form: Form,
+    words: Option<usize>,
+    redundancy: Redundancy,
+) -> Result<Layout, Stop> {
     let places = form.places(text)?.len();
     let words = words.unwrap_or_else(|| places.saturating_sub(redundancy.words()));
     let layout = Layout { words, redundancy };
     if !WORD_COUNTS.contains(&words) || places != layout.codes() {
         return Err(GivenError::RepairCount(places).into());
     }
-    Ok(BackupReading::repaired(text, mode, form, layout)?)
+    Ok(layout)
 }
 
 /// What the repair words of a backup did: the places replaced and filled, and what was left to

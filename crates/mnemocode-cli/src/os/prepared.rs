@@ -237,7 +237,8 @@ pub(super) fn reserved_file(path: &Path) -> Result<Option<File>, FileError> {
     Ok(Some(copy))
 }
 
-/// Whether the file reserved at `path` is still the one made, as checked again once it is written.
+/// Whether the file reserved or the folder made at `path` is still the one made, as checked again
+/// once it is written, and before what a failed save made in a folder is removed.
 pub(super) fn still_reserved(path: &Path) -> bool {
     prepared()
         .iter()
@@ -360,7 +361,7 @@ pub(crate) fn remove_unused() -> Vec<Left> {
 }
 
 /// [`remove_unused`] for what was made at a path that `within` takes; the rest stays recorded.
-fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> {
+pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> {
     let taken: Vec<Prepared> = {
         let mut list = prepared();
         let (taken, kept) = std::mem::take(&mut *list)

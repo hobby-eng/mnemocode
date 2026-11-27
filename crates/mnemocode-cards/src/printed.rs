@@ -22,8 +22,9 @@ const BACKUP_GROUP: &str = "Card colours";
 const SHARE_GROUP: &str = "Series ";
 const PACKET_START: &str = "<x:xmpmeta";
 const PACKET_END: &str = "</x:xmpmeta>";
-/// The most codes a page keeps, and the highest number of one: a sheet's cards, the most there are.
-const MOST_PAGE_CODES: usize = crate::sheet::MAX_SHEET_CARDS;
+/// The most codes a page keeps, and the highest number of one: a sheet's cards, the most there are
+/// (`sheet::MAX_SHEET_CARDS`, which templates.rs checks it against).
+pub(crate) const MOST_PAGE_CODES: usize = 64;
 /// The longest code: a colour's six hexadecimal digits.
 const LONGEST_CODE: usize = 6;
 /// The most codes read from one file: a sheet of every share of the largest set, 16 groups of 16.
