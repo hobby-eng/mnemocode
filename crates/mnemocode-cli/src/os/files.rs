@@ -387,6 +387,38 @@ pub(crate) fn read_bounded(
 /// each was made with; an exit at once removes them ([`remove_left`]).
 static TEMPORARY: Mutex<Vec<(PathBuf, Option<Identity>)>> = Mutex::new(Vec::new());
 
+/// What this program made, each path with the identity it was made with.
+type MadeHere = Vec<(PathBuf, Option<Identity>)>;
+
+/// The folder made before the seed phrase that a save fills in place, and what this program made
+/// in it: what a failed or cancelled save removes, leaving what another program put there
+/// (AUD-012-FUN004).
+static FILLING: Mutex<Option<(PathBuf, MadeHere)>> = Mutex::new(None);
+
+/// Records `path`, just made, where it lies in the folder being filled.
+fn made_while_filling(path: &Path) {
+    if let Ok(mut filling) = FILLING.lock()
+        && let Some((folder, made)) = filling.as_mut()
+        && path.parent() == Some(folder.as_path())
+    {
+        made.push((path.to_path_buf(), identity_of(path)));
+    }
+}
+
+/// Removes from `folder` what this program made in it, each while it is still the one made, and
+/// nothing once `folder` is no longer the one made before the seed phrase.
+fn remove_made(folder: &Path, made: &[(PathBuf, Option<Identity>)]) -> io::Result<()> {
+    if !super::prepared::still_reserved(folder) {
+        return Ok(());
+    }
+    for (path, identity) in made {
+        if identity.is_some() && identity_of(path) == *identity {
+            remove_any(path)?;
+        }
+    }
+    Ok(())
+}
+
 /// What tells a folder from another one made at its path since: its device and inode on Unix,
 /// its creation time on Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -529,10 +561,12 @@ pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new().mode(0o700).create(path)
+        fs::DirBuilder::new().mode(0o700).create(path)?;
     }
     #[cfg(not(unix))]
-    fs::DirBuilder::new().create(path)
+    fs::DirBuilder::new().create(path)?;
+    made_while_filling(path);
+    Ok(())
 }
 
 /// A new file at `path` that only its owner may read; fails where something is there already.
@@ -544,7 +578,9 @@ pub(super) fn private_file(path: &Path) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path)
+    let file = options.open(path)?;
+    made_while_filling(path);
+    Ok(file)
 }
 
 /// Writes `bytes` as a new file at `path` that only its owner may read; fails where something is
@@ -652,24 +688,19 @@ fn publish_staged_file(
     }
     let published = stop_if_signalled().and_then(|()| match fs::hard_link(&temporary, path) {
         Ok(()) => Ok(()),
-        Err(error) if no_hard_links(&error) => {
-            new_private_file(path, &[])?;
-            fs::rename(&temporary, path).map_err(|renamed| {
-                // The reservation was made just above with create_new: this program's own.
-                match fs::remove_file(path) {
-                    Ok(()) => FileError::System(renamed),
-                    Err(_) => FileError::FailedSaveLeftReservation {
-                        reservation: path.to_path_buf(),
-                        cause: Box::new(FileError::System(renamed)),
-                    },
-                }
-            })
-        }
+        Err(error) if no_hard_links(&error) => match rename_new(&temporary, path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                over_reservation(&temporary, path)
+            }
+            Err(error) => Err(FileError::System(error)),
+        },
         Err(error) => Err(FileError::System(error)),
     });
     if let Err(failure) = published {
         return Err(after_failed_staging(&staging, failure));
     }
+    made_while_filling(path);
     // A folder made for files before the seed phrase holds one now.
     super::prepared::mark_saved(parent, true);
     remove_staging(&staging, false)
@@ -678,6 +709,32 @@ fn publish_staged_file(
             saved: path.to_path_buf(),
             staging,
         })
+}
+
+/// Moves the staged `temporary` to `path` where neither a hard link nor a rename refuses a taken
+/// name: an empty file made here with create_new reserves it, the rename takes it only while it is
+/// still that file, and a failed rename removes it only then. A name swapped between that check and
+/// the rename is not seen (SECURITY.md).
+fn over_reservation(temporary: &Path, path: &Path) -> Result<(), FileError> {
+    drop(private_file(path)?);
+    let made = identity_of(path);
+    let still_own = || made.is_some() && identity_of(path) == made;
+    if !still_own() {
+        return Err(FileError::ReservationGone);
+    }
+    fs::rename(temporary, path).map_err(|renamed| {
+        let failure = FileError::System(renamed);
+        if !still_own() {
+            return failure;
+        }
+        match fs::remove_file(path) {
+            Ok(()) => failure,
+            Err(_) => FileError::FailedSaveLeftReservation {
+                reservation: path.to_path_buf(),
+                cause: Box::new(failure),
+            },
+        }
+    })
 }
 
 /// A new folder of an export, claimed before anything secret is read and published afterwards
@@ -836,8 +893,53 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Renames `from` to `to` with renamex_np's RENAME_EXCL, never over something at `to`
+/// (AlreadyExists); Unsupported where the file system cannot refuse a taken name so.
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "renamex_np is a system call that std does not offer (RUST-07: the CLI's os module only)"
+)]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let from = CString::new(from.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    let to = CString::new(to.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    // SAFETY: both paths are C strings that live for the call.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOTSUP) => Err(io::ErrorKind::Unsupported.into()),
+        _ => Err(error),
+    }
+}
+
+/// Renames `from` to `to` with MoveFileExW, which without MOVEFILE_REPLACE_EXISTING never replaces
+/// what is at `to` (AlreadyExists).
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "MoveFileExW is a system call that std offers only with replacing (RUST-07: the CLI's \
+              os module only)"
+)]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
+    let (from, to) = (wide(from), wide(to));
+    // SAFETY: both names are NUL-terminated and live for the call; flags 0 replace nothing.
+    let moved = unsafe {
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
+    };
+    if moved == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Elsewhere the files are moved into a new folder made at `to`.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn rename_new(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -854,22 +956,31 @@ fn move_staged(staging: &Path, target: &Path) -> Result<(), FileError> {
 
 /// Fills `target`, a new private folder made before the seed phrase, in place: `write` writes into
 /// it, so that nothing moves between folders, which a kernel's oldest Landlock refuses. What a
-/// failed or cancelled save wrote is removed again; the folder stays for the end of the command
-/// ([`super::prepared::remove_unused`]).
+/// failed or cancelled save made is removed again, and only that; the folder stays for the end of
+/// the command ([`super::prepared::remove_unused`]).
 fn fill_prepared_folder<T>(
     target: &Path,
     write: impl FnOnce(&Path) -> Result<(T, bool), FileError>,
 ) -> Result<T, FileError> {
-    let result = write(target).and_then(|(result, proceed)| {
+    if let Ok(mut filling) = FILLING.lock() {
+        *filling = Some((target.to_path_buf(), Vec::new()));
+    }
+    let written = write(target);
+    let made = FILLING
+        .lock()
+        .ok()
+        .and_then(|mut filling| filling.take())
+        .map_or_else(Vec::new, |(_, made)| made);
+    let result = written.and_then(|(result, proceed)| {
         if proceed {
             stop_if_signalled()?;
             super::prepared::mark_saved(target, true);
         } else {
-            empty_folder(target)?;
+            remove_made(target, &made)?;
         }
         Ok(result)
     });
-    result.map_err(|failure| match empty_folder(target) {
+    result.map_err(|failure| match remove_made(target, &made) {
         Ok(()) => failure,
         Err(_) => FileError::FailedSaveLeftCopy {
             staging: target.to_path_buf(),
@@ -878,18 +989,57 @@ fn fill_prepared_folder<T>(
     })
 }
 
-/// Removes everything in `folder`, which stays.
-fn empty_folder(folder: &Path) -> io::Result<()> {
-    for entry in fs::read_dir(folder)? {
-        remove_any(&entry?.path())?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use mnemocode::refusal::Refusal;
+
+    // AUD-012-FUN004: a save into a folder made for it that fails removes what it made there, and
+    // leaves what another program put there.
+    #[test]
+    fn a_failed_save_into_a_prepared_folder_leaves_what_others_put_there() {
+        in_temporary_folder("mnemocode-filled-", |folder| {
+            let target = folder.join("cards");
+            super::super::prepared::prepare_folder(&target, None).unwrap();
+            let failed: Result<(), FileError> =
+                publish_new_folder(&target, ".mnemocode-cards-", "cards", |into| {
+                    publish_new_file(&into.join("01.pdf"), b"public card")?;
+                    fs::write(into.join("other.txt"), b"another program's").unwrap();
+                    Err(FileError::System(io::ErrorKind::Other.into()))
+                });
+            assert!(failed.is_err());
+            assert!(!target.join("01.pdf").exists());
+            assert_eq!(
+                fs::read(target.join("other.txt")).unwrap(),
+                b"another program's"
+            );
+            let _kept =
+                super::super::prepared::remove_unused_within(|path| path.starts_with(folder));
+        })
+        .unwrap();
+    }
+
+    // AUD-012-FUN005: the rename that publishes a file never replaces one at its name, nor does the
+    // reservation where no such rename is offered.
+    #[test]
+    fn the_rename_of_a_save_never_replaces_a_taken_name() {
+        in_temporary_folder("mnemocode-rename-", |folder| {
+            let (staged, taken) = (folder.join("staged"), folder.join("taken"));
+            fs::write(&staged, b"new").unwrap();
+            fs::write(&taken, b"another program's").unwrap();
+            assert_eq!(
+                rename_new(&staged, &taken).unwrap_err().kind(),
+                io::ErrorKind::AlreadyExists
+            );
+            assert!(over_reservation(&staged, &taken).is_err());
+            assert_eq!(fs::read(&taken).unwrap(), b"another program's");
+            let free = folder.join("free");
+            over_reservation(&staged, &free).unwrap();
+            assert_eq!(fs::read(&free).unwrap(), b"new");
+            assert!(!staged.exists());
+        })
+        .unwrap();
+    }
 
     #[cfg(unix)]
     #[test]
