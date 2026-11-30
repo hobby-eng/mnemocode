@@ -26,11 +26,11 @@ pub use pages::any_lock_refused;
 
 use crate::refusal::Refusal;
 
-/// The bytes of the stack that [`scrub_stack`] overwrites, secret-protection-core's: the deepest
-/// secret entry, the QR reader, leaves data some 77 KiB down, so this keeps about two thirds more.
-/// The `wasm` gate measures every self-check row on each build and refuses one that reaches this
-/// size (ARCHITECTURE.md §6).
-pub const STACK_SCRUB_BYTES: usize = secret_protection_core::CLEARED_STACK_BYTES;
+/// The bytes of the stack that [`scrub_stack`] overwrites: the deepest secret entry, the hidden QR
+/// reader, leaves data some 149 KiB down, where reed-solomon-core's own clearing of 128 KiB below
+/// its frame ends, so this keeps about two thirds more. The `wasm` gate measures every self-check
+/// row on each build and refuses one that reaches this size (ARCHITECTURE.md §6).
+pub const STACK_SCRUB_BYTES: usize = 256 * 1024;
 
 /// A secret did not fit the buffer reserved for it: the reserved size was computed too small.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,14 +423,14 @@ pub fn equal_bytes(left: &[u8], right: &[u8]) -> bool {
 
 /// Overwrites [`STACK_SCRUB_BYTES`] of the stack below the caller, where the calls it made left
 /// copies that their owners never wiped (the bip39 crate's PBKDF2 pads, HMAC states and returned
-/// arrays), with secret-protection-core's `clear_stack`. Only what lies below the caller is
-/// reached: the work must run in a function that is never inlined into it, as the binding's
-/// `after_secret` runs it (ARCHITECTURE.md §6). On WebAssembly that crate writes nothing, as it
-/// cannot tell how much stack lies below; the binding's stack is known and the `wasm` gate checks
-/// it, so zeroize's `zeroize_stack` writes it there.
+/// arrays), with secret-protection-core's `clear_stack_bytes`, which stops above the stack's end.
+/// Only what lies below the caller is reached: the work must run in a function that is never
+/// inlined into it, as the binding's `after_secret` runs it (ARCHITECTURE.md §6). On WebAssembly
+/// zeroize's `zeroize_stack` writes one array of zeros instead: that crate's clearing leaves the
+/// bookkeeping of its own frames at its bottom, which the `wasm` gate would find past the scrub.
 pub fn scrub_stack() {
     #[cfg(not(target_arch = "wasm32"))]
-    secret_protection_core::clear_stack();
+    secret_protection_core::clear_stack_bytes(STACK_SCRUB_BYTES);
     #[cfg(target_arch = "wasm32")]
     zeroize::zeroize_stack::<STACK_SCRUB_BYTES>();
 }

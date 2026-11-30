@@ -51,10 +51,10 @@ mnemocode-cards = { path = "crates/mnemocode-cards", default-features = false }
 mnemocode-embroidery = { path = "crates/mnemocode-embroidery" }
 # Text
 unicode-normalization = "=0.1.26"
-unicode-properties = { version = "=0.1.4", default-features = false, features = [
+unicode-properties = { version = "=0.1.5", default-features = false, features = [
   "general-category",
 ] }
-unicode-script = "=0.5.8"
+unicode-script = "=0.5.9"
 # BIP39: words, lists, checksum, entropy and seed (owner, 2026-10-27: no own BIP39 code)
 bip39 = { version = "=3.0.0", default-features = false, features = [
   "zeroize",
@@ -63,7 +63,7 @@ bip39 = { version = "=3.0.0", default-features = false, features = [
 # Hashes and MAC (one RustCrypto generation)
 # The zeroize features of the hashes, MACs and ciphers wipe their states and keys when they are
 # dropped (CORE-24).
-sha2 = { version = "=0.11.1", default-features = false, features = ["zeroize"] }
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
 hmac = { version = "=0.13.0", features = ["zeroize"] }
 ripemd = { version = "=0.2.0", default-features = false }
 sha3 = { version = "=0.12.0", default-features = false }
@@ -96,7 +96,7 @@ zune-jpeg = "=0.5.15"
 image-webp = "=0.2.4"
 # Cards: PDF, fonts, raster, colour maths
 pdf-writer = "=0.15.0"
-skrifa = "=0.49.0"
+skrifa = "=0.50.0"
 subsetter = { version = "=0.2.6", default-features = false }
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd"] }
 libm = "=0.2.16"
@@ -104,10 +104,10 @@ libm = "=0.2.16"
 zeroize = { version = "=1.9.2", features = ["zeroize_derive"] }
 # The protections of a process that holds a secret, and its secret memory: isolation, locked and
 # wiped buffers, workers. The program's main protection.
-secret-protection-core = "=0.2.0"
+secret-protection-core = "=0.3.1"
 # Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), and each
 # block of a hidden QR record.
-reed-solomon-core = "=0.2.0"
+reed-solomon-core = "=0.3.0"
 # Host services
 getrandom = "=0.4.3"
 libc = "=0.2.191"
