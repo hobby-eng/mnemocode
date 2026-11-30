@@ -858,6 +858,13 @@ fn publish_folder_if<T>(
     })
 }
 
+/// `path` as a C string for a system call; a path with a NUL byte cannot be one.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn c_path(path: &Path) -> io::Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
+}
+
 /// Renames `from` to `to`, never over something at `to` (AlreadyExists); Unsupported where the
 /// file system cannot refuse a taken name so.
 #[cfg(target_os = "linux")]
@@ -867,10 +874,7 @@ fn publish_folder_if<T>(
               CLI's os module only)"
 )]
 fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let from = CString::new(from.as_os_str().as_bytes()).map_err(io::Error::other)?;
-    let to = CString::new(to.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    let (from, to) = (c_path(from)?, c_path(to)?);
     // SAFETY: both paths are C strings that live for the call.
     let done = unsafe {
         libc::renameat2(
@@ -901,10 +905,7 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     reason = "renamex_np is a system call that std does not offer (RUST-07: the CLI's os module only)"
 )]
 fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let from = CString::new(from.as_os_str().as_bytes()).map_err(io::Error::other)?;
-    let to = CString::new(to.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    let (from, to) = (c_path(from)?, c_path(to)?);
     // SAFETY: both paths are C strings that live for the call.
     if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
         return Ok(());
