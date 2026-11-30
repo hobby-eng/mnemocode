@@ -358,7 +358,7 @@ instance after a `WebAssembly.RuntimeError`. Large secret-bearing result aggrega
 heap owners across exported class returns and destruction: inactive enum payload and padding can
 carry earlier stack bytes even when the logical fields are only protected owners. `EncodedBackup`
 therefore boxes its `Encoding` inside the scrubbed work frame. A secret result leaves as one JS
-string on request; the binding calls `secret::scrub_stack` after each secret call (secret-protection-core's `clear_stack` on native systems; zeroize's `zeroize_stack` on WebAssembly, where that crate writes nothing)
+string on request; the binding calls `secret::scrub_stack` after each secret call (secret-protection-core's `clear_stack_bytes` on native systems; zeroize's `zeroize_stack` on WebAssembly, one array of zeros, where that crate's clearing would leave the bookkeeping of its own frames at its bottom)
 (CAP-SSKR-ENGINE-MEMORY-WIPE, generalised). Its size is one named constant set from the deepest
 stack measured over every secret entry, with the measurement and the margin written beside it, as TS
 did for the engine alone (16 KiB, more than five times the 2,936 bytes measured,
@@ -366,9 +366,10 @@ did for the engine alone (16 KiB, more than five times the 2,936 bytes measured,
 self-check, the known answers of each part's secret work on public data (the bip39 crate's seed,
 k256, scrypt, the QR reader, and with their increments the searches and card drawing), run in the
 test profile on a painted stack, and a row that leaves data as deep as the scrub reaches is
-refused; the QR reader goes deepest, some 77 KiB against 128 KiB. Zeros are no data: the share
-engine scrubs by itself, so that its own depth does not show, and whatever it leaves past the
-scrub's reach still does. The scrub also removes the crate's stack copies (entropy bits, PBKDF2 pads
+refused; the hidden QR reader goes deepest, some 149 KiB against 256 KiB, as reed-solomon-core
+clears 128 KiB below its own frame and leaves that clearing's bookkeeping at the bottom. Zeros are
+no data: the share engine scrubs by itself, so that its own depth does not show, and whatever it
+or reed-solomon-core leaves past the scrub's reach still does. The scrub also removes the crate's stack copies (entropy bits, PBKDF2 pads
 and HMAC states, returned arrays), which it never wipes. A page wipes the `Uint8Array`s it passes
 (WEB-04). The test is the B-WIPE scan of `memory.buffer` (GATES `wasm`). One instance tells each
 secret that `probeEntries` meets; in a second, it calls the Rust function behind every secret entry

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use wasmi::{Caller, Engine, Instance, Memory, Module, Store};
 
 use super::{
-    Object, PAINT, Page, RANDOM_SEARCHED, data_depth, number_of, painted_stack, random_bytes,
+    Object, PAINT, Page, RANDOM_SEARCHED, data_depth, painted_stack, random_bytes, scrub_bytes,
     started, string_at, wasm_error,
 };
 use crate::Failure;
@@ -384,7 +384,7 @@ pub(super) fn entry_problems(
     secrets.push(Secret::Bytes(ENTRY_DATE_BYTES.to_vec()));
     let (mut store, instance, memory) = started(engine, module, glue, malloc)?;
     let parts = Parts::of(&secrets, memory.data(&store));
-    let scrub = number_of(&mut store, &instance, "probeScrubBytes")?;
+    let scrub = scrub_bytes(&mut store, &instance)?;
     let stack = painted_stack(&mut store, &instance, &memory)?;
     store.data_mut().watch = Some(Watch::new(parts, stack.clone(), scrub));
     let lists = told.lists.join("\n");
