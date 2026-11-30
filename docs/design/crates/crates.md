@@ -120,10 +120,10 @@ gives the decisions, the evidence and what is open.
    fit" refusals; without the ligatures a width is the sum of
    the characters' advances, a difference the card parity level covers (PLAN).
 7. **Unicode**: NFKD and NFC from unicode-normalization 0.1.26 (Unicode 18.0.0,
-   `src/tables.rs:18`), as the owner wants. Properties from unicode-properties 0.1.4 and
-   unicode-script 0.5.8 (Unicode 17.0.0), the version Node.js 26.12.1 uses today (ICU 78.3,
-   Unicode 17.0, `process.versions`), so the card text rules and safe display refuse what the TS
-   refuses.
+   `src/tables.rs:18`), as the owner wants. Properties from unicode-properties 0.1.5 and
+   unicode-script 0.5.9, of the same Unicode 18.0.0. They were held at 0.1.4 and 0.5.8, Unicode
+   17.0.0, so that the card text rules refused what the TS did on Node.js 26.12.1; with the TS
+   retired, every table is of one version.
 8. **Protections, memory, terminal and signals are mhfe's own code** over libc 0.2.191 and
    windows-sys 0.61.2, with no wrapper crate (nix, rustix, landlock, seccompiler, crossterm,
    ctrlc). Gaps against the TS that mhfe's code does not cover yet: macOS `sandbox_init` (not
@@ -244,7 +244,7 @@ are in `crates.json`.
 | ----------------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | BIP39 lists, lookup, words, entropy, seed             | @scure/bip39 + own               | bip39 3.0.0 (zeroize, chinese-traditional)                                                                | decision 2                                                 |
 | NFKD, NFC                                             | `String.normalize` (Unicode 17)  | unicode-normalization 0.1.26                                                                              | decision 7                                                 |
-| Unicode properties, cell widths                       | JS `\p{}`, own ranges            | unicode-properties 0.1.4, unicode-script 0.5.8, own constants                                             | decision 7                                                 |
+| Unicode properties, cell widths                       | JS `\p{}`, own ranges            | unicode-properties 0.1.5, unicode-script 0.5.9, own constants                                             | decision 7                                                 |
 | PBKDF2-HMAC-SHA512                                    | host (OpenSSL)                   | bip39 3.0.0 `to_seed_normalized`                                                                          | decision 2; 1.10 ms per seed natively, 1.61 ms in WASM     |
 | Hashes, HMAC                                          | @noble/hashes, OpenSSL           | sha2, hmac, ripemd, sha3                                                                                  | decision 1                                                 |
 | BIP32, SLIP-132                                       | @scure/bip32                     | own code from `mhfe/src/wallet.rs`                                                                        | bip32 0.6.0 brings 38 crates and sha2 0.10                 |

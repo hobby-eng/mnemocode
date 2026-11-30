@@ -26,7 +26,7 @@ const REFUSAL_MESSAGE: &str = "A piece needs a whole width of at least 1.";
 const ROW_SEED: &[u8] = b"\x5e\xb0\x0b\xbd\xdc\xf0\x69\x08\x48\x89\xa8\xab\x91\x55\x56\x81\x65\xf5\xc4\x53\xcc\xb8\x5e\x70\x81\x1a\xae\xd6\xf6\xda\x5f\xc1";
 /// The stack below an entry that is painted before a row: within the 1 MiB stack of a wasm32 file,
 /// and twice the scrub's reach, so that a row past it shows.
-const PAINTED_BYTES: usize = 256 * 1024;
+const PAINTED_BYTES: usize = 512 * 1024;
 const PAINT: u8 = 0xa5;
 /// The glue's slot of undefined.
 const UNDEFINED_SLOT: i32 = 1024;
@@ -622,6 +622,18 @@ fn painted_stack(
     Ok(bottom..top)
 }
 
+/// How far the scrub of `after_secret` reaches: at most half the painted stack, so that data past
+/// it lies on paint and shows.
+fn scrub_bytes(store: &mut Store<Page>, instance: &Instance) -> Result<usize, Failure> {
+    let scrub = number_of(store, instance, "probeScrubBytes")?;
+    if scrub.saturating_mul(2) > PAINTED_BYTES {
+        return Err(Failure(format!(
+            "the scrub reaches {scrub} bytes, more than half the {PAINTED_BYTES} painted"
+        )));
+    }
+    Ok(scrub)
+}
+
 /// What the export `entry` gives, a number.
 fn number_of(store: &mut Store<Page>, instance: &Instance, entry: &str) -> Result<usize, Failure> {
     let number = instance
@@ -640,7 +652,7 @@ fn row_problems(
     instance: &Instance,
     memory: &Memory,
 ) -> Result<Vec<String>, Failure> {
-    let scrub = number_of(store, instance, "probeScrubBytes")?;
+    let scrub = scrub_bytes(store, instance)?;
     let count = number_of(store, instance, "probeRowCount")?;
     let row = instance
         .get_typed_func::<i32, i32>(&*store, "probeRow")
