@@ -18,7 +18,7 @@ then parses its options, opens its output folders, applies the system protection
 before any thread (Linux: no_new_privs,
 seccomp with TSYNC, Landlock on the parent folder of each output from ABI 2, a missing parent made first, none on
 ABI 1 for a command that saves; macOS: Seatbelt;
-Windows: DLL search order, WER, a job with the memory cap), reads every one back, runs the startup
+Windows: DLL search order, WER; the memory cap comes with the isolation), reads every one back, runs the startup
 self-test, and only then asks for a secret. It refuses only when the core-dump protection does not
 read back or a tracer is attached on Linux; everything else is reported on
 the Protection line and in the self-test. Apart from the protections, a command whose result is

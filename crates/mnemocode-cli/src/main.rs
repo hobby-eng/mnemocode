@@ -1,8 +1,8 @@
 //! The `mnemocode` executable: the command line and the start menu over the libraries; process
 //! protections, terminal and files live in `os` (ARCHITECTURE.md §5).
 //!
-//! Order of a run: inherited descriptors closed and the memory cap first; outputs checked and their
-//! folders made, then the isolation, before the seed phrase is asked.
+//! Order of a run: inherited descriptors closed first; outputs checked and their folders made, then
+//! the isolation with its memory cap, before the seed phrase is asked.
 
 mod args;
 mod commands;
