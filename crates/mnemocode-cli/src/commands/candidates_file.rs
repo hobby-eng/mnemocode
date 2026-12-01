@@ -25,7 +25,7 @@ use crate::args::{Parsed, is_on, option_label, value};
 use crate::gate::Stop;
 use crate::input::{read_input_path, secret_ask};
 use crate::os::{self, SystemRandom};
-use crate::output::{check_new_file, discard_renamed, shown_path};
+use crate::output::{check_new_file, discard_renamed, resolved, shown_path};
 use crate::terminal::{
     Choice, Chosen, LineQuestion, ListQuestion, NoticeKind, ask_line, choose, lasting_warning,
     notice, on_private_screen, saved,
@@ -245,7 +245,12 @@ impl CandidatesFile {
             }
             return Ok(None);
         };
-        check_new_file(path, false)?;
+        // A file that the outputs reserved before the secret was checked then and is this command's
+        // own (main.rs), where the isolation may no longer let its folder be looked at for
+        // writing; any other must be new.
+        if !os::is_reserved(&resolved(path)) {
+            check_new_file(path, false)?;
+        }
         let mut gate = Gate::new();
         let protection = protection_of(parsed, &mut gate)?;
         Ok(Some(Self {
