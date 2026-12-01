@@ -16,6 +16,8 @@
 - On macOS a command started as the first program of a terminal session, as by tmux or `ssh -t host mnemocode`, runs in a copy of the program, which can give up the terminal.
 - On macOS the program gives up its controlling terminal at start, and the executables are signed with the hardened runtime, without which macOS does not keep other programs out of its memory.
 - Every secret is kept in secret-protection-core's buffers: bytes and text, the dates and word numbers a command keeps, which lay on the heap with their pages locked, and large ones such as a drawn page, a card document or an answer typed at length, which lay on the heap or in an ordinary work area. Each has pages of its own, on Linux in the kernel's secret memory where it gives it, locked where the lock budget holds them and kept out of core dumps and child processes where the system allows. The zeroing allocator is that crate's too, and the library has no unsafe code left.
+- secret-protection-core also closes the descriptors a launcher left open and reads the table back: one still open, or one whose state cannot be read, stops the command before the secret. It sets the memory cap on Linux and Windows as the command isolates itself, and the cap is now required. On macOS the isolation also checks that the controlling terminal was given up.
+- The swap warning comes from secret-protection-core too: where the control group forbids the program to swap, it speaks of hibernation instead, which still writes memory to an unencrypted swap area.
 
 ### Libraries
 

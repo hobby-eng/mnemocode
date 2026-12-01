@@ -18,14 +18,19 @@ who carries them out changed:
   L-SECCOMP-EXEC, L-LANDLOCK-WRITES, L-LANDLOCK-SCOPES), the macOS sandbox, which now denies by
   default, the Windows mitigation policies and DLL search (W-MITIGATIONS, W-DLL-SEARCH), secret
   pages (L-MLOCK, M-MLOCK, W-VIRTUALLOCK, L-MEMFD-SECRET, L-WIPEONFORK), and the census of open
-  descriptors and shared memory before the secret.
-- Still the program's own: the memory cap (L-RLIMIT-DATA, W-JOB-MEMORY), the swap check
-  (L-SWAP-CHECK), the fresh process of each menu task (N-FRESH-PROCESS), the zeroing allocator,
-  and three steps added that day: descriptors inherited from the launcher closed at start, an
-  AppImage's own kept open for reading and named to the census (`os/inherited.rs`); the
-  controlling terminal given up on macOS at start, read back by /dev/tty no longer opening
-  (M-NO-TERMINAL, `os/macos.rs`), which the sandbox does not cover, the first program of a session
-  running its command in a copy of itself, as it cannot give the terminal up; and on Windows the whole secret
+  descriptors and shared memory before the secret. Since 2026-12-01 (secret-protection-core 0.3)
+  also: the memory cap, set by the isolation and required (`limit_memory`, L-RLIMIT-DATA,
+  W-JOB-MEMORY); the swap check, which also tells a control group that forbids swap and then
+  speaks of hibernation (`unencrypted_swap`, `swap_forbidden`, L-SWAP-CHECK); the zeroing
+  allocator and the pages of typed and large secrets; descriptors inherited from the launcher closed
+  at start and read back, an AppImage's own kept open for reading and named to the census
+  (`close_inherited`, `os/inherited.rs`); and on macOS the controlling terminal checked as given up
+  (`leave_terminal`, `NoControllingTerminal` required).
+- Still the program's own: the fresh process of each menu task (N-FRESH-PROCESS); the controlling
+  terminal given up on macOS at start already, before the menu, read back by /dev/tty no longer
+  opening (M-NO-TERMINAL, `os/macos.rs`), which the sandbox does not cover, the first program of a
+  session running its command in a copy of itself, as it cannot give the terminal up; on Linux the
+  terminal stays, as the filter refuses typing into it and Ctrl+C and Ctrl+Z keep working; and on Windows the whole secret
   command run in an AppContainer worker that the program answers for console and files
   (`os/relay.rs`), as a Windows process cannot keep itself off the network and the files.
 
@@ -77,7 +82,8 @@ who carries them out changed:
    list at its largest, about 0.6 GiB, and the largest card export) plus a quarter, rounded up to
    a multiple of 64 MiB (about 0.7 GiB if the list is the heaviest); a test runs that operation
    under it (owner, 2026-10-27). macOS enforces neither
-   limit reliably and gets none.
+   limit reliably and gets none. Since 2026-12-01 secret-protection-core sets the cap at the
+   isolation (`Options::limit_memory`), and the strict check requires it.
 6. **Crash reporting.** On Linux, dumpable read back as 0 makes the kernel drop every dump before
    it reads `core_pattern`, piped ones included (https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/fs/coredump.c?h=v6.8#n553; copies in skeptic `round3/`), so no handler
    is read or named. On Windows the line names an administrator's `LocalDumps` setting.
@@ -105,7 +111,7 @@ who carries them out changed:
 | Linux     | `L-CORE-LIMIT` setrlimit(RLIMIT_CORE, 0)                                                                                                                                                       | getrlimit · refuse secrets                               |
 | Linux     | `L-DUMPABLE` prctl(PR_SET_DUMPABLE, 0): stops ptrace, /proc/PID/mem, process_vm_readv by the same user                                                                                         | PR_GET_DUMPABLE after the last step · refuse secrets     |
 | Linux     | `L-TRACER` TracerPid in /proc/self/status                                                                                                                                                      | the reading · refuse secrets                             |
-| Linux     | `L-MLOCK` mlock with locks counted per page (ADR 0003)                                                                                                                                         | mlock result, startup probe naming RLIMIT_MEMLOCK · warn |
+| Linux     | `L-MLOCK` secret-protection-core's pages, locked (ADR 0003)                                                                                                                                    | mlock result, startup probe naming RLIMIT_MEMLOCK · warn |
 | Linux     | `L-SWAP-CHECK` /proc/swaps to dm-crypt; zram only without `backing_dev`; names hibernation                                                                                                     | the reading, "cannot tell" when unreadable · warn        |
 | Linux     | `L-RLIMIT-DATA` the memory cap                                                                                                                                                                 | getrlimit · report                                       |
 | Linux     | `L-NO-NEW-PRIVS`                                                                                                                                                                               | PR_GET_NO_NEW_PRIVS · report, skip seccomp and Landlock  |

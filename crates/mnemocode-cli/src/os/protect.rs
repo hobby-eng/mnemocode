@@ -2,11 +2,11 @@
 //! isolation is the main one, at its strongest: core dumps, other programs reading the memory,
 //! sockets, file changes and the rest. MnemoCode adds only what that crate does not do:
 //!
-//! - [`Protection::start`], first in `main`: descriptors inherited from the launcher closed, the
-//!   memory cap, and on macOS the controlling terminal given up;
+//! - [`Protection::start`], first in `main`: descriptors inherited from the launcher closed, and
+//!   on macOS the controlling terminal given up;
 //! - [`Protection::restrict`], or [`Protection::rule_writes`] where the answers name the folders:
-//!   the isolation, entered once before any secret, granting only the new folders made for the
-//!   outputs. Every protection the system can give is required, and nothing may be open but the
+//!   the isolation, entered once before any secret, with the memory cap, granting only the new
+//!   folders made for the outputs. Every protection the system can give is required, and nothing may be open but the
 //!   program's own descriptors; otherwise no secret is asked or read.
 
 use std::io;
@@ -111,7 +111,8 @@ impl Protection {
             return protection;
         }
         super::inherited::close(&mut protection);
-        platform::start(&mut protection);
+        #[cfg(target_os = "macos")]
+        super::macos::start(&mut protection);
         protection
     }
 
@@ -174,6 +175,8 @@ impl Protection {
         if self.isolation.is_some() {
             return;
         }
+        // Read from /proc and /sys, which the isolation may refuse.
+        super::swap::read_before_isolation();
         let required = required(!folders.is_empty());
         // With a worker, which only the tests start on Unix, another thread is there:
         // secret-protection-core's waiter of the worker. The layer and the filter go onto every
@@ -321,24 +324,6 @@ impl Protection {
     pub(super) fn lack(&mut self, reason: impl Into<String>) {
         self.reasons.push(reason.into());
     }
-
-    /// Runs `step`; the reason it gives for failing is recorded under `what`.
-    #[cfg_attr(
-        target_os = "macos",
-        expect(
-            dead_code,
-            reason = "macOS has no memory cap, the one step that may fail alone"
-        )
-    )]
-    pub(super) fn attempt(
-        &mut self,
-        what: &str,
-        step: impl FnOnce(&mut Self) -> Result<(), String>,
-    ) {
-        if let Err(reason) = step(self) {
-            self.lack(format!("{what}: {reason}"));
-        }
-    }
 }
 
 /// The protections `isolation` confirmed, by their labels.
@@ -363,15 +348,21 @@ fn with_reasons(mut text: String, reasons: &[String]) -> String {
 /// What the report says before the isolation of a command whose answers name its folders.
 const WAITING: &str = "isolation once the answers name the folder, before any secret";
 
-/// The isolation's options: every one that refuses something MnemoCode never does. The memory lock
-/// of the whole process is left out, as the system's lock quota would end a card export.
+/// The isolation's options: every one that refuses something MnemoCode never does, and the memory
+/// cap. The memory lock of the whole process is left out, as the system's lock quota would end a
+/// card export. The controlling terminal is given up on macOS, where the sandbox does not refuse
+/// typing into it; on Linux the filter refuses that, and the terminal stays for Ctrl+C and Ctrl+Z.
 pub(super) const fn options() -> Options {
-    Options::new()
+    let options = Options::new()
         .refuse_file_locks()
         .refuse_sendmsg()
         .signals_to_self_only()
         .refuse_dynamic_code()
         .microsoft_signed_only()
+        .limit_memory(MEMORY_CAP_MIB);
+    #[cfg(target_os = "macos")]
+    let options = options.leave_terminal();
+    options
 }
 
 /// Enters the isolation, granting `folders`.
@@ -425,6 +416,7 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
         P::SendmsgRefused,
         P::SignalsToSelfOnly,
         P::NoNewPrograms,
+        P::MemoryLimited,
     ];
     #[cfg(target_os = "macos")]
     let mut list = vec![
@@ -432,6 +424,7 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
         P::NoMemoryReading,
         P::NoNewSockets,
         P::NoFileChanges,
+        P::NoControllingTerminal,
     ];
     #[cfg(windows)]
     let list = vec![
@@ -441,6 +434,7 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
         P::MicrosoftSignedOnly,
         P::NoNewPrograms,
         P::DesktopRestricted,
+        P::MemoryLimited,
     ];
     #[cfg(unix)]
     if folders {
@@ -527,18 +521,11 @@ fn open_channels() -> io::Result<Option<spc::OpenChannels>> {
     }
 }
 
-/// The memory cap of a command's process (decision 5): the heaviest measured peak plus a quarter,
-/// rounded up to 64 MiB. The heaviest are the largest encrypted candidate list (293 MiB resident,
-/// `os::linux` tests) and the card export of 16 shares (147 MiB).
-#[cfg(any(target_os = "linux", windows))]
-pub(super) const MEMORY_CAP_BYTES: u64 = 768 * 1024 * 1024;
-
-#[cfg(target_os = "linux")]
-use super::linux as platform;
-#[cfg(target_os = "macos")]
-use super::macos as platform;
-#[cfg(windows)]
-use super::windows as platform;
+/// The memory cap of a command's process in MiB (decision 5), set by the isolation on Linux and
+/// Windows: the heaviest measured peak plus a quarter, rounded up to 64 MiB. The heaviest are the
+/// largest encrypted candidate list (293 MiB resident, `os::linux` tests) and the card export of 16
+/// shares (147 MiB).
+pub(super) const MEMORY_CAP_MIB: u16 = 768;
 
 #[cfg(test)]
 mod tests {
