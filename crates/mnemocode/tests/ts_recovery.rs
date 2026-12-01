@@ -498,8 +498,8 @@ fn date_run(entry: &Value) -> Result<Value, Value> {
         .collect();
     let kept: Vec<String> = found
         .kept
-        .iter()
-        .map(|phrase| phrase.text().as_str().to_owned())
+        .phrases()
+        .map(|phrase| phrase.unwrap().text().as_str().to_owned())
         .collect();
     Ok(json!({
         "text": entry["text"],

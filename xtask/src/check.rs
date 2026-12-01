@@ -1,7 +1,7 @@
 //! `cargo xtask check`: the fast gates of CORE-43 (GATES.md, "check"), run before every commit and
 //! by CI on every push: formatters, Clippy (this system, the other release targets and every wasm32
-//! module set), rustdoc, the tests, the repository gates, the WebAssembly files and the RustSec
-//! audit where its database is at hand.
+//! module set), the fuzz workspace's lockfile, rustdoc, the tests, the repository gates, the
+//! WebAssembly files and the RustSec audit where its database is at hand.
 
 use std::path::Path;
 use std::process::Command;
@@ -35,6 +35,13 @@ pub(crate) fn clippy(root: &Path, arguments: &[&str]) -> Result<(), Failure> {
 pub(crate) fn run(root: &Path) -> Result<(), Failure> {
     run_tool(root, "cargo", &["fmt", "--all", "--check"])?;
     run_tool(root, "dprint", &["check"])?;
+    // The fuzz workspace's own lockfile, which only the tag's workflows build: a manifest change
+    // that leaves it behind would stop the release at `cargo fetch --locked` (AUD-013).
+    run_tool(
+        root,
+        "cargo",
+        &["fetch", "--locked", "--manifest-path", "fuzz/Cargo.toml"],
+    )?;
     clippy(root, &["--workspace", "--all-targets"])?;
     clippy(
         root,

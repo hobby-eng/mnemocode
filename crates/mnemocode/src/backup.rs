@@ -10,6 +10,8 @@ pub mod record;
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use crate::bip32::{Bip32Error, ExtendedKey};
 use crate::bip39::phrase::Phrase;
 use crate::bip39::sizes::{WORD_COUNTS, checksum_bits, is_word_count, word_counts_text};
@@ -218,11 +220,13 @@ impl Backup {
     /// passphrase; none where they are no valid phrase, as the Original Seedshift's usually are not.
     /// Compared with the one encode showed, it shows a mistyped code before any date is typed.
     pub fn fingerprint(&self) -> Result<Option<[u8; 4]>, Bip32Error> {
-        let all: Vec<usize> = self
-            .indexes()
-            .iter()
-            .map(|&index| usize::from(index))
-            .collect();
+        // In the direct mode the indexes are the phrase's: wiped where they end (CORE-24).
+        let all: Zeroizing<Vec<usize>> = Zeroizing::new(
+            self.indexes()
+                .iter()
+                .map(|&index| usize::from(index))
+                .collect(),
+        );
         let Ok(phrase) = Phrase::of_indexes(&all) else {
             return Ok(None);
         };
@@ -237,9 +241,10 @@ impl Backup {
     /// Its record.
     pub fn record(&self) -> Result<SecretText, BackupError> {
         let record = serialize_record(self.mode, self.form, self.text()?.as_str());
-        Ok(SecretText::copy_of(
+        // Taken: the record's string is wiped once it is copied (CORE-24).
+        Ok(SecretText::take(
             "record",
-            &record.map_err(BackupError::Record)?,
+            record.map_err(BackupError::Record)?,
         ))
     }
 

@@ -3,6 +3,7 @@
 //!
 //! The foundation is [`secret`], [`refusal`], [`text`], [`random`] and [`self_check`]; the parts
 //! built on it follow `docs/design/architect/PLAN.md`.
+#![forbid(unsafe_code)]
 
 pub mod backup;
 pub mod bip32;

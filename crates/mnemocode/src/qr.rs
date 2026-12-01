@@ -193,7 +193,9 @@ fn png_matrix(matrix: &Matrix) -> Result<SecretBytes, QrError> {
     let side = (symbol as f64 * scale) as usize;
     let mut pixels = SecretBytes::zeroed("a QR image's pixels", side * side);
     draw(matrix, &mut pixels, side, scale);
-    let mut file = Vec::new();
+    // Room for the whole image at once, stored as it is and more: a growing file would leave copies
+    // of it behind that nothing wipes (CORE-24).
+    let mut file = Vec::with_capacity(side * (side + 1) + 4096);
     let width = u32::try_from(side).map_err(|_| QrError::VerificationFailed)?;
     let mut encoder = png::Encoder::new(&mut file, width, width);
     encoder.set_color(png::ColorType::Grayscale);
@@ -221,14 +223,21 @@ fn validate_png(bytes: &[u8]) -> Result<(), QrError> {
     let admitted = admit(bytes)?;
     // png bounds its own inflation only by its allocation limit: the exact budget comes first.
     let compressed = admitted.compressed_data();
-    let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
-        &compressed,
-        admitted.filtered_bytes(),
+    // Inflated into a buffer of its whole budget, and one byte past it to see an overflow, at
+    // once: a growing one would leave copies of the image behind that nothing wipes (CORE-24).
+    let mut inflating = SecretBytes::large_zeroed(
+        "a PNG's scanlines",
+        admitted.filtered_bytes().saturating_add(1),
+    );
+    let inflated = miniz_oxide::inflate::decompress_slice_iter_to_slice(
+        &mut inflating,
+        std::iter::once(&compressed[..]),
+        true,
+        false,
     )
     .map_err(|_| QrError::InvalidPng)?;
-    let inflated = SecretBytes::copy_of("a PNG's scanlines", &inflated);
     admitted
-        .check_inflated_size(inflated.len())
+        .check_inflated_size(inflated)
         .map_err(|_| QrError::InvalidPng)?;
     Ok(())
 }

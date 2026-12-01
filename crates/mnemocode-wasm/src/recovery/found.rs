@@ -1,9 +1,8 @@
 //! What a search found, for a page: one flat class, with a row for each phrase or candidate, which
 //! gives each secret out as one string on request.
 
-use mnemocode::bip39::phrase::Phrase;
 use mnemocode::candidates::format::{CandidateList, candidate_list_holds};
-use mnemocode::candidates::writer::entropies_of;
+use mnemocode::candidates::list::PhraseList;
 use mnemocode::recovery::date_search::DateSearchOutcome;
 use mnemocode::recovery::marked_search::{
     MissingCodesFound, MissingCodesResult, found_among_others, texts,
@@ -75,7 +74,7 @@ fn line_texts(lines: Vec<ReportLine>) -> Vec<String> {
 }
 
 /// The list of `phrases`, none without a phrase, and whether it holds fewer than the `found`.
-fn list_of(phrases: &[Phrase], found: u64) -> Result<(Option<KeptList>, bool), JsValue> {
+fn list_of(phrases: &PhraseList, found: u64) -> Result<(Option<KeptList>, bool), JsValue> {
     if phrases.is_empty() {
         return Ok((None, false));
     }
@@ -83,7 +82,8 @@ fn list_of(phrases: &[Phrase], found: u64) -> Result<(Option<KeptList>, bool), J
     if full {
         return Ok((None, true));
     }
-    let (entropies, length) = entropies_of(phrases).map_err(fail)?;
+    let entropies = SecretBytes::copy_of("a list's entropies", phrases.entropies());
+    let length = phrases.entropy_length();
     Ok((Some(KeptList { entropies, length }), false))
 }
 

@@ -8,6 +8,7 @@ use super::ShareFlowError;
 use crate::backup::{Backup, BackupError};
 use crate::bip39::phrase::Phrase;
 use crate::bip39::sizes::WORD_COUNTS;
+use crate::candidates::list::PhraseList;
 use crate::dates::Date;
 use crate::dates::answer::DatesAnswer;
 use crate::forms::Form;
@@ -52,7 +53,7 @@ pub enum Unmasked {
         /// The phrases kept: all of them, or those the wallet matched, possibly none.
         phrases: Vec<UnmaskedPhrase>,
         /// Every phrase for a candidate list, also the matches of a search beyond those shown.
-        listed: Vec<Phrase>,
+        listed: PhraseList,
         /// The phrases that the sets give in all, beyond those listed.
         matches: u64,
     },
@@ -203,7 +204,7 @@ impl ShareUnmasking {
             current: None,
             running: Progress::default(),
             phrases: Vec::new(),
-            listed: Vec::new(),
+            listed: PhraseList::new(),
             matches: 0,
             ended: None,
             combinations: self.searched_combinations().unwrap_or(1),
@@ -233,7 +234,7 @@ pub struct UnmaskSearch {
     /// How far the date search under way has come.
     running: Progress,
     phrases: Vec<UnmaskedPhrase>,
-    listed: Vec<Phrase>,
+    listed: PhraseList,
     matches: u64,
     ended: Option<Unmasked>,
     combinations: u64,
@@ -248,7 +249,7 @@ impl UnmaskSearch {
             let phrase = set.phrase().copy();
             let (matched, warning) = self.unmasking.check(&phrase)?;
             if matched {
-                self.keep(set, phrase, warning);
+                self.keep(set, phrase, warning)?;
             }
             self.place += 1;
             return Ok(());
@@ -295,7 +296,7 @@ impl UnmaskSearch {
             };
             let (matched, warning) = self.unmasking.check(&phrase)?;
             if matched {
-                self.keep(Rc::clone(&set), phrase, warning);
+                self.keep(Rc::clone(&set), phrase, warning)?;
             }
         }
         self.place += 1;
@@ -303,8 +304,13 @@ impl UnmaskSearch {
     }
 
     /// Keeps a phrase that whole dates or none gave, listed as it is kept.
-    fn keep(&mut self, set: Rc<ShareSet>, phrase: Phrase, warning: Option<&'static str>) {
-        self.listed.push(phrase.copy());
+    fn keep(
+        &mut self,
+        set: Rc<ShareSet>,
+        phrase: Phrase,
+        warning: Option<&'static str>,
+    ) -> Result<(), ShareFlowError> {
+        self.listed.push(&phrase)?;
         self.matches += 1;
         self.phrases.push(UnmaskedPhrase {
             set,
@@ -313,19 +319,20 @@ impl UnmaskSearch {
             matched_at: None,
             warning,
         });
+        Ok(())
     }
 
     /// Takes in the date search that ended.
-    fn take_search(&mut self, search: DateSearch) {
+    fn take_search(&mut self, search: DateSearch) -> Result<(), ShareFlowError> {
         let set = Rc::clone(&self.sets[self.place]);
         let keeps_list = self.unmasking.keep > 0;
         let outcome = search.finish();
         self.matches += outcome.match_count;
         // A list takes every match; without one, those shown stand for the matches.
-        self.listed.extend(outcome.kept);
+        self.listed.append(&outcome.kept)?;
         for shown in outcome.shown {
             if !keeps_list {
-                self.listed.push(shown.phrase.copy());
+                self.listed.push(&shown.phrase)?;
             }
             self.phrases.push(UnmaskedPhrase {
                 set: Rc::clone(&set),
@@ -336,6 +343,7 @@ impl UnmaskSearch {
             });
         }
         self.place += 1;
+        Ok(())
     }
 
     /// The progress so far: the sets gone through, and the date search under way.
@@ -384,7 +392,7 @@ impl Search for UnmaskSearch {
                     }
                     Step::Done(_) => {
                         self.running = Progress::default();
-                        self.take_search(search);
+                        self.take_search(search)?;
                     }
                 }
                 continue;

@@ -76,7 +76,8 @@ impl ShareFormat {
 
     /// The text of a share of `values`, joined as the form writes its units.
     pub(crate) fn units_written(self, values: &[u32]) -> String {
-        let units: Vec<String> = values.iter().map(|&value| self.unit_text(value)).collect();
+        let units: zeroize::Zeroizing<Vec<String>> =
+            zeroize::Zeroizing::new(values.iter().map(|&value| self.unit_text(value)).collect());
         match self {
             Self::Ur => format!("{UR_PREFIX}{}", units.concat()),
             Self::ColorsUnicode => units.concat(),

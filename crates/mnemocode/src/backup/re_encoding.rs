@@ -143,7 +143,7 @@ pub struct ReEncoding {
 /// The index of `word`, the English last word Encode named, as typed; refused where it is no
 /// single BIP39 word.
 pub fn last_word_index(word: &str) -> Result<u16, ReEncodingError> {
-    let typed = english_tokens(word);
+    let typed = zeroize::Zeroizing::new(english_tokens(word));
     match typed.as_slice() {
         [word] => index_of_english(word),
         _ => None,

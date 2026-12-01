@@ -128,11 +128,17 @@ pub fn serialize_record(mode: Mode, form: Form, payload: &str) -> Result<String,
     if codes.is_empty() {
         return Err(RecordError::EmptyPayload);
     }
-    Ok(format!(
-        "MNC{RECORD_VERSION}:{}:{}:{codes}",
-        mode.id(),
-        form.name()
-    ))
+    let header = format!("MNC{RECORD_VERSION}:{}:{}:", mode.id(), form.name());
+    Ok(joined(&header, codes))
+}
+
+/// The record `header` then `codes`, in a string of their length at once: a growing one would leave
+/// copies of the codes behind that nothing wipes (CORE-24).
+fn joined(header: &str, codes: &str) -> String {
+    let mut record = String::with_capacity(header.len() + codes.len());
+    record.push_str(header);
+    record.push_str(codes);
+    record
 }
 
 /// The MNC2 record of the codes `payload`, trimmed, in `form` and `mode`, with the words and repair
@@ -157,13 +163,14 @@ pub fn serialize_repair_record(
     if codes.is_empty() {
         return Err(RecordError::EmptyPayload);
     }
-    Ok(format!(
-        "MNC{REPAIR_RECORD_VERSION}:{}:{}:{}+{}:{codes}",
+    let header = format!(
+        "MNC{REPAIR_RECORD_VERSION}:{}:{}:{}+{}:",
         mode.id(),
         form.name(),
         layout.words,
         layout.redundancy.words()
-    ))
+    );
+    Ok(joined(&header, codes))
 }
 
 /// The record that `value` holds, without a byte order mark at its start and white space at its

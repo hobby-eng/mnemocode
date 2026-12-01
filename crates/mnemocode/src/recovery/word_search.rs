@@ -4,6 +4,7 @@
 //! [`MAX_SHOWN_CANDIDATES`], every match, and each candidate's entropy for a list.
 
 use std::fmt;
+use zeroize::Zeroizing;
 
 use std::rc::Rc;
 
@@ -15,11 +16,12 @@ use super::wallet_check::WalletCheck;
 use crate::bip39::phrase::{Phrase, PhraseError};
 use crate::bip39::sizes::entropy_bytes;
 use crate::candidates::format::ListError;
+use crate::candidates::list::PhraseList;
 use crate::modes::seedshift::Indexes;
 use crate::refusal::{Refusal, RefusalKind};
 use crate::search::plan::counting;
 use crate::search::{CountRefused, Progress, Search, SearchSize, Step, kept_count};
-use crate::secret::SecretBytes;
+use crate::secret::{SecretBytes, SecretVec};
 use crate::wallet::evidence::{EvidenceError, WalletMatch};
 
 /// Candidates that a host shows at most, each with its number: enough for a word missing at an
@@ -110,11 +112,15 @@ impl From<PhraseError> for WordSearchError {
     }
 }
 
-/// One candidate, numbered from 1 in the order found.
-#[derive(Debug)]
+/// One candidate, numbered from 1 in the order found. Its words lie with those of the other
+/// candidates its search kept, many to an owner (`ShownWords`).
+#[derive(Clone, Debug)]
 pub struct WordCandidate {
     number: u64,
-    words: Indexes,
+    store: Rc<Vec<SecretVec<u16>>>,
+    chunk: usize,
+    start: usize,
+    len: usize,
 }
 
 impl WordCandidate {
@@ -125,19 +131,82 @@ impl WordCandidate {
 
     /// Its BIP39 indexes.
     pub fn words(&self) -> &[u16] {
-        self.words.as_slice()
+        self.store
+            .get(self.chunk)
+            .and_then(|chunk| chunk.get(self.start..self.start + self.len))
+            .unwrap_or_default()
     }
 
     /// Its phrase.
     pub fn phrase(&self) -> Result<Phrase, PhraseError> {
-        let indexes: Vec<usize> = self.words().iter().map(|&word| usize::from(word)).collect();
-        Phrase::of_indexes(&indexes)
+        phrase_of(self.words())
     }
 
     /// The checksum bits of its last word.
     pub fn checksum_bits(&self) -> String {
         last_word_checksum_bits(self.words())
     }
+}
+
+/// The phrase of the BIP39 indexes `words`.
+fn phrase_of(words: &[u16]) -> Result<Phrase, PhraseError> {
+    // The phrase's own indexes, wiped where they end (CORE-24).
+    let indexes: Zeroizing<Vec<usize>> =
+        Zeroizing::new(words.iter().map(|&word| usize::from(word)).collect());
+    Phrase::of_indexes(&indexes)
+}
+
+/// How many word numbers an owner of [`ShownWords`] holds: one page, the words of 170 candidates
+/// of 12 words or 85 of 24.
+const CHUNK_WORDS: usize = 2048;
+
+/// The words of the candidates a search keeps to show, many to an owner: each owner has pages of
+/// its own, and an owner for each of 2,048 candidates would take a page of the lock budget each,
+/// 8 MiB in all, the whole budget of most systems.
+#[derive(Debug, Default)]
+struct ShownWords {
+    full: Vec<SecretVec<u16>>,
+    open: Option<SecretVec<u16>>,
+}
+
+impl ShownWords {
+    /// Keeps `words`; the owner they lie in, counted from 0, and where they start in it.
+    fn keep(&mut self, words: &[u16]) -> (usize, usize) {
+        let fits = self
+            .open
+            .as_ref()
+            .is_some_and(|open| open.capacity() - open.len() >= words.len());
+        if !fits {
+            self.full.extend(self.open.take());
+        }
+        let open = self
+            .open
+            .get_or_insert_with(|| SecretVec::with_capacity(CHUNK_WORDS.max(words.len())));
+        let start = open.len();
+        for &word in words {
+            // The room was made for them.
+            let _kept = open.push(word);
+        }
+        (self.full.len(), start)
+    }
+
+    /// Every owner, for the candidates to read their words from.
+    fn sealed(self) -> Rc<Vec<SecretVec<u16>>> {
+        let mut all = self.full;
+        all.extend(self.open);
+        Rc::new(all)
+    }
+}
+
+/// A candidate kept to be shown before the search ends: its words in [`ShownWords`].
+#[derive(Debug)]
+struct Kept {
+    number: u64,
+    chunk: usize,
+    start: usize,
+    len: usize,
+    answer: Option<WalletMatch>,
+    places: Vec<usize>,
 }
 
 /// A candidate kept to be shown, with what the wallet check said of it, where there was one.
@@ -150,45 +219,6 @@ pub struct ShownCandidate {
     /// The places, from 0, whose words the search chose in it: the unknown places, or the place
     /// of the missing word, the first of a run of equal words.
     pub places: Vec<usize>,
-}
-
-/// The entropies a search keeps for a list, in a buffer that doubles as they come.
-#[derive(Debug)]
-struct EntropyList {
-    bytes: SecretBytes,
-    length: usize,
-    count: usize,
-}
-
-impl EntropyList {
-    /// A list of entropies of `length` bytes, with room for `room` of them.
-    fn new(length: usize, room: usize) -> Self {
-        Self {
-            bytes: SecretBytes::zeroed("a list's entropies", length * room.max(1)),
-            length,
-            count: 0,
-        }
-    }
-
-    /// Adds `entropy`.
-    fn push(&mut self, entropy: &[u8]) {
-        let end = (self.count + 1) * self.length;
-        if end > self.bytes.len() {
-            let mut grown = SecretBytes::zeroed("a list's entropies", 2 * self.bytes.len());
-            grown[..self.bytes.len()].copy_from_slice(&self.bytes);
-            self.bytes = grown;
-        }
-        self.bytes[end - self.length..end].copy_from_slice(entropy);
-        self.count += 1;
-    }
-
-    /// The entropies, one after another.
-    fn taken(self) -> SecretBytes {
-        SecretBytes::copy_of(
-            "a list's entropies",
-            &self.bytes[..self.count * self.length],
-        )
-    }
 }
 
 /// How a word search runs: what it keeps.
@@ -262,8 +292,9 @@ pub struct WordCandidateSearch {
     max_shown: u64,
     keep: u64,
     stop_when_full: bool,
-    shown: Vec<ShownCandidate>,
-    entropies: Option<EntropyList>,
+    shown: Vec<Kept>,
+    shown_words: ShownWords,
+    entropies: Option<PhraseList>,
     count: u64,
     matched: u64,
     warning: Option<&'static str>,
@@ -297,7 +328,8 @@ impl WordCandidateSearch {
             keep,
             stop_when_full: limits.stop_when_full,
             shown: Vec::new(),
-            entropies: (keep > 0).then(|| EntropyList::new(length, room)),
+            shown_words: ShownWords::default(),
+            entropies: (keep > 0).then(|| PhraseList::with_room(length, room)),
             count: 0,
             matched: 0,
             warning: None,
@@ -328,12 +360,12 @@ impl WordCandidateSearch {
         self.search.unknown_places()
     }
 
-    /// The places, from 0, whose words the search chose in `candidate`.
-    fn places_of(&self, candidate: &WordCandidate) -> Vec<usize> {
+    /// The places, from 0, whose words the search chose in the candidate of `words`.
+    fn places_of(&self, words: &[u16]) -> Vec<usize> {
         match &self.search {
             WordSearch::UnknownWords(_) => self.unknown_places(),
             WordSearch::MissingWord(written) => {
-                vec![inserted_place(written.as_slice(), candidate.words())]
+                vec![inserted_place(written.as_slice(), words)]
             }
         }
     }
@@ -351,12 +383,9 @@ impl WordCandidateSearch {
     /// Compares `words`, a candidate, with the wallet, and keeps what a host shows and saves.
     fn weigh(&mut self, words: Indexes) -> Result<(), WordSearchError> {
         self.count += 1;
-        let candidate = WordCandidate {
-            number: self.count,
-            words,
-        };
+        let words = words.as_slice();
         let answer = match &self.wallet {
-            Some(wallet) => Some(wallet.check(&candidate.phrase()?)?),
+            Some(wallet) => Some(wallet.check(&phrase_of(words)?)?),
             None => None,
         };
         if self.keep > 0 && !self.list_full && self.count > self.keep {
@@ -374,12 +403,16 @@ impl WordCandidateSearch {
             .warning
             .or(answer.as_ref().and_then(|answer| answer.warning));
         if let Some(list) = &mut self.entropies {
-            list.push(&entropy_of_words(candidate.words()));
+            list.push_entropy(&entropy_of_words(words))?;
         }
         if self.count <= self.max_shown || matched {
-            let places = self.places_of(&candidate);
-            self.shown.push(ShownCandidate {
-                candidate,
+            let places = self.places_of(words);
+            let (chunk, start) = self.shown_words.keep(words);
+            self.shown.push(Kept {
+                number: self.count,
+                chunk,
+                start,
+                len: words.len(),
                 answer,
                 places,
             });
@@ -419,11 +452,27 @@ impl Search for WordCandidateSearch {
 
     fn finish(self) -> WordSearchOutcome {
         let kept = self.entropies.filter(|_| self.done);
+        let store = self.shown_words.sealed();
+        let shown = self
+            .shown
+            .into_iter()
+            .map(|kept| ShownCandidate {
+                candidate: WordCandidate {
+                    number: kept.number,
+                    store: Rc::clone(&store),
+                    chunk: kept.chunk,
+                    start: kept.start,
+                    len: kept.len,
+                },
+                answer: kept.answer,
+                places: kept.places,
+            })
+            .collect();
         WordSearchOutcome {
-            shown: self.shown,
+            shown,
             entropies: kept.map_or_else(
                 || SecretBytes::zeroed("no entropies", 0),
-                EntropyList::taken,
+                |list| SecretBytes::copy_of("a list's entropies", list.entropies()),
             ),
             count: self.count,
             matched: self.matched,
