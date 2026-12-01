@@ -48,12 +48,36 @@ pub(crate) const PNG_START: &[u8] = &[137, 80, 78, 71, 13, 10, 26, 10];
 /// What every folder starts with.
 const INPUTS: [&str; 6] = [PHRASE, LONG_PHRASE, SHARE, SHARES, DATES, MOST_DATES];
 
+/// Opens `path` and every folder beneath it to its owner again: an earlier run that failed while a
+/// test held a folder closed would otherwise keep its files from being removed.
+#[cfg(unix)]
+fn reopen(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(found) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if !found.is_dir() {
+        return;
+    }
+    let mut permissions = found.permissions();
+    permissions.set_mode(permissions.mode() | 0o700);
+    let _opened = fs::set_permissions(path, permissions);
+    for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+        reopen(&entry.path());
+    }
+}
+
+/// Nothing to open where a folder's access is no mode.
+#[cfg(not(unix))]
+fn reopen(_path: &Path) {}
+
 /// A new folder of the test `name` with the public phrases and shares in it: no earlier run's files
 /// stay, as the commands that save need their names free.
 pub(crate) fn folder(name: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("cards")
         .join(name);
+    reopen(&folder);
     let _absent = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).expect("a folder");
     for (file, text) in [
