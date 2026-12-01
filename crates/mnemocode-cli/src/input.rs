@@ -24,6 +24,11 @@ pub(crate) const SECRET_SOURCE_ADVICE: &str = "read the secret from a protected 
 /// What standard input is called when it is read for a file option given as "-".
 const STANDARD_INPUT_NAME: &str = "Text input";
 
+/// The code of a terminal that failed, which ends a command rather than asking again (`Stop`).
+pub(crate) const TERMINAL_FAILED: &str = "cli.terminal";
+/// The code of a question that a signal ended, which ends the command with that signal (`Stop`).
+pub(crate) const SIGNAL_ENDED: &str = "cli.signal";
+
 /// Why a question or a file could not give its answer.
 #[derive(Debug)]
 pub(crate) enum InputError {
@@ -62,7 +67,11 @@ impl std::fmt::Display for InputError {
             Self::LocalFileRequired => {
                 f.write_str("Use a file on this computer: a network path (//host or \\\\host) is refused.")
             }
-            Self::NotUtf8(message) | Self::Terminal(message) => f.write_str(message),
+            Self::NotUtf8(message) => f.write_str(message),
+            Self::Terminal(reason) => write!(
+                f,
+                "The keys of this terminal cannot be read ({reason}). Run the command again in a new terminal window."
+            ),
             Self::Signal => f.write_str("Cancelled."),
             Self::PdfWithoutLegend => f.write_str(
                 "This PDF keeps no legend that MnemoCode can read, as when another program saved it again: type the rows of its floss key instead.",
@@ -82,8 +91,8 @@ impl Refusal for InputError {
             Self::File(error) => error.code(),
             Self::LocalFileRequired => "cli.text-file.local-file-required",
             Self::NotUtf8(_) => "not-utf8",
-            Self::Signal => "cli.signal",
-            Self::Terminal(_) => "cli.terminal",
+            Self::Signal => SIGNAL_ENDED,
+            Self::Terminal(_) => TERMINAL_FAILED,
             Self::PdfWithoutLegend => "cli.input.pdf-without-legend",
             Self::Files(error) => error.code(),
         }

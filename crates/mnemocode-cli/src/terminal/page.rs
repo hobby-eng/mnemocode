@@ -170,9 +170,17 @@ fn shown_rows() -> Vec<String> {
 }
 
 /// Shows the page by pages, the keys under each, drawn again when the terminal's size changes,
-/// until Enter or Escape; `false` at Ctrl+C.
-fn show_pages() -> Result<bool, Interrupted> {
-    let mut keys = Keys::open();
+/// until Enter or Escape; `false` at Ctrl+C. The keys come from `keys` where the caller reads them
+/// already: a process has one session of keys at a time.
+fn show_pages(keys: Option<&mut Keys>) -> Result<bool, Interrupted> {
+    let mut own;
+    let keys = match keys {
+        Some(keys) => keys,
+        None => {
+            own = Keys::open();
+            &mut own
+        }
+    };
     let mut shown = shown_rows();
     let mut size = (columns(), rows());
     let mut page = 0;
@@ -186,7 +194,7 @@ fn show_pages() -> Result<bool, Interrupted> {
             }
         }
         let before = page;
-        match read_key(&mut keys)? {
+        match read_key(keys)? {
             Key::Cancel => return Ok(false),
             Key::Enter | Key::Back => return Ok(true),
             Key::Up | Key::PageUp => page = page.saturating_sub(1),
@@ -205,7 +213,7 @@ fn show_pages() -> Result<bool, Interrupted> {
 /// step screen of its own needs none.
 pub(crate) fn before_question(reserve: usize) -> Result<bool, Interrupted> {
     if showing_result() {
-        keep_readable(reserve)
+        keep_readable(reserve, None)
     } else {
         Ok(true)
     }
@@ -213,8 +221,8 @@ pub(crate) fn before_question(reserve: usize) -> Result<bool, Interrupted> {
 
 /// Keeps the page readable before `reserve` rows are drawn under it: where what was written since
 /// it was last kept does not fit with them, the whole page is shown by pages, and its last rows
-/// stay above what comes next. `false` at Ctrl+C.
-pub(crate) fn keep_readable(reserve: usize) -> Result<bool, Interrupted> {
+/// stay above what comes next. `false` at Ctrl+C. `keys`: the session the caller reads, if open.
+pub(crate) fn keep_readable(reserve: usize, keys: Option<&mut Keys>) -> Result<bool, Interrupted> {
     // Rows read before may scroll away, except a result that stays from its start.
     let from_start = result_stays_from_start();
     let seen = with_record(|record| {
@@ -235,7 +243,7 @@ pub(crate) fn keep_readable(reserve: usize) -> Result<bool, Interrupted> {
         mark_seen(page.cursor_row);
         return Ok(true);
     }
-    if !show_pages()? {
+    if !show_pages(keys)? {
         return Ok(false);
     }
     let page = page_rows();

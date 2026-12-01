@@ -35,9 +35,12 @@ who carries them out changed:
 
 ## Decisions
 
-1. **Refusal policy.** A secret command refuses to start only when the core-dump protection does
-   not read back: `RLIMIT_CORE` not {0, 0} (Linux, macOS), `PR_GET_DUMPABLE` not 0 (Linux), and a
-   tracer present (`TracerPid` ≠ 0, Linux; owner, 2026-10-27). Every other measure that the system refuses
+1. **Refusal policy.** A secret command refuses to start when a protection its system requires
+   does not read back, as secret-protection-core's strict check reads them (`os/protect.rs`
+   `required`): the core-dump protection, `RLIMIT_CORE` not {0, 0} (Linux, macOS) and
+   `PR_GET_DUMPABLE` not 0 (Linux), no tracer (`TracerPid` 0, Linux; owner, 2026-10-27), the
+   sandbox's measures, and since 2026-12-01 the memory cap (Linux, Windows) and the controlling
+   terminal given up (macOS). Every other measure that the system refuses
    is reported in the startup checks, on the Protection line and in the self-test, never assumed
    (owner rule of 2026-10-13, CAP-CLI-SECRET-GATE; RUST-11). A refused memory lock warns once. Apart
    from the protections, a command whose result is secret refuses on a terminal without a private
@@ -52,12 +55,12 @@ who carries them out changed:
    - macOS: `RLIMIT_CORE` 0, `PT_DENY_ATTACH` → options → Seatbelt (deny network) → read back.
    - Windows: `SetDefaultDllDirectories`, `WerSetFlags(NOHEAP)`, job with a memory limit → options →
      read back; no network or write restriction exists without an administrator.
-3. **Secrets under counted page locks** (ADR 0003, which replaced this report's "pages of their
-   own"). A secret buffer reserved at its final size is locked (`mlock`; `VirtualLock` after
-   raising the working set) before it is filled, with locks counted per page
-   (`mhfe/src/memory.rs:231-349`), since one `munlock` unlocks a page for every buffer on it. Small
-   secrets share pages within the budget; an owner over the budget is not locked, and the lock
-   warning names it. The zeroing allocator wipes every freed block and marks none `MADV_DONTDUMP` (RUST-13 as
+3. **Secrets in pages of their own** (ADR 0003; this report's first proposal, which counted page
+   locks replaced until secret-protection-core took the pages over on 2026-12-01). A secret buffer
+   reserved at its final size lies in pages of its own between guard pages, secret memory on Linux
+   where the kernel gives it, and is locked (`mlock`; `VirtualLock` after raising the working set
+   by its pages) before it is filled. An owner over the budget is not locked, and the lock warning
+   after the command says so. The zeroing allocator wipes every freed block and marks none `MADV_DONTDUMP` (RUST-13 as
    amended on 2026-10-27); large work areas, the scrypt area of an age encryption and card rasters
    among them, get a free-memory check before allocation and the swap warning.
 4. **Linux sandbox.** seccomp refuses other architectures, x32, `socket`, `socketpair` and the three
@@ -90,14 +93,16 @@ who carries them out changed:
    process, not by `pdftocairo`, whose memory after `execve` is dumpable, readable by the same user
    and swappable.
 8. **Ending signals are handled by the main thread; Ctrl+Z suspends, as in TS** (`N-SIGNALS`).
-   SIGINT, SIGTERM, SIGHUP and SIGQUIT only set a flag (handlers without `SA_RESTART`; other
-   threads block them). The main thread, woken by `EINTR` from its terminal read or seeing the
-   flag between search steps and library calls, restores the terminal, leaves the private screen,
+   SIGINT, SIGTERM, SIGHUP and SIGQUIT set a flag (handlers without `SA_RESTART`; other
+   threads block them), and on Unix put the hidden terminal back at once through
+   secret-protection-core's handler-safe `restore_terminal_on_signal`. The main thread, woken from
+   its key read, which that restore ends, or seeing the flag between search steps and library
+   calls, restores the terminal, leaves the private screen,
    removes the staging folders and exits with 128 + the signal (130 and "Cancelled." for SIGINT,
    as TS, and for SIGQUIT, as mhfe): removing folders is not async-signal-safe, and a handler that
    redrew the screen could let the main thread finish a secret line on the main screen. SIGTSTP
-   gives the terminal back from raw mode, then stops the process group; on continue raw mode comes
-   back, and the private screen, which stayed up, needs no drawing. mhfe's SIGTSTP-to-SIGINT would
+   gives the terminal back from the key session, then stops the process group; on continue the
+   session takes it again, and the private screen, which stayed up, needs no drawing. mhfe's SIGTSTP-to-SIGINT would
    end the search that TS suspends (`CAP-CLI-LONG-SEARCH-CONTROL`, RUST-14). Windows: the console
    handler sets the same flag and, for a closed console, waits for the cleanup within the system's
    5 s. Without a private screen a secret result is refused when standard output is a terminal and
@@ -105,26 +110,26 @@ who carries them out changed:
 
 ## Required measures
 
-| Target    | Measure                                                                                                                                                                                        | Read back · on refusal                                   |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Linux     | `L-CORE-LIMIT` setrlimit(RLIMIT_CORE, 0)                                                                                                                                                       | getrlimit · refuse secrets                               |
-| Linux     | `L-DUMPABLE` prctl(PR_SET_DUMPABLE, 0): stops ptrace, /proc/PID/mem, process_vm_readv by the same user                                                                                         | PR_GET_DUMPABLE after the last step · refuse secrets     |
-| Linux     | `L-TRACER` TracerPid in /proc/self/status                                                                                                                                                      | the reading · refuse secrets                             |
-| Linux     | `L-MLOCK` secret-protection-core's pages, locked (ADR 0003)                                                                                                                                    | mlock result, startup probe naming RLIMIT_MEMLOCK · warn |
-| Linux     | `L-SWAP-CHECK` /proc/swaps to dm-crypt; zram only without `backing_dev`; names hibernation                                                                                                     | the reading, "cannot tell" when unreadable · warn        |
-| Linux     | `L-RLIMIT-DATA` the memory cap                                                                                                                                                                 | getrlimit · report                                       |
-| Linux     | `L-NO-NEW-PRIVS`                                                                                                                                                                               | PR_GET_NO_NEW_PRIVS · report, skip seccomp and Landlock  |
-| Linux     | `L-SECCOMP-SOCKETS` filter with TSYNC                                                                                                                                                          | probes: socket and io_uring_setup give EACCES · report   |
-| Linux     | `L-LANDLOCK-WRITES` rights by ABI, rules only on the new folders made before the secret                                                                                                        | probe: /dev/null for writing gives EACCES · report       |
-| macOS     | `M-CORE-LIMIT` setrlimit(RLIMIT_CORE, 0)                                                                                                                                                       | getrlimit · refuse secrets                               |
-| macOS     | `M-DENY-ATTACH` ptrace(PT_DENY_ATTACH)                                                                                                                                                         | none exists; a traced process exits · report "requested" |
-| macOS     | `M-SEATBELT-NETWORK` sandbox_init `(deny network*)`                                                                                                                                            | probe: UDP connect refused · report                      |
-| Windows   | `W-WER-NOHEAP` WerSetFlags(NOHEAP); LocalDumps named, not read                                                                                                                                 | WerGetFlags · report                                     |
-| Windows   | `W-DLL-SEARCH` the GNU target's imports gated to KnownDLLs; SetDefaultDllDirectories                                                                                                           | release gate, call result · gate fails                   |
-| Windows   | `W-VIRTUALLOCK` raise working set by the lock budget, VirtualLock counted per page                                                                                                             | call results · warn                                      |
-| Windows   | `W-JOB-MEMORY` job with ProcessMemoryLimit                                                                                                                                                     | IsProcessInJob, QueryInformationJobObject · report       |
-| All three | `N-MEMORY-PRECHECK`, `N-FRESH-PROCESS`, `N-NO-ECHO`, `N-PRIVATE-SCREEN`, `N-SIGNALS`, `N-NO-CLIPBOARD`, `N-NO-ARGV-ENV`, `N-PRIVATE-FILES`, `N-CLOUD-FOLDERS`, `N-NO-SECRET-CHILD`, `N-REPORT` | see the JSON                                             |
-| Browser   | `B-WIPE`, `B-CSP-OFFLINE`, `B-VAULT-FRAME`, `B-NO-STORAGE`, `B-EGRESS-TRIPWIRE`                                                                                                                | see below                                                |
+| Target    | Measure                                                                                                                                                                                        | Read back · on refusal                                     |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Linux     | `L-CORE-LIMIT` setrlimit(RLIMIT_CORE, 0)                                                                                                                                                       | getrlimit · refuse secrets                                 |
+| Linux     | `L-DUMPABLE` prctl(PR_SET_DUMPABLE, 0): stops ptrace, /proc/PID/mem, process_vm_readv by the same user                                                                                         | PR_GET_DUMPABLE after the last step · refuse secrets       |
+| Linux     | `L-TRACER` TracerPid in /proc/self/status                                                                                                                                                      | the reading · refuse secrets                               |
+| Linux     | `L-MLOCK` secret-protection-core's pages, locked (ADR 0003)                                                                                                                                    | mlock result, startup probe naming RLIMIT_MEMLOCK · warn   |
+| Linux     | `L-SWAP-CHECK` /proc/swaps to dm-crypt; zram only without `backing_dev`; names hibernation                                                                                                     | the reading, "cannot tell" when unreadable · warn          |
+| Linux     | `L-RLIMIT-DATA` the memory cap                                                                                                                                                                 | getrlimit · refuse secrets                                 |
+| Linux     | `L-NO-NEW-PRIVS`                                                                                                                                                                               | PR_GET_NO_NEW_PRIVS · report, skip seccomp and Landlock    |
+| Linux     | `L-SECCOMP-SOCKETS` filter with TSYNC                                                                                                                                                          | probes: socket and io_uring_setup give EACCES · report     |
+| Linux     | `L-LANDLOCK-WRITES` rights by ABI, rules only on the new folders made before the secret                                                                                                        | probe: /dev/null for writing gives EACCES · report         |
+| macOS     | `M-CORE-LIMIT` setrlimit(RLIMIT_CORE, 0)                                                                                                                                                       | getrlimit · refuse secrets                                 |
+| macOS     | `M-DENY-ATTACH` ptrace(PT_DENY_ATTACH)                                                                                                                                                         | none exists; a traced process exits · report "requested"   |
+| macOS     | `M-SEATBELT-NETWORK` sandbox_init `(deny network*)`                                                                                                                                            | probe: UDP connect refused · report                        |
+| Windows   | `W-WER-NOHEAP` WerSetFlags(NOHEAP); LocalDumps named, not read                                                                                                                                 | WerGetFlags · report                                       |
+| Windows   | `W-DLL-SEARCH` the GNU target's imports gated to KnownDLLs; SetDefaultDllDirectories                                                                                                           | release gate, call result · gate fails                     |
+| Windows   | `W-VIRTUALLOCK` secret-protection-core's pages, the working set raised by each buffer's pages, VirtualLock                                                                                     | call results · warn                                        |
+| Windows   | `W-JOB-MEMORY` job with ProcessMemoryLimit                                                                                                                                                     | IsProcessInJob, QueryInformationJobObject · refuse secrets |
+| All three | `N-MEMORY-PRECHECK`, `N-FRESH-PROCESS`, `N-NO-ECHO`, `N-PRIVATE-SCREEN`, `N-SIGNALS`, `N-NO-CLIPBOARD`, `N-NO-ARGV-ENV`, `N-PRIVATE-FILES`, `N-CLOUD-FOLDERS`, `N-NO-SECRET-CHILD`, `N-REPORT` | see the JSON                                               |
+| Browser   | `B-WIPE`, `B-CSP-OFFLINE`, `B-VAULT-FRAME`, `B-NO-STORAGE`, `B-EGRESS-TRIPWIRE`                                                                                                                | see below                                                  |
 
 Privileges: none of the required native measures needs an administrator. `mlock` and
 `VirtualLock` are bounded by `RLIMIT_MEMLOCK` (8 MiB since Linux 5.16, 64 KiB before) and by
@@ -134,7 +139,7 @@ the working set.
 
 Optional: `M-MLOCK` (macOS
 encrypts swap; kept as the same `cfg(unix)` code), `L-MEMLOCK-SOFT`, `L-MEMFD-SECRET` (the one call
-that inhibits hibernation; second allocation path), `M-HARDENED-RUNTIME` (task_for_pid and DYLD
+that inhibits hibernation; taken through secret-protection-core where the kernel gives it), `M-HARDENED-RUNTIME` (task_for_pid and DYLD
 injection need same-user code), `W-MITIGATIONS` (AppInit needs an administrator, hooks need user32),
 `L-LANDLOCK-NET` (inherited sockets come from the trusted parent), `M-SEATBELT-WRITES` (untested
 against terminal output), `B-WORKER`, `B-WASM-MAX-MEMORY`.

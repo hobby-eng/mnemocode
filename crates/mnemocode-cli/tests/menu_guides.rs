@@ -68,6 +68,9 @@ fn recovery_choices_link_the_specific_kind_of_missing_material() {
         session.wait_for("What is forgotten?");
         session.press(digit);
         session.wait_for(&format!("{README}{anchor}"));
+        // The keys of the next question show once it reads them: a Ctrl+C before would be dropped
+        // with what was typed ahead.
+        session.wait_for_answer_keys();
         session.press("\x03");
         let (status, written) = session.end();
         assert_eq!(status, 130, "recovery entry {digit}: {written}");
