@@ -7,9 +7,9 @@ use std::fmt;
 use super::age::EncryptionError;
 use super::format::{CandidateList, ListError, MAX_CANDIDATE_RECORDS, checked_passphrase};
 use super::gate::Gate;
+use super::list::PhraseList;
 use super::protection::Protection;
-use crate::bip39::phrase::{Phrase, PhraseError};
-use crate::bip39::sizes::entropy_bytes;
+
 use crate::random::Random;
 use crate::refusal::Refusal;
 use crate::secret::{SecretBytes, SecretText, equal_bytes};
@@ -48,8 +48,6 @@ pub enum WriteError {
     List(ListError),
     /// The protection refused.
     Encryption(EncryptionError),
-    /// A phrase gave no entropy.
-    Phrase(PhraseError),
 }
 
 impl fmt::Display for WriteError {
@@ -57,7 +55,6 @@ impl fmt::Display for WriteError {
         match self {
             Self::List(error) => error.fmt(f),
             Self::Encryption(error) => error.fmt(f),
-            Self::Phrase(error) => error.fmt(f),
         }
     }
 }
@@ -69,7 +66,6 @@ impl Refusal for WriteError {
         match self {
             Self::List(error) => error.code(),
             Self::Encryption(error) => error.code(),
-            Self::Phrase(error) => error.code(),
         }
     }
 }
@@ -83,12 +79,6 @@ impl From<ListError> for WriteError {
 impl From<EncryptionError> for WriteError {
     fn from(error: EncryptionError) -> Self {
         Self::Encryption(error)
-    }
-}
-
-impl From<PhraseError> for WriteError {
-    fn from(error: PhraseError) -> Self {
-        Self::Phrase(error)
     }
 }
 
@@ -151,69 +141,48 @@ impl Writer {
         }))
     }
 
-    /// The list of `phrases` in their order, as [`Writer::write`] makes it; too many are told
-    /// before any phrase is turned into entropy, and phrases of more than one length are refused.
-    pub fn write_phrases(
+    /// The list of the phrases of `list` in their order, as [`Writer::write`] makes it: a search's
+    /// list holds their entropies already.
+    pub fn write_list(
         &self,
-        phrases: &[Phrase],
+        list: &PhraseList,
         gate: &mut Gate,
         random: &mut dyn Random,
     ) -> Result<ListOutcome, WriteError> {
-        if phrases.len() > MAX_CANDIDATE_RECORDS {
+        if list.len() > MAX_CANDIDATE_RECORDS {
             return Ok(ListOutcome::Full);
         }
-        if phrases.is_empty() {
+        if list.is_empty() {
             return Ok(ListOutcome::Empty);
         }
-        let (entropies, length) = entropies_of(phrases)?;
-        self.write(entropies, length, gate, random)
+        let entropies = SecretBytes::copy_of("a list's entropies", list.entropies());
+        self.write(entropies, list.entropy_length(), gate, random)
     }
-}
-
-/// The entropy of each of `phrases`, one after another, and its length; phrases of more than one
-/// length are refused.
-pub fn entropies_of(phrases: &[Phrase]) -> Result<(SecretBytes, usize), WriteError> {
-    let length = phrases
-        .first()
-        .map_or(0, |first| entropy_bytes(first.len()));
-    let mut entropies = SecretBytes::zeroed("a list's entropies", phrases.len() * length);
-    if length == 0 {
-        return Ok((entropies, 0));
-    }
-    for (phrase, slot) in phrases.iter().zip(entropies.chunks_mut(length)) {
-        let mnemonic = phrase.mnemonic()?;
-        let (mut bytes, used) = mnemonic.to_entropy_array();
-        let fits = used == length;
-        if fits {
-            slot.copy_from_slice(&bytes[..length]);
-        }
-        zeroize::Zeroize::zeroize(&mut bytes);
-        if !fits {
-            return Err(ListError::EntropyLengths.into());
-        }
-    }
-    Ok((entropies, length))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bip39::phrase::{Phrase, PhraseError};
     use crate::random::NoRandomness;
     use crate::self_check::vectors::{THREE_PHRASES_ENTROPY, THREE_PHRASES_LIST};
     use crate::text::hex::{bytes_of_hex, hex_of_bytes};
 
-    fn three_phrases() -> Vec<Phrase> {
-        THREE_PHRASES_ENTROPY
-            .iter()
-            .map(|entropy| Phrase::of_entropy(&bytes_of_hex(entropy).unwrap()).unwrap())
-            .collect()
+    /// The three phrases of the vectors, kept as a search keeps them.
+    fn three_phrases() -> PhraseList {
+        let mut kept = PhraseList::new();
+        for entropy in THREE_PHRASES_ENTROPY {
+            let phrase = Phrase::of_entropy(&bytes_of_hex(entropy).unwrap()).unwrap();
+            kept.push(&phrase).unwrap();
+        }
+        kept
     }
 
     #[test]
     fn the_three_phrases_are_written_as_ts_writes_them() {
         let writer = Writer::new(Protection::None, "").unwrap();
         let outcome = writer
-            .write_phrases(&three_phrases(), &mut Gate::new(), &mut NoRandomness)
+            .write_list(&three_phrases(), &mut Gate::new(), &mut NoRandomness)
             .unwrap();
         let ListOutcome::List(list) = outcome else {
             panic!("no list");
@@ -229,18 +198,17 @@ mod tests {
     #[test]
     fn no_candidate_too_long_a_passphrase_and_mixed_lengths_write_no_list() {
         let writer = Writer::new(Protection::None, "").unwrap();
-        let outcome = writer.write_phrases(&[], &mut Gate::new(), &mut NoRandomness);
+        let outcome = writer.write_list(&PhraseList::new(), &mut Gate::new(), &mut NoRandomness);
         assert!(matches!(outcome, Ok(ListOutcome::Empty)));
         let refusal = Writer::new(Protection::None, &"x".repeat(257)).unwrap_err();
         assert_eq!(
             refusal.to_string(),
             "The BIP39 passphrase that the list stores is longer than 256 bytes."
         );
+        // A list holds phrases of one length: another is refused as it comes.
         let mut phrases = three_phrases();
-        phrases.push(Phrase::of_entropy(&[0; 32]).unwrap());
-        let refusal = writer
-            .write_phrases(&phrases, &mut Gate::new(), &mut NoRandomness)
-            .unwrap_err();
-        assert_eq!(refusal, WriteError::List(ListError::EntropyLengths));
+        let longer = Phrase::of_entropy(&[0; 32]).unwrap();
+        assert!(matches!(phrases.push(&longer), Err(PhraseError::WordCount)));
+        assert_eq!(phrases.len(), 3);
     }
 }

@@ -4,6 +4,7 @@
 //! Unicode codes are read here too.
 
 use std::fmt;
+use zeroize::Zeroizing;
 
 use bip39::{Language, Mnemonic};
 use unicode_normalization::UnicodeNormalization;
@@ -100,8 +101,12 @@ impl From<super::sizes::SizesError> for PhraseError {
 
 /// The tokens of `text` as English words: NFKD and lower case, split at white space.
 pub fn english_tokens(text: &str) -> Vec<String> {
-    // The normalized copies of what was typed are wiped once the tokens are taken.
-    let decomposed = zeroize::Zeroizing::new(text.nfkd().collect::<String>());
+    // The normalized copies of what was typed are wiped once the tokens are taken. The NFKD copy is
+    // made at its room, so that no growth leaves part of it behind; a lower-case form longer than
+    // its text, which no English word has, may still grow once inside the standard library.
+    let room = text.nfkd().map(char::len_utf8).sum();
+    let mut decomposed = zeroize::Zeroizing::new(String::with_capacity(room));
+    decomposed.extend(text.nfkd());
     let normalized = zeroize::Zeroizing::new(decomposed.to_lowercase());
     tokens(&normalized).map(str::to_owned).collect()
 }
@@ -116,14 +121,13 @@ impl Phrase {
     /// The phrase that `text` writes in English words; refused for a count BIP39 does not have, a
     /// word that is not in its list (named by its position) and a failed checksum.
     pub fn parse(text: &str) -> Result<Self, PhraseError> {
-        let words = canonical_words(text)?;
-        let mut indexes = Vec::with_capacity(words.len());
-        for word in &words {
+        // The words and their indexes are wiped on every way out, a refusal's too.
+        let words = zeroize::Zeroizing::new(canonical_words(text)?);
+        let mut indexes = zeroize::Zeroizing::new(Vec::with_capacity(words.len()));
+        for word in words.iter() {
             indexes.push(index_of_english(word).ok_or(PhraseError::Checksum)?);
         }
-        let phrase = Self::of_indexes(&indexes);
-        indexes.zeroize();
-        phrase
+        Self::of_indexes(&indexes)
     }
 
     /// The phrase of the word indexes `indexes`, from 0; refused for an index outside the
@@ -233,7 +237,8 @@ impl fmt::Debug for Phrase {
 /// The English words of `text`, NFKD and lower case; refused for a count BIP39 does not have and a
 /// word that is not in its list, named by its position.
 pub fn canonical_words(text: &str) -> Result<Vec<String>, PhraseError> {
-    let words = english_tokens(text);
+    // Wiped where a refusal drops them.
+    let mut words = zeroize::Zeroizing::new(english_tokens(text));
     if !is_word_count(words.len()) {
         return Err(PhraseError::WordCount);
     }
@@ -242,7 +247,7 @@ pub fn canonical_words(text: &str) -> Result<Vec<String>, PhraseError> {
             return Err(PhraseError::UnknownWord(position + 1));
         }
     }
-    Ok(words)
+    Ok(std::mem::take(&mut *words))
 }
 
 /// Whether `token`, digits and ? for unread ones, is word numbers run together: more digits than
@@ -270,14 +275,17 @@ pub fn word_index_of_number(token: &str) -> Result<usize, PhraseError> {
 /// The indexes of Unicode codes, four hexadecimal digits each, written apart or joined; a refusal
 /// names the place, never the code.
 pub fn unicode_indexes_of(text: &str) -> Result<Vec<usize>, PhraseError> {
-    let codes = complete_hex_units(text, UNICODE_CODE_DIGITS).ok_or(PhraseError::UnicodeCodes)?;
-    codes
-        .iter()
-        .enumerate()
-        .map(|(place, code)| {
-            index_of_unicode(&code.to_uppercase()).ok_or(PhraseError::UnicodeNotWord(place + 1))
-        })
-        .collect()
+    // The codes, their upper-case copies and the indexes are wiped on every way out, and the
+    // indexes made at their room.
+    let codes = zeroize::Zeroizing::new(
+        complete_hex_units(text, UNICODE_CODE_DIGITS).ok_or(PhraseError::UnicodeCodes)?,
+    );
+    let mut indexes = zeroize::Zeroizing::new(Vec::with_capacity(codes.len()));
+    for (place, code) in codes.iter().enumerate() {
+        let upper = zeroize::Zeroizing::new(code.to_uppercase());
+        indexes.push(index_of_unicode(&upper).ok_or(PhraseError::UnicodeNotWord(place + 1))?);
+    }
+    Ok(std::mem::take(&mut *indexes))
 }
 
 /// The word indexes, from 0 and in their order, that end a phrase of `prefix` (every word but the
@@ -286,10 +294,13 @@ pub fn unicode_indexes_of(text: &str) -> Result<Vec<usize>, PhraseError> {
 pub fn valid_last_word_indexes(prefix: &[usize]) -> Result<Vec<usize>, PhraseError> {
     let word_count = prefix.len() + 1;
     check_word_count(word_count)?;
-    let indexes: Vec<u16> = prefix
-        .iter()
-        .map(|&index| u16::try_from(index).unwrap_or(u16::MAX))
-        .collect();
+    // The known words' indexes, wiped where they end (CORE-24).
+    let indexes: Zeroizing<Vec<u16>> = Zeroizing::new(
+        prefix
+            .iter()
+            .map(|&index| u16::try_from(index).unwrap_or(u16::MAX))
+            .collect(),
+    );
     super::sizes::check_word_indexes(&indexes)?;
     let tail_bits = last_word_entropy_bits(word_count);
     let bytes = entropy_bytes(word_count);

@@ -33,7 +33,7 @@ fn object_data(pdf: &[u8], id: usize) -> Option<SecretBytes> {
     }
     let compressed = pdf.get(start..start.checked_add(length)?)?;
     // Inflated into a buffer of its whole bound at once: a growing one would leave copies behind.
-    let mut inflating = SecretBytes::large("a page's private data", vec![0; MOST_PRIVATE]);
+    let mut inflating = SecretBytes::large_zeroed("a page's private data", MOST_PRIVATE);
     let inflated =
         decompress_slice_iter_to_slice(&mut inflating, std::iter::once(compressed), true, false)
             .ok()?;

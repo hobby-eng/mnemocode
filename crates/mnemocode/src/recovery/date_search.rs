@@ -5,11 +5,14 @@
 mod candidates;
 
 use std::fmt;
+use std::fmt::Write as _;
 use std::rc::Rc;
+use zeroize::Zeroizing;
 
 use super::wallet_check::WalletCheck;
 use crate::bip39::phrase::{Phrase, PhraseError};
 use crate::bip39::sizes::{SizesError, entropy_bytes};
+use crate::candidates::list::PhraseList;
 use crate::dates::answer::{AnswerError, DatesAnswer};
 use crate::dates::{Dates, DatesError};
 use crate::modes::seedshift::Indexes;
@@ -209,7 +212,7 @@ pub struct DateSearchOutcome {
     /// The first matches, as many as asked to be shown.
     pub shown: Vec<DateMatch>,
     /// The phrase of every match, as many as asked to be kept.
-    pub kept: Vec<Phrase>,
+    pub kept: PhraseList,
     /// The first warning that the wallet check gave with a match.
     pub warning: Option<&'static str>,
     /// The date combinations checked: all of them, unless the search was stopped.
@@ -290,7 +293,7 @@ impl DateSearch {
                 checksum_valid: 0,
                 match_count: 0,
                 shown: Vec::new(),
-                kept: Vec::new(),
+                kept: PhraseList::new(),
                 warning: None,
                 checked: 0,
                 stopped: false,
@@ -370,16 +373,19 @@ impl DateSearch {
         let warning = answer.as_ref().and_then(|answer| answer.warning);
         outcome.warning = outcome.warning.or(warning);
         if (outcome.kept.len() as u64) < self.keep {
-            outcome.kept.push(candidate.phrase.copy());
+            outcome.kept.push(&candidate.phrase)?;
         }
         if (outcome.shown.len() as u64) < self.max_shown {
-            let written: Vec<String> = candidate
-                .dates
-                .iter()
-                .map(|date| date.to_string())
-                .collect();
+            // A date takes ten characters: written into one wiped buffer of their room (CORE-24).
+            let mut written = Zeroizing::new(String::with_capacity(11 * candidate.dates.len()));
+            for date in candidate.dates.iter() {
+                if !written.is_empty() {
+                    written.push(' ');
+                }
+                let _infallible = write!(written, "{date}");
+            }
             outcome.shown.push(DateMatch {
-                dates: SecretText::copy_of("dates", &written.join(" ")),
+                dates: SecretText::copy_of("dates", &written),
                 all_dates: candidate.all_dates,
                 phrase: candidate.phrase,
                 evidence: answer.and_then(|answer| answer.path),

@@ -656,12 +656,11 @@ mod tests {
 
     #[test]
     fn retained_dates_have_a_typed_owner_and_wiping_keeps_a_valid_date() {
-        use crate::secret::{SecretVec, probe_lock};
+        use crate::secret::{SecretVec, any_lock_refused};
         use zeroize::Zeroize;
         let mut dates = SecretVec::new(vec![Date::new(2026, 9, 23).unwrap()]);
-        if probe_lock(std::mem::size_of::<Date>()) {
-            assert!(dates.is_locked());
-        }
+        // Locked, or the refusal recorded; tests/lock_probe.rs checks the lock alone.
+        assert!(dates.is_locked() || any_lock_refused());
         dates[0].zeroize();
         assert_eq!(dates[0], Date::new(1, 1, 1).unwrap());
         assert_eq!(format!("{dates:?}"), "[Secret values: redacted]");

@@ -232,8 +232,26 @@ impl Item {
     /// Its text as a person types it: a backup's, or its shares a line each.
     #[must_use]
     pub fn text(&self) -> SecretText {
-        let texts: Vec<&str> = self.texts.iter().map(SecretText::as_str).collect();
-        SecretText::copy_of("the files of a backup", &texts.join("\n"))
+        // Joined straight into an owner of their room: a joined string would stay behind unwiped
+        // where the zeroing allocator is not in use (CORE-24).
+        let room = self
+            .texts
+            .iter()
+            .map(|text| text.as_str().len() + 1)
+            .sum::<usize>();
+        SecretText::build("the files of a backup", room, |filler| {
+            for (at, text) in self.texts.iter().enumerate() {
+                if at > 0 {
+                    filler.push_str("\n")?;
+                }
+                filler.push_str(text.as_str())?;
+            }
+            Ok(())
+        })
+        // The room holds every text and its line break: the filling cannot run out of it.
+        .unwrap_or_else(|_: mnemocode::secret::CapacityExceeded| {
+            SecretText::copy_of("the files of a backup", "")
+        })
     }
 
     /// Its shares, one for each member found.

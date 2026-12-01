@@ -19,6 +19,7 @@ use std::process::{Command, Output, Stdio};
 use mnemocode::self_check::vectors::{PUBLIC_MNEMONIC, PUBLIC_MNEMONIC_24};
 
 pub(crate) mod colour;
+pub(crate) mod limits;
 
 /// The file of the public phrase in every folder.
 pub(crate) const PHRASE: &str = "phrase.txt";
@@ -123,7 +124,12 @@ pub(crate) fn run(folder: &Path, args: &[&str]) -> Output {
 /// What `args` say on standard error, which must succeed.
 #[track_caller]
 pub(crate) fn saved(folder: &Path, args: &[&str]) -> String {
-    let output = run(folder, args);
+    saved_by(&run(folder, args), args)
+}
+
+/// What a run of `args` that gave `output` says on standard error, which must succeed.
+#[track_caller]
+pub(crate) fn saved_by(output: &Output, args: &[&str]) -> String {
     let errors = String::from_utf8_lossy(&output.stderr).into_owned();
     assert_eq!(output.status.code(), Some(0), "{args:?}: {errors}");
     // A test folder is private: a warning here means a check that failed.

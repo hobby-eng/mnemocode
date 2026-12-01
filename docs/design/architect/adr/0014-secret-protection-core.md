@@ -31,8 +31,10 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   gives up its controlling terminal at start, as the sandbox does not refuse TIOCSTI; the first
   program of a session cannot, and runs its command in a copy of itself, which can, as the menu
   runs each of its commands.
-- **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret` and
-  `WorkArea`; a file too large for the lock budget stays a wiped vector.
+- **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret`, a large
+  buffer such as a drawn page included, in pages of its own locked while the budget holds them
+  (ADR 0003); where the system gives no such pages, and in WebAssembly, a large buffer stays a
+  wiped vector.
 - **Windows runs each secret command in a worker.** A Windows process cannot keep itself off the
   network or the files without an administrator. SPC starts a second copy of the program in an
   AppContainer without capabilities: no network, no writes, no reading of the person's files, and no

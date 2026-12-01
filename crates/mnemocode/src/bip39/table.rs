@@ -4,6 +4,7 @@
 //! a typed word, number or code; and the numbered dictionaries as text, to read and print.
 
 use std::fmt;
+use std::io::Write as _;
 
 use bip39::Language;
 
@@ -218,13 +219,15 @@ pub fn unicode_code(index: usize) -> String {
 
 /// The index, from 0, of an exact upper-case Unicode code; none for any other.
 pub fn index_of_unicode(code: &str) -> Option<usize> {
-    let mut characters = code.chars();
     let point = u32::from_str_radix(code, 16).ok()?;
     let character = char::from_u32(point)?;
-    if code.len() < 4
-        || characters.any(|c| c.is_ascii_lowercase())
-        || hex_code_point(character) != code
-    {
+    // The code as the list writes it, compared on the stack: a copy on the heap would stay there
+    // unwiped where the zeroing allocator is not in use (CORE-24).
+    let mut canonical = [0_u8; 8];
+    let mut rest = &mut canonical[..];
+    write!(rest, "{point:04X}").ok()?;
+    let written = 8 - rest.len();
+    if canonical.get(..written)? != code.as_bytes() {
         return None;
     }
     chinese()

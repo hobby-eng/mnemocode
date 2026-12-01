@@ -213,7 +213,7 @@ mod tests {
 
     /// The share that the compact UR `record` holds, its type and Bytewords in either ASCII case.
     fn read_compact_ur(record: &str) -> Result<SecretBytes, NotShare> {
-        let lower = SecretText::copy_of("a share's text", &record.to_ascii_lowercase());
+        let lower = SecretText::take("a share's text", record.to_ascii_lowercase());
         let body = lower.as_str().strip_prefix(UR_PREFIX).ok_or(NotShare)?;
         payload_of(&bytes_of(body, true)?, &[])
     }
