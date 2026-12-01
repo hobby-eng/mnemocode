@@ -17,8 +17,12 @@ use crate::terminal::{
 /// How a command ended other than done: refused, cancelled by the person, or ended by a signal.
 #[derive(Debug)]
 pub(crate) enum Stop {
-    /// A refusal, whose message is shown after "✗ Error:"; exit status 1.
+    /// A refusal, whose message is shown after "✗ Error:"; exit status 1. A question that asks
+    /// again shows it above the question.
     Refused(Box<dyn Refusal>),
+    /// A terminal that could not be read: shown as a refusal, but no question is asked again, as
+    /// it would fail the same way.
+    Unreadable(Box<dyn Refusal>),
     /// Ctrl+C at a question, Escape at a secret, or the end of the input: "Cancelled.", 130.
     Cancelled,
     /// An ending signal: 128 + the signal (130 and "Cancelled." for SIGINT and SIGQUIT).
@@ -26,8 +30,16 @@ pub(crate) enum Stop {
 }
 
 impl<E: Refusal + 'static> From<E> for Stop {
+    /// Every refusal comes this way, so what must end the command is told apart here, once: a
+    /// terminal that failed, and a question a signal ended, which ends as that signal does.
     fn from(error: E) -> Self {
-        Self::Refused(Box::new(error))
+        match error.code() {
+            crate::input::TERMINAL_FAILED => Self::Unreadable(Box::new(error)),
+            crate::input::SIGNAL_ENDED => {
+                crate::os::pending_signal().map_or(Self::Cancelled, Self::Signal)
+            }
+            _ => Self::Refused(Box::new(error)),
+        }
     }
 }
 
@@ -35,17 +47,20 @@ impl Stop {
     /// What a refusal says, for a question that shows it and asks again.
     pub(crate) fn message(&self) -> String {
         match self {
-            Self::Refused(refusal) => refusal.to_string(),
+            Self::Refused(refusal) | Self::Unreadable(refusal) => refusal.to_string(),
             Self::Cancelled | Self::Signal(_) => String::new(),
         }
     }
 }
 
 impl From<Interrupted> for Stop {
+    /// A terminal that could not be read ends the command with why, as at a typed answer.
     fn from(interrupted: Interrupted) -> Self {
         match interrupted {
             Interrupted::Signal(signal) => Self::Signal(signal),
-            Interrupted::Failed(_) => Self::Cancelled,
+            Interrupted::Failed(error) => {
+                crate::input::InputError::Terminal(error.to_string()).into()
+            }
         }
     }
 }
@@ -156,4 +171,40 @@ pub(crate) fn run_secret(
     }
     screen.leave();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A terminal that could not be read ends the command with its reason, not as a cancel, and
+    /// as no refusal a question asks again after, also where it failed under a typed answer.
+    #[test]
+    fn a_failed_terminal_ends_the_command_and_names_why() {
+        let reason = "the terminal could not be switched";
+        let stop = Stop::from(Interrupted::Failed(std::io::Error::other(reason)));
+        assert!(matches!(stop, Stop::Unreadable(_)), "{stop:?}");
+        assert_eq!(
+            stop.message(),
+            "The keys of this terminal cannot be read (the terminal could not be switched). Run the \
+             command again in a new terminal window."
+        );
+        let typed = Stop::from(crate::input::InputError::Terminal(reason.to_owned()));
+        assert!(matches!(typed, Stop::Unreadable(_)), "{typed:?}");
+        let refused = Stop::from(crate::input::InputError::NotUtf8("not text".to_owned()));
+        assert!(matches!(refused, Stop::Refused(_)), "{refused:?}");
+        let signal = Stop::from(Interrupted::Signal(Signal::Terminate));
+        assert!(matches!(signal, Stop::Signal(Signal::Terminate)));
+    }
+
+    /// A typed answer that a signal ended ends the command as the signal does, never as a
+    /// refusal that a question shows and asks again after; with no signal recorded, as a cancel.
+    #[test]
+    fn a_question_a_signal_ended_is_no_refusal() {
+        let stop = Stop::from(crate::input::InputError::Signal);
+        assert!(
+            matches!(stop, Stop::Cancelled | Stop::Signal(_)),
+            "{stop:?}"
+        );
+    }
 }

@@ -33,7 +33,7 @@ pub(crate) fn leads_session() -> bool {
 
 pub(crate) use child::{CommandEnd, run_own_command, run_own_process, start_failure};
 pub(crate) use console::{
-    RawMode, Stream, drop_typed_ahead, input_within, is_terminal, prepare, read_input, restore,
+    KeySession, Stream, drop_typed_ahead, input_within, is_terminal, prepare, read_input, restore,
     same_terminal, terminal_size, without_echo, write_error, write_output,
 };
 pub(crate) use env::{Environment, arguments};

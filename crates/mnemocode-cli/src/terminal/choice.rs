@@ -938,7 +938,7 @@ pub(crate) fn wait_for_enter_or_escape(message: &str) -> Result<Chosen<()>, Inte
 
 /// Waits for Enter with `keys`.
 fn wait_after(message: &str, mut keys: Keys) -> Result<Chosen<()>, Interrupted> {
-    if !keep_readable(rows_of(&[message.to_owned()]))? {
+    if !keep_readable(rows_of(&[message.to_owned()]), Some(&mut keys))? {
         return Ok(Chosen::Cancelled);
     }
     // A line that waits for a key looks like the key lines under the questions.

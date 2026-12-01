@@ -165,7 +165,12 @@ impl Session {
     }
 
     pub(crate) fn press(&mut self, keys: &str) {
-        self.keys.write_all(keys.as_bytes()).expect("the keys");
+        self.press_bytes(keys.as_bytes());
+    }
+
+    /// Sends `bytes` as typed, text or not, as a terminal set to another encoding does.
+    pub(crate) fn press_bytes(&mut self, bytes: &[u8]) {
+        self.keys.write_all(bytes).expect("the keys");
         self.keys.flush().expect("the keys");
     }
 
@@ -277,4 +282,36 @@ pub(crate) fn at_where_a_color_backup_is_saved(program: &str) -> Session {
         session.wait_for(next);
     }
     session
+}
+
+/// The menu of `program` at its first question.
+pub(crate) fn at_the_menu(program: &str) -> Session {
+    let mut session = Session::start(program, &[]);
+    session.wait_for("Choose an action");
+    session
+}
+
+/// Leaves the menu, which ends well.
+pub(crate) fn exit_menu(mut session: Session) {
+    session.wait_for("Choose an action");
+    session.press("q");
+    let (status, written) = session.end();
+    assert_eq!(status, 0, "{written}");
+}
+
+/// What `master` gets, read in the background.
+pub(crate) fn collect(master: &dyn MasterPty) -> Arc<Mutex<Vec<u8>>> {
+    let mut reader = master.try_clone_reader().expect("a reader");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let filled = Arc::clone(&seen);
+    thread::spawn(move || {
+        let mut chunk = [0; 4096];
+        while let Ok(count @ 1..) = reader.read(&mut chunk) {
+            filled
+                .lock()
+                .expect("what was written")
+                .extend_from_slice(&chunk[..count]);
+        }
+    });
+    seen
 }
