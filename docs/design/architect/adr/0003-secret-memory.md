@@ -1,4 +1,4 @@
-# Secret owners with counted page locks and a zeroing allocator
+# Secret owners in pages of their own and a zeroing allocator
 
 ## Context
 
@@ -19,24 +19,50 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
 
 ## Decision
 
-- `SecretVec<T>`: the same fixed typed allocation owner for values implementing `Zeroize`.
-  It locks before filling through `with_capacity`, wipes a rejected appended element and wipes
-  before unlocking on drop. Adoption with `new` cannot protect the caller's earlier preparation.
-  Only the outer allocation is locked. Word indexes and retained embroidery rows and row order
+- `SecretVec<T>`: the same fixed typed owner for values implementing `Zeroize`, over
+  secret-protection-core's `SecretVec` (ADR 0014). Its room is reserved and locked before any
+  value is put in and never grows; a rejected appended element is wiped; on drop each value is
+  wiped, then the pages are given back, or kept for the next owner (below). `new` moves the values into new pages and wipes the vector's whole
+  allocation, its spare room included; it cannot protect the caller's earlier preparation.
+  Only the outer allocation is protected. Word indexes and retained embroidery rows and row order
   use this owner, as do retained command dates and the outer card-code arrays; nested card text uses `SecretText`. Other nested allocations remain their element's responsibility.
-- `SecretBytes` and `SecretText`: a buffer reserved at its final size, locked before it is filled,
-  never grown, zeroized then unlocked on drop; `Debug` is `[<Label>: redacted]`, no `Display`.
+- `SecretBytes` and `SecretText`: a buffer of secret-protection-core's `Secret`, reserved at its
+  final size and locked before it is filled, never grown, wiped on drop; `Debug` is `[<Label>: redacted]`, no `Display`.
   Domain owners wrap them and lend slices. `SecretText::take` copies a prepared string into a protected owner and wipes the string's whole allocation before freeing it; copies made earlier are the caller's. Card codes use these owners for every color, label and QR payload. This supersedes the earlier small retained-card/date exception, not the large rendered-page limit.
-- Final sizes not known from the input are fixed when the work is made: a search's found list is
-  one `SecretBytes` reserved at min(candidates, keep) × entropy length; the candidate-list writer
-  reserves the list owner at its exact size from the count. The CLI editor keeps the question limit separately and starts with no allocation; typing grows storage geometrically from 256 bytes by replacing fixed owners. The new owner is locked before copying; the old owner remains held until it is wiped and released. Growth temporarily holds both capacities, and final extraction also holds its exact-size copy. The search keeps one working phrase, never an owner per candidate.
-- Word-index owners use aligned `Vec<u16>` storage with the same counted-lock and wipe lifetime as byte owners. Adoption locks the supplied allocation; Clone locks a new allocation before copying. This does not retroactively protect a caller's earlier preparation of an incoming vector.
-- Locks are counted per page, mhfe's code (`mhfe/src/memory.rs:231-349`), so small secrets share
-  pages within RLIMIT_MEMLOCK. This replaces the platform report's "pages of their own"
-  (decision 3), whose only gain was dropping the count. An owner over the lock budget is not
-  locked: the allocator wipes it, and the lock warning says so.
+- Final sizes not known from the input are fixed when the work is made where they can be: a word
+  search's found list is reserved at min(candidates, keep) × entropy length, and a date search's,
+  whose count is known only at its end, doubles as it comes (`PhraseList`); the candidate-list writer
+  reserves the list owner at its exact size from the count. The CLI editor keeps the question limit separately and starts with no allocation; typing grows storage geometrically from 256 bytes by replacing fixed owners. The new owner is locked before copying; the old owner remains held until it is wiped and released. Growth temporarily holds both capacities, and final extraction also holds its exact-size copy. The search walks one working phrase; a candidate whose checksum fits is copied into an owner of its own for its check.
+- Word-index owners are `SecretVec<u16>`, with the same lock and wipe lifetime as byte owners: `new` moves the supplied values into pages locked first; Clone reserves new pages before copying. This does not retroactively protect a caller's earlier preparation of an incoming vector.
+- Every owner has pages of its own (secret-protection-core, 2026-12-01): between guard pages, out
+  of core dumps and child processes where the system allows, on Linux in the kernel's secret
+  memory (`memfd_secret`) where it gives it. This is the platform report's "pages of their own"
+  (decision 3), which this ADR first set aside for mhfe's counted page locks
+  (`mhfe/src/memory.rs:231-349`), where small secrets shared pages. A page per small owner draws
+  more on RLIMIT_MEMLOCK; an owner the budget does not hold is not locked, the refusal is
+  recorded, and the lock warning says so. Large buffers (`SecretBytes::large`: a drawn page, a
+  card document) take pages of their own too, locked while the budget holds them, first come; the
+  lock warning does not speak of them. The largest exports of a release bring no lock warning at
+  an 8 MiB budget (`mnemocode-cli/tests/large_exports.rs`). In WebAssembly, whose pages are the
+  heap, a large buffer stays where it was made.
+- A dropped owner of a page or less leaves its buffer, wiped, to the next owner of its size on
+  the same thread (`secret/pool.rs`): 16 at most, locked ones only, and of a typed owner only values with no
+  padding and no pointer, as a wipe of the values clears all of such a room; a new buffer that the
+  system does not lock gives them back first and is asked again. The searches
+  make owners for each candidate they weigh, and pages made and given back each time (a mapping
+  of secret memory, its descriptor, its guard pages) made `recover-word` with two forgotten words
+  take 17 s where 0.2.0 took 0.6 s; with the pool it takes 0.75 s (release builds, 2026-12-01).
+- The searches' many secrets share owners: a page each would spend the 8 MiB lock budget at 2,048
+  of them and the 768 MiB memory cap at about 190,000. The 2,048 candidates a word search keeps to
+  show lie many to an owner of a page (`ShownWords`), and so do their rows in `recover-word`, which
+  write each phrase out only as it is printed; the phrases kept for a candidate list, up to
+  2^19 + 1, are their entropies one after another in one buffer (`candidates::list::PhraseList`),
+  as the list's file holds them. A card set still keeps an owner for each code of each card, some
+  70 a share: the 16 shares of a split fit the budget; `sskr-export` of a group set of up to 256
+  shares does not, and its codes then go unlocked, with the warning (open, 2026-12-01).
 - The CLI reads and writes secrets with read(2) and write(2) on its descriptors, since std's `stdin()` and `stdout()` never carry a secret: their static `BufReader` (8 KiB) and `LineWriter` are never freed, so the allocator never wipes the last input or unflushed piece (Rust 1.99.1 <https://github.com/rust-lang/rust/blob/1.99.1/library/std/src/io/stdio.rs>, lines 341-345, 647 and 722; mhfe reads typed secrets through `io::stdin().lock()`, `hidden_input.rs:106,114,144`).
-- `ZeroingAllocator` wraps the system allocator: every block is zeroized (volatile, `zeroize`)
+- `ZeroingAllocator` (secret-protection-core's since 2026-12-01, the same code) wraps the system
+  allocator: every block is zeroized (volatile, `zeroize`)
   before it is freed. `realloc` and `alloc_zeroed` are never delegated to the system allocator:
   `realloc` allocates the new block, copies, then wipes and frees the old block through the
   wiping `dealloc` (`GlobalAlloc`'s default), shrinks included. No block is marked MADV_DONTDUMP:
@@ -50,9 +76,9 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
 
 ## Rejected alternatives
 
-- A dedicated mapping per secret with guard pages and WIPEONFORK: the smaps cost on every
-  allocation and the refusal past the lock budget above; guard pages guard the program's own code
-  (CORE-54).
+- The old attempt's mapping per secret: it parsed all of `/proc/self/smaps` on every allocation
+  and failed the operation past the lock budget. secret-protection-core's pages of their own do
+  neither, and are taken above.
 - An allocator port passed to every constructor (`mnemocode-rust/crates/mnemocode-core/src/memory.rs:73-94`):
   every API carries it, and the browser has nothing to pass.
 - Delegating `realloc` to the system allocator: it frees the old block inside the call, so the
@@ -79,4 +105,5 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
 - The binding's stack scrub after each secret call has one named size, set from the deepest stack
   measured over every secret entry, with the measurement and the margin beside it; TS measured the
   engine alone (`mnemocode/sskr-wasm/rust/src/lib.rs:22-25`).
-- `secret/pages.rs` and `secret/allocator.rs` are the library's only unsafe code.
+- The library has no unsafe code (`forbid`): its pages, page locks and zeroing allocator are
+  secret-protection-core's, which took them over from this crate's own (2026-12-01).

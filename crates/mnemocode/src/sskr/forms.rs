@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use super::bytewords::BYTEWORDS;
 use super::share::{Share, TransportError};
 use crate::bip39::phrase::{PhraseError, run_together_numbers, unicode_indexes_of};
@@ -222,36 +224,38 @@ impl ShareFormat {
         Ok(match self {
             Self::Ur => Share::read_ur(text)?,
             Self::Words => Share::read_bytewords(text)?,
+            // The copies of the share as typed and read are wiped on every way out.
             Self::Indexes => {
-                let numbers = code_tokens(text);
+                let numbers = Zeroizing::new(code_tokens(text));
                 if numbers.iter().any(|number| run_together_numbers(number)) {
                     return Err(TransportError::RunTogether.into());
                 }
-                let indexes: Option<Vec<u32>> = numbers
-                    .iter()
-                    .map(|number| share_word_index(number))
-                    .collect();
-                match indexes {
-                    Some(indexes) if numbers.len() <= MAX_MIXED_TEXT => {
-                        mixed_share(Mixed::Words, &indexes)?
-                    }
-                    _ => {
-                        return Err(TransportError::WordNumbers(WORD_NUMBER_RANGE.through()).into());
-                    }
+                let refused = || TransportError::WordNumbers(WORD_NUMBER_RANGE.through());
+                if numbers.len() > MAX_MIXED_TEXT {
+                    return Err(refused().into());
                 }
+                let mut indexes = Zeroizing::new(Vec::with_capacity(numbers.len()));
+                for number in numbers.iter() {
+                    indexes.push(share_word_index(number).ok_or_else(refused)?);
+                }
+                mixed_share(Mixed::Words, &indexes)?
             }
             Self::Unicode => {
                 if text.len() > MAX_MIXED_TEXT {
                     return Err(TransportError::UnicodeTooLong.into());
                 }
-                let indexes = unicode_indexes_of(text).map_err(ShareTextError::Codes)?;
-                let indexes: Vec<u32> = indexes.iter().map(|&index| index as u32).collect();
+                let indexes =
+                    Zeroizing::new(unicode_indexes_of(text).map_err(ShareTextError::Codes)?);
+                let indexes: Zeroizing<Vec<u32>> =
+                    Zeroizing::new(indexes.iter().map(|&index| index as u32).collect());
                 mixed_share(Mixed::Words, &indexes)?
             }
-            Self::Colors => mixed_share(Mixed::Colors, &color_values(text)?)?,
+            Self::Colors => mixed_share(Mixed::Colors, &Zeroizing::new(color_values(text)?))?,
             Self::ColorsUnicode => {
-                let colors = unicode_to_color_codes(text).map_err(ShareTextError::Colors)?;
-                mixed_share(Mixed::Colors, &color_values(&colors.join(" "))?)?
+                let colors =
+                    Zeroizing::new(unicode_to_color_codes(text).map_err(ShareTextError::Colors)?);
+                let joined = Zeroizing::new(colors.join(" "));
+                mixed_share(Mixed::Colors, &Zeroizing::new(color_values(&joined)?))?
             }
         })
     }
@@ -362,14 +366,14 @@ impl Mixed {
     /// The whole bytes that `units` hold, and the bits left over after them with their count.
     pub(crate) fn pack(self, units: &[u32]) -> (Vec<u8>, u32, usize) {
         match self {
-            Self::Colors => (
-                units
-                    .iter()
-                    .flat_map(|&color| color.to_be_bytes()[1..].to_vec())
-                    .collect(),
-                0,
-                0,
-            ),
+            Self::Colors => {
+                // Three bytes a colour, at their room.
+                let mut bytes = Vec::with_capacity(units.len() * 3);
+                for color in units {
+                    bytes.extend_from_slice(&color.to_be_bytes()[1..]);
+                }
+                (bytes, 0, 0)
+            }
             Self::Words => {
                 let mut bytes = Vec::with_capacity(units.len() * INDEX_BITS / 8);
                 let (mut buffer, mut bits) = (0_u32, 0_usize);
@@ -390,7 +394,8 @@ impl Mixed {
 
 /// The mask of the byte at `index` after a mixed share's `checksum`.
 pub(crate) fn share_mask(checksum: &[u8], index: usize) -> u8 {
-    let mut input = checksum.to_vec();
+    let mut input = Zeroizing::new(Vec::with_capacity(checksum.len() + 2));
+    input.extend_from_slice(checksum);
     input.extend_from_slice(&[(index >> 8) as u8, (index & 0xff) as u8]);
     (crc32(&input) & 0xff) as u8
 }
@@ -416,7 +421,8 @@ fn mix(transport: &[u8], version: u8) -> SecretBytes {
 /// of its cards, left out; refused with the form's words where they hold none.
 fn mixed_share(mixed: Mixed, units: &[u32]) -> Result<Share, TransportError> {
     let refused = TransportError::Mixed(mixed.refusal());
-    let (bytes, _, _) = mixed.pack(units);
+    // The share's bytes, unmasked and as sent, are wiped on every way out.
+    let bytes = Zeroizing::new(mixed.pack(units).0);
     let own = if bytes.len() >= CRC32_BYTES + SHARE_HEADER_BYTES {
         let length = bytes[CRC32_BYTES + 1] ^ share_mask(&bytes[..CRC32_BYTES], 1);
         mixed
@@ -426,15 +432,18 @@ fn mixed_share(mixed: Mixed, units: &[u32]) -> Result<Share, TransportError> {
         units.len()
     };
     let (bytes, leftover, _) = mixed.pack(&units[..own]);
+    let bytes = Zeroizing::new(bytes);
     if bytes.len() < CRC32_BYTES {
         return Err(refused);
     }
     let checksum = &bytes[..CRC32_BYTES];
-    let body: Vec<u8> = bytes[CRC32_BYTES..]
-        .iter()
-        .enumerate()
-        .map(|(index, byte)| byte ^ share_mask(checksum, index))
-        .collect();
+    let body: Zeroizing<Vec<u8>> = Zeroizing::new(
+        bytes[CRC32_BYTES..]
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| byte ^ share_mask(checksum, index))
+            .collect(),
+    );
     let length = usize::from(body.get(1).copied().unwrap_or(0));
     let end = CRC32_BYTES + SHARE_HEADER_BYTES + length;
     let filled = body.len() >= SHARE_HEADER_BYTES + length
@@ -443,21 +452,25 @@ fn mixed_share(mixed: Mixed, units: &[u32]) -> Result<Share, TransportError> {
     if length < 1 || !filled || body[0] != mixed.version() || mixed.unit_count(end) != own {
         return Err(refused);
     }
-    let mut transport = body[SHARE_HEADER_BYTES..SHARE_HEADER_BYTES + length].to_vec();
+    let mut transport = Zeroizing::new(Vec::with_capacity(length + CRC32_BYTES));
+    transport.extend_from_slice(&body[SHARE_HEADER_BYTES..SHARE_HEADER_BYTES + length]);
     transport.extend_from_slice(checksum);
     Share::of_transport(&transport)
 }
 
 /// The values of colors written as #RRGGBB codes in their printed order.
 fn color_values(text: &str) -> Result<Vec<u32>, TransportError> {
-    let codes = (text.len() <= MAX_MIXED_TEXT)
-        .then(|| complete_hex_units(text, RGB_HEX_DIGITS))
-        .flatten()
-        .ok_or(TransportError::RgbCodes)?;
-    codes
-        .iter()
-        .map(|code| u32::from_str_radix(code, 16).map_err(|_| TransportError::RgbCodes))
-        .collect()
+    let codes = Zeroizing::new(
+        (text.len() <= MAX_MIXED_TEXT)
+            .then(|| complete_hex_units(text, RGB_HEX_DIGITS))
+            .flatten()
+            .ok_or(TransportError::RgbCodes)?,
+    );
+    let mut values = Zeroizing::new(Vec::with_capacity(codes.len()));
+    for code in codes.iter() {
+        values.push(u32::from_str_radix(code, 16).map_err(|_| TransportError::RgbCodes)?);
+    }
+    Ok(std::mem::take(&mut *values))
 }
 
 /// The word index, from 0, of a word number of a share, at most four digits; none otherwise.
@@ -473,10 +486,15 @@ pub(crate) fn share_word_index(token: &str) -> Option<u32> {
 /// looked at, so that codes run together that lost or gained a digit still count.
 fn written_in_word_codes(text: &str) -> bool {
     // TS counts UTF-16 units, which decide this for a text with digits of another width.
-    let digits: Vec<u16> = compact_code(text).encode_utf16().collect();
+    let compact = Zeroizing::new(compact_code(text));
+    let mut digits = Zeroizing::new(Vec::with_capacity(compact.len()));
+    digits.extend(compact.encode_utf16());
     let words = digits
         .windows(UNICODE_CODE_DIGITS)
-        .filter(|code| String::from_utf16(code).is_ok_and(|code| index_of_unicode(&code).is_some()))
+        .filter(|code| {
+            String::from_utf16(code)
+                .is_ok_and(|code| index_of_unicode(&Zeroizing::new(code)).is_some())
+        })
         .count();
     words > 1 && words * UNICODE_CODE_DIGITS * 2 > digits.len()
 }
@@ -484,34 +502,37 @@ fn written_in_word_codes(text: &str) -> bool {
 /// The Bytewords of a share as written, in lower case: apart at the separators of elements or
 /// dashes, or run together four letters each where a ? stands for a word.
 pub fn byteword_units(text: &str) -> Vec<String> {
-    let lower = text.to_lowercase();
-    let apart: Vec<String> = lower
-        .split(|character: char| {
-            crate::text::space::is_ecmascript_space(character)
-                || matches!(character, ',' | ';' | '-')
-        })
-        .filter(|unit| !unit.is_empty())
-        .map(str::to_owned)
-        .collect();
+    // The share in lower case and run together, wiped; the units go to the caller.
+    let lower = Zeroizing::new(text.to_lowercase());
+    let mut apart: Zeroizing<Vec<String>> = Zeroizing::new(
+        lower
+            .split(|character: char| {
+                crate::text::space::is_ecmascript_space(character)
+                    || matches!(character, ',' | ';' | '-')
+            })
+            .filter(|unit| !unit.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    );
     let known = |unit: &str| unit == "?" || BYTEWORDS.contains(&unit);
     if apart.iter().all(|unit| known(unit)) {
-        return apart;
+        return std::mem::take(&mut *apart);
     }
-    let joined = apart.concat();
-    let mut units = Vec::new();
+    let joined = Zeroizing::new(apart.concat());
+    let mut units = Zeroizing::new(Vec::new());
     let mut rest = joined.as_str();
     while !rest.is_empty() {
         let width = if rest.starts_with('?') { 1 } else { 4 };
         let Some(unit) = rest.get(..width) else {
-            return apart;
+            return std::mem::take(&mut *apart);
         };
         if !known(unit) {
-            return apart;
+            return std::mem::take(&mut *apart);
         }
         units.push(unit.to_owned());
         rest = &rest[width..];
     }
-    units
+    std::mem::take(&mut *units)
 }
 
 /// Bytewords as a list typed words are hinted from: apart at the spacing of elements or dashes, or

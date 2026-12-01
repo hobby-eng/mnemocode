@@ -210,7 +210,8 @@ impl Identity {
             .ok()
             .and_then(|hrp| bech32::encode_upper::<Bech32>(hrp, &self.0).ok())
             .unwrap_or_default();
-        SecretText::copy_of("an age identity", &encoded)
+        // Taken: the key's string is wiped once it is copied (CORE-24).
+        SecretText::take("an age identity", encoded)
     }
 
     /// The secret as x25519-dalek takes it, wiped when dropped.

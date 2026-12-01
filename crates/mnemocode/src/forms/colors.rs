@@ -5,11 +5,15 @@
 //! quotient and the remainder of its value in 0x1900.
 
 use std::fmt;
+use std::fmt::Write as _;
+
+use zeroize::Zeroizing;
 
 use crate::bip39::sizes::{SizesError, WORD_COUNTS, check_word_count, check_word_indexes};
 use crate::refusal::Refusal;
 use crate::text::codes::{
-    compact_code, complete_hex_units, hex_code_point, unspaced_code, without_separators,
+    UNICODE_CODE_DIGITS, compact_code, complete_hex_units, hex_code_point, unspaced_code,
+    without_separators,
 };
 use crate::text::words::list_in_words;
 
@@ -191,13 +195,19 @@ fn tag_step(colors: usize) -> u32 {
     if colors == color_count(12) { 2 } else { 1 }
 }
 
-/// The order tag and the six position digits of a colour, from its decimal value.
-fn tag_and_payload(color: &str) -> Result<(u32, String), ColorsError> {
+/// The value of a colour in upper-case #RRGGBB form.
+fn color_value(color: &str) -> Result<u32, ColorsError> {
     if !is_color_code(color) {
         return Err(ColorsError::ColorCode);
     }
-    let value = u32::from_str_radix(&color[1..], 16).map_err(|_| ColorsError::ColorCode)?;
-    let digits = format!("{value:08}");
+    u32::from_str_radix(&color[1..], 16).map_err(|_| ColorsError::ColorCode)
+}
+
+/// The order tag and the six position digits of a colour, from its decimal value.
+fn tag_and_payload(color: &str) -> Result<(u32, String), ColorsError> {
+    let value = color_value(color)?;
+    // The colour's digits are word numbers: wiped where they end (CORE-24).
+    let digits = Zeroizing::new(format!("{value:08}"));
     let tag = digits[..2].parse::<u32>().unwrap_or(0);
     Ok((tag, digits[2..].to_owned()))
 }
@@ -206,10 +216,11 @@ fn tag_and_payload(color: &str) -> Result<(u32, String), ColorsError> {
 pub fn indexes_to_colors(indexes: &[u16]) -> Result<Vec<String>, ColorsError> {
     check_word_count(indexes.len()).map_err(ColorsError::Sizes)?;
     check_word_indexes(indexes).map_err(ColorsError::Sizes)?;
-    let digits: String = indexes
-        .iter()
-        .map(|&index| format!("{:04}", u32::from(index) + 1))
-        .collect();
+    // The word numbers, four digits each, written straight into one wiped buffer of their room.
+    let mut digits = Zeroizing::new(String::with_capacity(WORD_DIGITS * indexes.len()));
+    for &index in indexes {
+        let _infallible = write!(digits, "{:04}", u32::from(index) + 1);
+    }
     let chunks: Vec<&str> = digits
         .as_bytes()
         .chunks(PAYLOAD_DIGITS)
@@ -220,11 +231,8 @@ pub fn indexes_to_colors(indexes: &[u16]) -> Result<Vec<String>, ColorsError> {
         .iter()
         .zip(0_u32..)
         .map(|(chunk, position)| {
-            rgb_hex(
-                format!("{}{chunk}", position * step)
-                    .parse::<u32>()
-                    .unwrap_or(0),
-            )
+            let tagged = Zeroizing::new(format!("{}{chunk}", position * step));
+            rgb_hex(tagged.parse::<u32>().unwrap_or(0))
         })
         .collect())
 }
@@ -232,19 +240,24 @@ pub fn indexes_to_colors(indexes: &[u16]) -> Result<Vec<String>, ColorsError> {
 /// The colours of a phrase written as #RRGGBB codes or six digits each, apart or together.
 pub fn parse_colors(value: &str) -> Result<Vec<String>, ColorsError> {
     let hashed = value.contains('#');
-    let codes = if hashed && !hashed_colors(&unspaced_code(value)) {
+    let codes = if hashed && !hashed_colors(&Zeroizing::new(unspaced_code(value))) {
         None
     } else {
         complete_hex_units(value, RGB_HEX_DIGITS)
     };
-    let codes = codes.ok_or(if hashed {
+    let codes = Zeroizing::new(codes.ok_or(if hashed {
         ColorsError::Hashed
     } else {
         ColorsError::Joined
-    })?;
-    let colors: Vec<String> = codes.iter().map(|code| format!("#{code}")).collect();
+    })?);
+    let mut colors = Zeroizing::new(
+        codes
+            .iter()
+            .map(|code| format!("#{code}"))
+            .collect::<Vec<String>>(),
+    );
     check_count(colors.len())?;
-    Ok(colors)
+    Ok(std::mem::take(&mut *colors))
 }
 
 /// Whether `text` is colours each with its #, nothing else.
@@ -264,7 +277,11 @@ pub fn typed_places_of_colors(colors: &[String]) -> Result<Vec<usize>, ColorsErr
     let mut tagged = colors
         .iter()
         .enumerate()
-        .map(|(place, color)| Ok((tag_and_payload(color)?.0, place)))
+        .map(|(place, color)| {
+            let (tag, payload) = tag_and_payload(color)?;
+            drop(Zeroizing::new(payload));
+            Ok((tag, place))
+        })
         .collect::<Result<Vec<_>, ColorsError>>()?;
     tagged.sort_by_key(|&(tag, _)| tag);
     Ok(tagged.into_iter().map(|(_, place)| place).collect())
@@ -273,11 +290,13 @@ pub fn typed_places_of_colors(colors: &[String]) -> Result<Vec<usize>, ColorsErr
 /// The word indexes, from 0, that colours stand for, in any order.
 pub fn colors_to_indexes<S: AsRef<str>>(colors: &[S]) -> Result<Vec<u16>, ColorsError> {
     check_count(colors.len())?;
-    let mut encoded = colors
-        .iter()
-        .map(|color| tag_and_payload(color.as_ref()))
-        .collect::<Result<Vec<_>, _>>()?;
-    encoded.sort_by_key(|(tag, _)| *tag);
+    // Every copy is made at its room and wiped on every way out, a refusal's too; the sort works in
+    // place.
+    let mut encoded = Zeroizing::new(Vec::with_capacity(colors.len()));
+    for color in colors {
+        encoded.push(tag_and_payload(color.as_ref())?);
+    }
+    encoded.sort_unstable_by_key(|(tag, _)| *tag);
     let step = tag_step(colors.len());
     if encoded
         .windows(2)
@@ -285,25 +304,22 @@ pub fn colors_to_indexes<S: AsRef<str>>(colors: &[S]) -> Result<Vec<u16>, Colors
     {
         return Err(ColorsError::InvalidSet);
     }
-    let digits: String = encoded
-        .iter()
-        .map(|(_, payload)| payload.as_str())
-        .collect();
-    digits
-        .as_bytes()
-        .chunks(WORD_DIGITS)
-        .map(|chunk| {
-            let number = std::str::from_utf8(chunk)
-                .ok()
-                .and_then(|text| text.parse::<u16>().ok())
-                .unwrap_or(0);
-            if (1..=2048).contains(&number) {
-                Ok(number - 1)
-            } else {
-                Err(ColorsError::NoWord)
-            }
-        })
-        .collect()
+    let mut digits = Zeroizing::new(String::with_capacity(PAYLOAD_DIGITS * encoded.len()));
+    for (_, payload) in encoded.iter() {
+        digits.push_str(payload);
+    }
+    let mut indexes = Zeroizing::new(Vec::with_capacity(digits.len() / WORD_DIGITS));
+    for chunk in digits.as_bytes().chunks(WORD_DIGITS) {
+        let number = std::str::from_utf8(chunk)
+            .ok()
+            .and_then(|text| text.parse::<u16>().ok())
+            .unwrap_or(0);
+        if !(1..=2048).contains(&number) {
+            return Err(ColorsError::NoWord);
+        }
+        indexes.push(number - 1);
+    }
+    Ok(std::mem::take(&mut *indexes))
 }
 
 /// The word positions, from 1, four digits each, that colours give where some cannot be read
@@ -313,13 +329,16 @@ pub fn word_position_placements(
 ) -> Result<Vec<Vec<String>>, ColorsError> {
     check_count(colors.len())?;
     let step = tag_step(colors.len());
-    let mut payloads: Vec<(u32, String)> = Vec::new();
+    let mut payloads: Zeroizing<Vec<(u32, String)>> =
+        Zeroizing::new(Vec::with_capacity(colors.len()));
     for color in colors.iter().flatten() {
         let (tag, payload) = tag_and_payload(color)?;
-        if payloads.iter().any(|(known, _)| *known == tag) {
+        // Kept before the refusal, so that its payload is wiped with the others.
+        let repeated = payloads.iter().any(|(known, _)| *known == tag);
+        payloads.push((tag, payload));
+        if repeated {
             return Err(ColorsError::InvalidSet);
         }
-        payloads.push((tag, payload));
     }
     let lowest = payloads.iter().map(|(tag, _)| *tag).min();
     let count = u32::try_from(colors.len()).unwrap_or(u32::MAX);
@@ -337,17 +356,17 @@ pub fn word_position_placements(
     Ok(offsets
         .into_iter()
         .map(|offset| {
-            let digits: String = (0..count)
-                .map(|slot| {
-                    payloads
-                        .iter()
-                        .find(|(tag, _)| *tag == offset + slot * step)
-                        .map_or_else(
-                            || "?".repeat(PAYLOAD_DIGITS),
-                            |(_, payload)| payload.clone(),
-                        )
-                })
-                .collect();
+            let room = PAYLOAD_DIGITS * usize::try_from(count).unwrap_or(0);
+            let mut digits = Zeroizing::new(String::with_capacity(room));
+            for slot in 0..count {
+                match payloads
+                    .iter()
+                    .find(|(tag, _)| *tag == offset + slot * step)
+                {
+                    Some((_, payload)) => digits.push_str(payload),
+                    None => digits.push_str(&"?".repeat(PAYLOAD_DIGITS)),
+                }
+            }
             digits
                 .as_bytes()
                 .chunks(WORD_DIGITS)
@@ -382,41 +401,43 @@ pub fn color_of_unicode_pair(high: u32, low: u32) -> Result<String, ColorsError>
 
 /// Colours as Color Unicode: two four-digit code points each, as hexadecimal digits.
 pub fn colors_to_unicode(colors: &[String]) -> Result<String, ColorsError> {
-    let mut text = String::new();
+    // Written straight into one wiped buffer of its room: two code points of four digits a colour.
+    let room = COLOR_UNICODE_POINTS_PER_COLOR * UNICODE_CODE_DIGITS * colors.len();
+    let mut text = Zeroizing::new(String::with_capacity(room));
     for color in colors {
-        if !is_color_code(color) {
-            return Err(ColorsError::ColorCode);
-        }
-        let value = u32::from_str_radix(&color[1..], 16).map_err(|_| ColorsError::ColorCode)?;
-        text.push_str(&hex_code_point(
-            COLOR_UNICODE_BASE + value / COLOR_UNICODE_WIDTH,
-        ));
-        text.push_str(&hex_code_point(
-            COLOR_UNICODE_BASE + value % COLOR_UNICODE_WIDTH,
-        ));
+        let value = color_value(color)?;
+        let high = COLOR_UNICODE_BASE + value / COLOR_UNICODE_WIDTH;
+        let low = COLOR_UNICODE_BASE + value % COLOR_UNICODE_WIDTH;
+        let _infallible = write!(
+            text,
+            "{high:0width$X}{low:0width$X}",
+            width = UNICODE_CODE_DIGITS
+        );
     }
-    Ok(text)
+    Ok(std::mem::take(&mut *text))
 }
 
 /// The code points of Color Unicode text: four hexadecimal digits each, or the symbols themselves,
 /// the separators of codes left out.
 fn color_unicode_points(value: &str) -> Vec<u32> {
-    let compact = compact_code(value);
+    // The code points stand for the colours: every copy is wiped, the result made at its room.
+    let compact = Zeroizing::new(compact_code(value));
     if !compact.is_empty()
         && compact.bytes().all(|byte| byte.is_ascii_hexdigit())
         && compact.len().is_multiple_of(4)
     {
-        return compact
-            .as_bytes()
-            .chunks(4)
-            .filter_map(|chunk| {
-                std::str::from_utf8(chunk)
-                    .ok()
-                    .and_then(|code| u32::from_str_radix(code, 16).ok())
-            })
-            .collect();
+        let mut points = Vec::with_capacity(compact.len() / 4);
+        points.extend(compact.as_bytes().chunks(4).filter_map(|chunk| {
+            std::str::from_utf8(chunk)
+                .ok()
+                .and_then(|code| u32::from_str_radix(code, 16).ok())
+        }));
+        return points;
     }
-    without_separators(value).chars().map(u32::from).collect()
+    let symbols = Zeroizing::new(without_separators(value));
+    let mut points = Vec::with_capacity(symbols.len());
+    points.extend(symbols.chars().map(u32::from));
+    points
 }
 
 fn colors_from_points(points: &[u32]) -> Result<Vec<String>, ColorsError> {
@@ -426,15 +447,19 @@ fn colors_from_points(points: &[u32]) -> Result<Vec<String>, ColorsError> {
     if !points.iter().all(|&point| is_color_unicode_point(point)) {
         return Err(ColorsError::OutsideUnicode);
     }
-    points
-        .chunks(2)
-        .map(|pair| color_of_unicode_pair(pair[0], pair[1]))
-        .collect()
+    // The colours made before one above #FFFFFF are wiped with the refusal.
+    let mut colors = Zeroizing::new(Vec::with_capacity(
+        points.len() / COLOR_UNICODE_POINTS_PER_COLOR,
+    ));
+    for pair in points.chunks(COLOR_UNICODE_POINTS_PER_COLOR) {
+        colors.push(color_of_unicode_pair(pair[0], pair[1])?);
+    }
+    Ok(std::mem::take(&mut *colors))
 }
 
 /// The colours of Color Unicode of a phrase: 8 to 16 colours, two code points each.
 pub fn unicode_to_colors(value: &str) -> Result<Vec<String>, ColorsError> {
-    let points = color_unicode_points(value);
+    let points = Zeroizing::new(color_unicode_points(value));
     let pairs = points.len() / COLOR_UNICODE_POINTS_PER_COLOR;
     if !points.len().is_multiple_of(COLOR_UNICODE_POINTS_PER_COLOR)
         || !color_counts().contains(&pairs)
@@ -446,34 +471,38 @@ pub fn unicode_to_colors(value: &str) -> Result<Vec<String>, ColorsError> {
 
 /// The colours of Color Unicode of any length, such as a share written as colours.
 pub fn unicode_to_color_codes(value: &str) -> Result<Vec<String>, ColorsError> {
-    colors_from_points(&color_unicode_points(value))
+    colors_from_points(&Zeroizing::new(color_unicode_points(value)))
 }
 
 /// Color Unicode written as its symbols, with ? where one cannot be read: the symbols and marks,
 /// the separators left out; none when the text is empty or holds anything else.
 pub fn color_symbols_of(text: &str) -> Option<Vec<char>> {
-    let symbols: Vec<char> = without_separators(text).chars().collect();
+    let kept = Zeroizing::new(without_separators(text));
+    let mut symbols = Zeroizing::new(Vec::with_capacity(kept.len()));
+    symbols.extend(kept.chars());
     (!symbols.is_empty()
         && symbols
             .iter()
             .all(|&symbol| symbol == '?' || is_color_unicode_symbol(symbol)))
-    .then_some(symbols)
+    .then(|| std::mem::take(&mut *symbols))
 }
 
 /// The symbols of [`color_symbols_of`], each as its four hexadecimal digits, or ?.
 pub fn marked_color_symbols(text: &str) -> Option<Vec<String>> {
-    color_symbols_of(text).map(|symbols| {
+    // The symbols are wiped once their codes are written.
+    let symbols = Zeroizing::new(color_symbols_of(text)?);
+    Some(
         symbols
-            .into_iter()
-            .map(|symbol| {
+            .iter()
+            .map(|&symbol| {
                 if symbol == '?' {
                     "?".to_owned()
                 } else {
                     hex_code_point(u32::from(symbol))
                 }
             })
-            .collect()
-    })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

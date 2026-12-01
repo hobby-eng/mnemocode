@@ -738,7 +738,6 @@ dependencies = [
  "hkdf",
  "hmac",
  "k256",
- "libc",
  "miniz_oxide 0.9.1",
  "png",
  "qrcodegen",
@@ -754,7 +753,6 @@ dependencies = [
  "sha3",
  "sskr",
  "unicode-normalization",
- "windows-sys",
  "x25519-dalek",
  "zeroize",
 ]

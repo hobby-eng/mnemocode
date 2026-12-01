@@ -285,8 +285,8 @@ fn restored_value(outcome: &ShareRestoreOutcome) -> Value {
                 .collect();
             let listed: Vec<String> = found
                 .listed
-                .iter()
-                .map(|phrase| phrase.text().as_str().to_owned())
+                .phrases()
+                .map(|phrase| phrase.unwrap().text().as_str().to_owned())
                 .collect();
             json!({
                 "kind": "phrases",
