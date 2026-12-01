@@ -33,9 +33,7 @@ fn file(name: &str) -> PathBuf {
 
 /// The menu at its first question.
 fn at_the_menu() -> Session {
-    let mut session = Session::start(PROGRAM, &[]);
-    session.wait_for("Choose an action");
-    session
+    terminal::at_the_menu(PROGRAM)
 }
 
 /// `decode --ask-secrets` at its first question.
@@ -839,11 +837,8 @@ fn the_questions_under_an_encoded_result_keep_its_beginning() {
     session.end();
 }
 
-fn exit_menu(mut session: Session) {
-    session.wait_for("Choose an action");
-    session.press("q");
-    let (status, written) = session.end();
-    assert_eq!(status, 0, "{written}");
+fn exit_menu(session: Session) {
+    terminal::exit_menu(session);
 }
 
 // One choice of how a QR code shows its data, as --qr-hidden makes it for every QR code: with a

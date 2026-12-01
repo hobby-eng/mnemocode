@@ -662,38 +662,144 @@ fn suspend_by_default_there(default: bool) {
     suspend_by_default(default);
 }
 
-/// Raw mode on standard input while this lives: the modes before it come back on drop.
-pub(crate) struct RawMode {
-    saved: Saved,
+/// The keys typed on the terminal of standard input while this lives, shown nowhere. On Unix
+/// secret-protection-core's `HiddenInput`, with Ctrl+C, Ctrl+Z and Ctrl+\ as keys: it switches
+/// the terminal, reads the switch back, drops what was typed before it, reads through checked
+/// copies of the standard streams, and a signal handler can put it back
+/// (`restore_terminal_on_signal`). On Windows raw mode, and in a worker raw mode through its
+/// parent, which has the terminal: on Unix only the tests' worker, which takes Windows's way.
+/// SIGTSTP from outside gets the handler while it lives, so that the terminal is given back first.
+pub(crate) struct KeySession {
+    keys: Session,
 }
 
-impl RawMode {
-    /// Raw mode, dropping what was typed ahead; `None` when standard input is no terminal.
-    pub(crate) fn enter() -> Option<Self> {
-        let saved = Saved::raw()?;
-        suspend_by_default_there(false);
-        Some(Self { saved })
-    }
+/// Where a key session's keys come from.
+enum Session {
+    /// secret-protection-core's reading of the terminal; `None` while paused for a suspension.
+    #[cfg(unix)]
+    Hidden(Option<secret_protection_core::HiddenInput>),
+    /// Raw mode, the modes before it saved, here or in the parent.
+    Raw(Saved),
+}
 
-    /// Restores the modes for a while, as before a suspension; [`RawMode::resume`] takes raw mode
-    /// again.
-    pub(crate) fn pause(&self) {
-        self.saved.give_back(false);
-    }
+/// The hidden reading of the terminal, Ctrl+C a key.
+#[cfg(unix)]
+fn hidden() -> io::Result<secret_protection_core::HiddenInput> {
+    secret_protection_core::HiddenInput::open(secret_protection_core::CtrlC::Key)
+}
 
-    /// Takes raw mode again after [`RawMode::pause`].
-    pub(crate) fn resume(&self) {
-        if remote() {
-            return parent::resume_raw();
+impl KeySession {
+    /// The keys of standard input's terminal: `None` where standard input is no terminal, an error
+    /// where it is one that could not be switched.
+    pub(crate) fn open() -> Option<io::Result<Self>> {
+        #[cfg(unix)]
+        let keys = if remote() {
+            Ok(Session::Raw(Saved::raw()?))
+        } else if is_terminal(Stream::Input) {
+            hidden().map(|input| Session::Hidden(Some(input)))
+        } else {
+            return None;
+        };
+        #[cfg(not(unix))]
+        let keys = Ok(Session::Raw(Saved::raw()?));
+        if keys.is_ok() {
+            suspend_by_default_there(false);
         }
-        // The modes saved first stay the ones restored on drop; those read now are not kept.
-        let _now = system::enter_raw();
+        Some(keys.map(|keys| Self { keys }))
+    }
+
+    /// Reads what was typed into `buffer`, of at least 4 bytes: on Unix one character, as UTF-8,
+    /// elsewhere what the terminal has; 0 at the end of the input. A signal ends the wait with
+    /// `Interrupted`.
+    pub(crate) fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match &mut self.keys {
+            #[cfg(unix)]
+            Session::Hidden(Some(input)) => {
+                let character = match input.next_char() {
+                    Ok(Some(character)) => character,
+                    Ok(None) => return Ok(0),
+                    // Bytes that are no UTF-8 come as one byte that is none either, as raw mode
+                    // gave them: no key, and an answer refused as not UTF-8, the question kept.
+                    Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                        let slot = buffer.first_mut().ok_or(error)?;
+                        *slot = 0xFF;
+                        return Ok(1);
+                    }
+                    Err(error) => return Err(error),
+                };
+                let mut bytes = [0; 4];
+                let length = character.encode_utf8(&mut bytes).len();
+                let read = buffer.get_mut(..length).map(|slot| {
+                    slot.copy_from_slice(&bytes[..length]);
+                    length
+                });
+                zeroize::Zeroize::zeroize(&mut bytes);
+                read.ok_or_else(|| io::Error::other("no room for a character"))
+            }
+            #[cfg(unix)]
+            Session::Hidden(None) => Err(io::Error::other("the terminal could not be taken again")),
+            Session::Raw(_) => read_input(buffer),
+        }
+    }
+
+    /// Whether a key comes within `milliseconds`, without taking it.
+    pub(crate) fn within(&mut self, milliseconds: u32) -> bool {
+        match &mut self.keys {
+            #[cfg(unix)]
+            Session::Hidden(Some(input)) => input
+                .key_within(std::time::Duration::from_millis(u64::from(milliseconds)))
+                .unwrap_or(false),
+            #[cfg(unix)]
+            Session::Hidden(None) => false,
+            Session::Raw(_) => input_within(milliseconds).unwrap_or(false),
+        }
+    }
+
+    /// Gives the terminal back for a while, as before a suspension; [`KeySession::resume`] takes it
+    /// again.
+    pub(crate) fn pause(&mut self) {
+        match &mut self.keys {
+            #[cfg(unix)]
+            Session::Hidden(input) => {
+                if let Some(input) = input.take() {
+                    let _restored = input.restore();
+                }
+            }
+            Session::Raw(saved) => saved.give_back(false),
+        }
+    }
+
+    /// Takes the terminal again after [`KeySession::pause`]; what was typed meanwhile answers
+    /// nothing.
+    pub(crate) fn resume(&mut self) {
+        match &mut self.keys {
+            #[cfg(unix)]
+            Session::Hidden(input) => {
+                if input.is_none() {
+                    *input = hidden().ok();
+                }
+            }
+            Session::Raw(_) => {
+                if remote() {
+                    return parent::resume_raw();
+                }
+                // The modes saved first stay the ones restored on drop; those read now are not
+                // kept.
+                let _now = system::enter_raw();
+            }
+        }
     }
 }
 
-impl Drop for RawMode {
+impl Drop for KeySession {
+    /// SIGTSTP gets its default again, then the terminal its settings: a `HiddenInput` through its
+    /// own drop, which follows.
     fn drop(&mut self) {
         suspend_by_default_there(true);
-        self.saved.give_back(true);
+        match &self.keys {
+            Session::Raw(saved) => saved.give_back(true),
+            #[cfg(unix)]
+            Session::Hidden(_) => {}
+        }
     }
 }

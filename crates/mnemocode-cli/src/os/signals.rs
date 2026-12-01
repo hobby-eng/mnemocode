@@ -1,7 +1,9 @@
-//! The signals that end or suspend a command (ARCHITECTURE.md §5). Handlers only set a flag,
-//! without SA_RESTART, so the terminal read returns with EINTR and the main thread does the
-//! cleanup, which is not async-signal-safe, then exits with 128 + the signal. In raw mode SIGTSTP
-//! is caught the same way, so the terminal is restored before the process stops ([`suspend_now`]).
+//! The signals that end or suspend a command (ARCHITECTURE.md §5). Handlers set a flag, without
+//! SA_RESTART, and on Unix an ending one also puts the hidden terminal back through
+//! secret-protection-core's handler-safe restore; the key read then returns `Interrupted` and the
+//! main thread does the cleanup, which is not async-signal-safe, then exits with 128 + the signal.
+//! While keys are read SIGTSTP is caught the same way, so the terminal is given back before the
+//! process stops ([`suspend_now`]).
 
 #![allow(
     unsafe_code,
@@ -108,15 +110,25 @@ pub(crate) fn cleanup_done() {
 mod system {
     use super::{Ordering, SUSPEND, Signal, record};
 
+    /// Records the signal; an ending one also puts back the terminal that a key session hid, with
+    /// secret-protection-core's handler-safe restore, so that the terminal shows what is typed
+    /// even where the main thread is slow to leave. The main thread then ends the reading, which
+    /// that restore makes `Interrupted`, and leaves the private screen. SIGTSTP keeps the terminal
+    /// hidden: the session gives it back itself before it stops, and takes it again after.
     extern "C" fn on_signal(number: libc::c_int) {
-        match number {
-            libc::SIGINT => record(Signal::Interrupt),
-            libc::SIGQUIT => record(Signal::Quit),
-            libc::SIGTERM => record(Signal::Terminate),
-            libc::SIGHUP => record(Signal::Hangup),
-            libc::SIGTSTP => SUSPEND.store(true, Ordering::SeqCst),
-            _ => {}
-        }
+        let ending = match number {
+            libc::SIGINT => Signal::Interrupt,
+            libc::SIGQUIT => Signal::Quit,
+            libc::SIGTERM => Signal::Terminate,
+            libc::SIGHUP => Signal::Hangup,
+            libc::SIGTSTP => {
+                SUSPEND.store(true, Ordering::SeqCst);
+                return;
+            }
+            _ => return,
+        };
+        record(ending);
+        secret_protection_core::restore_terminal_on_signal();
     }
 
     /// Sets `handler` for `signal` without SA_RESTART; whether it reads back as set.

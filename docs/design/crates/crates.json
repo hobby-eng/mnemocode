@@ -1163,7 +1163,7 @@
           "notes": "tree 2 crates native, 2 wasm32; no unsafe, forbids or denies unsafe_code; Apache-2.0 OR MIT, released 2024-10-09. A wrapper mhfe does not use."
         }
       ],
-      "recommendation": "zeroize =1.9.1 (zeroize_derive); owner types as mhfe/src/memory.rs",
+      "recommendation": "zeroize =1.9.1 (zeroize_derive); owner types over secret-protection-core's pages (first as mhfe/src/memory.rs; secret-protection-core since 2026-12-01, ADR 0003)",
       "reason": "Shared with mhfe and the engine; RUST-13."
     },
     {
@@ -1204,7 +1204,7 @@
           "notes": "tree 4 crates native, 3 wasm32; unsafe x23; MIT, released 2024-06-06. Last release 2024-06."
         }
       ],
-      "recommendation": "own code from mhfe over libc =0.2.191 and windows-sys =0.61.2; the swap check over std::fs",
+      "recommendation": "secret-protection-core =0.3.1 since 2026-12-01 (first own code from mhfe over libc =0.2.191 and windows-sys =0.61.2; the swap check over std::fs)",
       "reason": "RUST-13 names mhfe as the model; libc and windows-sys are needed for the other protections anyway."
     },
     {
@@ -1243,7 +1243,7 @@
           "notes": "tree 3 crates native, 4 wasm32; unsafe x1589; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, released 2026-09-16. Wrappers over the same calls."
         }
       ],
-      "recommendation": "own code over libc =0.2.191 and windows-sys =0.61.2 (Linux part from mhfe src/bin/mhfe/protect.rs:35-50)",
+      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.3.1 now (first own code over libc =0.2.191 and windows-sys =0.61.2, Linux part from mhfe src/bin/mhfe/protect.rs:35-50)",
       "reason": "Each protection is a few calls with a read-back (RUST-11); wrappers add crates, not safety."
     },
     {
@@ -1276,7 +1276,7 @@
           "notes": "tree 4 crates native, 4 wasm32; unsafe x19; MIT, released 2024-04-16. Last release 2024-04."
         }
       ],
-      "recommendation": "own code from mhfe over libc",
+      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.3.1 now (first own code from mhfe over libc)",
       "reason": "A filter of a few rules, already reviewed in mhfe."
     },
     {
@@ -1299,7 +1299,7 @@
           "notes": "tree 11 crates native, 11 wasm32; unsafe x36; MIT OR Apache-2.0, released 2026-07-27. enumflags2, thiserror."
         }
       ],
-      "recommendation": "own code from mhfe over libc",
+      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.3.1 now (first own code from mhfe over libc)",
       "reason": "As seccomp: shared, small, read back."
     },
     {
@@ -1375,7 +1375,7 @@
           "notes": "tree 3 crates native, 3 wasm32; unsafe x8; MIT, released 2025-11-21. Unix only."
         }
       ],
-      "recommendation": "own code from mhfe over libc and windows-sys (Win32_System_Console)",
+      "recommendation": "secret-protection-core's HiddenInput on Unix since 2026-12-01; own code over windows-sys (Win32_System_Console) for the Windows console (first own code from mhfe over libc and windows-sys)",
       "reason": "Shared with mhfe, Windows included, no stty child process."
     },
     {
@@ -1404,7 +1404,7 @@
           "notes": "tree 4 crates native, 4 wasm32; unsafe x43; MIT OR Apache-2.0, released 2026-10-04."
         }
       ],
-      "recommendation": "own code over libc and windows-sys",
+      "recommendation": "own code over libc and windows-sys; on Unix the terminal put back from the handler through secret-protection-core's restore_terminal_on_signal (2026-12-01)",
       "reason": "The search control needs SIGTSTP and paging needs SIGWINCH, which ctrlc does not offer; one mechanism for all."
     },
     {

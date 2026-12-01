@@ -124,13 +124,14 @@ gives the decisions, the evidence and what is open.
    unicode-script 0.5.9, of the same Unicode 18.0.0. They were held at 0.1.4 and 0.5.8, Unicode
    17.0.0, so that the card text rules refused what the TS did on Node.js 26.12.1; with the TS
    retired, every table is of one version.
-8. **Protections, memory, terminal and signals are mhfe's own code** over libc 0.2.191 and
-   windows-sys 0.61.2, with no wrapper crate (nix, rustix, landlock, seccompiler, crossterm,
-   ctrlc). Gaps against the TS that mhfe's code does not cover yet: macOS `sandbox_init` (not
-   in libc: one `extern "C"` declaration), Windows WER, mitigation policies, job object and
-   `VirtualLock` (all present in windows-sys 0.61.2 under `Win32_System_ErrorReporting`,
-   `Win32_System_Threading`, `Win32_System_JobObjects`, `Win32_System_Memory`), and SIGTSTP and
-   SIGWINCH, which ctrlc does not offer.
+8. **Protections, secret memory and the keys of a Unix terminal are secret-protection-core's**
+   (`=0.3.1`, ADR 0014), the workspace's crate that grew out of mhfe's own code: since MnemoCode
+   0.2.0 the sandbox, core dumps and readers, and since 2026-12-01 also the memory cap, the swap
+   check, inherited descriptors, the zeroing allocator and every secret's pages. The command line
+   keeps its own code over libc 0.2.191 and windows-sys 0.61.2 only where that crate has no step:
+   the Windows console and its worker, the private screen, the signal handlers and the files, with
+   no wrapper crate (nix, rustix, landlock, seccompiler, crossterm, ctrlc), as ctrlc offers neither
+   SIGTSTP nor SIGWINCH.
 9. **Randomness is the library's one port; the host measures time** (`design/architect/adr/0005`,
    `0006`).
    `std::time::Instant::now` traps on `wasm32-unknown-unknown` (Rust 1.99.1, `work/instant-probe`:
@@ -266,13 +267,13 @@ are in `crates.json`.
 | Raster                                                | pdftocairo                       | tiny-skia 0.12.0                                                                                          | decision 5                                                 |
 | Colour maths                                          | own                              | own code, libm 0.2.16                                                                                     | decision 10                                                |
 | Randomness                                            | node:crypto, getRandomValues     | port; getrandom 0.4.3 in adapters, 0.3.4 feature in the binding                                           | decision 9                                                 |
-| Wiping, owner types                                   | own SecretValue                  | zeroize 1.9.1, types as `mhfe/src/memory.rs`                                                              | RUST-13                                                    |
-| Memory locking, swap warning                          | none, /proc/swaps                | own code from mhfe over libc, windows-sys                                                                 | decision 8                                                 |
-| No core dumps, no debugger                            | node:ffi                         | own code over libc, windows-sys                                                                           | decision 8                                                 |
-| seccomp                                               | node:ffi                         | own code from `mhfe/src/bin/mhfe/protect.rs:620-713`                                                      | decision 8                                                 |
-| Landlock                                              | node:ffi                         | own code from `mhfe/src/bin/mhfe/protect.rs:715-880`                                                      | decision 8                                                 |
-| Terminal                                              | Node tty, /bin/stty              | own code from `mhfe/src/bin/mhfe/hidden_input.rs`, `terminal.rs`                                          | decision 8                                                 |
-| Signals                                               | Node process                     | own sigaction, SetConsoleCtrlHandler                                                                      | decision 8                                                 |
+| Wiping, owner types                                   | own SecretValue                  | zeroize 1.9.1, owners over secret-protection-core's pages                                                 | RUST-13, ADR 0003                                          |
+| Memory locking, swap warning                          | none, /proc/swaps                | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
+| No core dumps, no debugger                            | node:ffi                         | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
+| seccomp                                               | node:ffi                         | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
+| Landlock                                              | node:ffi                         | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
+| Terminal                                              | Node tty, /bin/stty              | secret-protection-core's `HiddenInput` on Unix; own code for the Windows console and the private screen   | decision 8                                                 |
+| Signals                                               | Node process                     | own sigaction, SetConsoleCtrlHandler; secret-protection-core's `restore_terminal_on_signal`               | decision 8                                                 |
 | Arguments                                             | own                              | own code                                                                                                  | messages and help are RUST-14 results; clap writes its own |
 | WASM bindings                                         | wasm-bindgen 0.2.129             | wasm-bindgen 0.2.129                                                                                      | workspace pin; no js-sys (decision 9)                      |
 | Clock                                                 | performance.now, turns           | none in the library: the host measures                                                                    | decision 9                                                 |

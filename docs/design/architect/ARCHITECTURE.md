@@ -211,15 +211,15 @@ with evidence as data; bundled files are compiled in; page images are drawn in p
 The CLI's platform code is selected by `cfg` per target in `mnemocode-cli::os`, and the
 protections themselves come from secret-protection-core (ADR 0014):
 
-| Service                | Linux                                                                                                | macOS                                                           | Windows                                                                                    |
-| ---------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| No core dumps          | SPC: RLIMIT_CORE 0 and not dumpable, read back                                                       | SPC: RLIMIT_CORE 0                                              | SPC: WER without heap data                                                                 |
-| Readers, injected code | SPC: not dumpable, no tracer, first user namespace                                                   | SPC: PT_DENY_ATTACH under the hardened runtime                  | SPC: access control and debugger check; DLLs from the system, signed by Microsoft          |
-| Network, writes        | SPC: seccomp and Landlock, writes only beneath new output folders, files reserved and held open (§5) | SPC: sandbox denying by default, writes beneath the new folders | the command runs in an AppContainer worker; the parent writes only into what was made (§5) |
-| Memory cap             | SPC: RLIMIT_DATA, at the isolation, required                                                         | –                                                               | SPC: job memory limit, at the isolation, required                                          |
-| Swap                   | SPC: /proc/swaps to dm-crypt, zram without backing_dev; hibernation where the cgroup forbids swap    | – (encrypted)                                                   | – (cannot tell)                                                                            |
-| Terminal, signals      | termios, sigaction; the filter allows terminal ioctls only                                           | termios, sigaction; the controlling terminal given up at start  | console modes, console control handler, in the parent                                      |
-| Files                  | create-new 0600/0700, staging beside, link or rename within one folder                               | same                                                            | same, by the parent                                                                        |
+| Service                | Linux                                                                                                        | macOS                                                                                                            | Windows                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| No core dumps          | SPC: RLIMIT_CORE 0 and not dumpable, read back                                                               | SPC: RLIMIT_CORE 0                                                                                               | SPC: WER without heap data                                                                 |
+| Readers, injected code | SPC: not dumpable, no tracer, first user namespace                                                           | SPC: PT_DENY_ATTACH under the hardened runtime                                                                   | SPC: access control and debugger check; DLLs from the system, signed by Microsoft          |
+| Network, writes        | SPC: seccomp and Landlock, writes only beneath new output folders, files reserved and held open (§5)         | SPC: sandbox denying by default, writes beneath the new folders                                                  | the command runs in an AppContainer worker; the parent writes only into what was made (§5) |
+| Memory cap             | SPC: RLIMIT_DATA, at the isolation, required                                                                 | –                                                                                                                | SPC: job memory limit, at the isolation, required                                          |
+| Swap                   | SPC: /proc/swaps to dm-crypt, zram without backing_dev; hibernation where the cgroup forbids swap            | – (encrypted)                                                                                                    | – (cannot tell)                                                                            |
+| Terminal, signals      | SPC: `HiddenInput` for keys, restored by a signal handler; sigaction; the filter allows terminal ioctls only | SPC: `HiddenInput` for keys, restored by a signal handler; sigaction; the controlling terminal given up at start | console modes, console control handler, in the parent                                      |
+| Files                  | create-new 0600/0700, staging beside, link or rename within one folder                                       | same                                                                                                             | same, by the parent                                                                        |
 
 Measures and read-backs: `THREAT-MODEL.md` and `design/platform/protections.json`.
 
@@ -284,15 +284,27 @@ N-PRIVATE-SCREEN, as mhfe's AUD-007-SEC001 for the terminal case). The lines of 
 writes to standard error go to standard output where standard error is a terminal with no private
 screen.
 
-Signals (N-SIGNALS): the handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT only set a flag (no
-`SA_RESTART`; other threads block them). The main thread wakes on `EINTR` from its terminal read,
-which it does not retry, checks the flag before each read of standard input or a file, and between
+Keys (Unix): every question and every search that reads keys holds a key session, on a terminal
+secret-protection-core's `HiddenInput` with Ctrl+C a key: echo, line editing and the signal keys
+off, read back, what was typed before dropped, the keys read through checked copies of the
+standard streams; one such reading at a time in a process, so pages shown under a line that waits
+for Enter read that line's session. Windows keeps its own raw mode of the console, in the parent,
+and so does the worker that the tests' builds run on Unix (`MNEMOCODE_TEST_WORKER`, above), as
+it takes Windows's way. A terminal whose keys cannot be read ends the command with the reason
+(`Stop::Unreadable`, told apart where every refusal becomes a `Stop`), and no question that asks
+again after a refusal asks again after it; a pending signal comes first.
+
+Signals (N-SIGNALS): the handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT set a flag (no
+`SA_RESTART`; other threads block them), and on Unix put the hidden terminal back at once through
+secret-protection-core's `restore_terminal_on_signal`, which a handler may call. The main thread
+wakes from its key read, which the restore ends with `Interrupted` and which it does not retry, checks the flag before each read of standard input or a file, and between
 `Search::step` calls; `main` checks it once more when the command ends, whatever its result. It
 then restores the terminal, leaves the private screen, removes the staging folders and exits with
 128 + the signal number (130 and "Cancelled." for SIGINT and SIGQUIT). Removing folders is not async-signal-safe,
 hence the flag. The Windows console handler sets the flag and, for `CTRL_CLOSE_EVENT`, waits for
-the cleanup within 5 s. SIGTSTP stops the command after leaving raw mode, and on continue raw mode
-comes back; the private screen stays up, so nothing is drawn again, as in TS.
+the cleanup within 5 s. SIGTSTP stops the command after the key session gave the terminal back,
+and on continue the session takes it again; the private screen stays up, so nothing is drawn again,
+as in TS.
 
 ## 6. Secrets
 
