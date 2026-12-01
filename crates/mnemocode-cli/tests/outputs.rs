@@ -241,6 +241,28 @@ fn a_pattern_longer_than_a_phrase_is_searched() {
     assert!(errors.contains("Matched 1 of 14"), "{errors}");
 }
 
+/// A candidate list that the command line names is saved into the file reserved for it before the
+/// phrase was read, which a later check took for one that existed already and refused.
+#[test]
+fn a_candidate_list_named_on_the_command_line_is_saved() {
+    let folder = folder("candidates-file");
+    let phrase = "abandon ".repeat(11);
+    fs::write(folder.join("one-forgotten.txt"), format!("{phrase}?\n")).expect("a file");
+    let errors = saved(
+        &folder,
+        &[
+            "recover-word",
+            "--mnemonic-file",
+            "one-forgotten.txt",
+            "--candidates-file",
+            "candidates.txt",
+            "--plaintext-candidates",
+        ],
+    );
+    let list = fs::read(folder.join("candidates.txt")).expect("the list");
+    assert!(!list.is_empty(), "{errors}");
+}
+
 /// Expects `option` with a file of `limit` bytes past its limit, and no further, to be refused.
 #[track_caller]
 fn assert_limit(args: &[&str], option: &str, limit: usize, refusal: &str) {
