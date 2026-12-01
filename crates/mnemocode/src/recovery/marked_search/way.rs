@@ -364,7 +364,8 @@ impl WalletAndDates {
         }
         let mut outcome = search.finish();
         self.sets += outcome.match_count;
-        for phrase in outcome.kept.drain(..) {
+        for phrase in outcome.kept.phrases() {
+            let phrase = phrase.map_err(crate::recovery::date_search::DateSearchError::from)?;
             let text = phrase.text();
             if !self
                 .phrases

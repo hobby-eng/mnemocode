@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 use mnemocode::secret::{SecretBytes, SecretText};
 use sha2::{Digest, Sha256};
@@ -85,7 +85,7 @@ pub fn xmp(kept: &Kept) -> SecretText {
     let _ = writeln!(
         text,
         "   <xmpMM:DocumentID>{}</xmpMM:DocumentID>",
-        escaped(&kept.document)
+        Escaped(&kept.document)
     );
     text.push_str(
         "   <xmpTPg:SwatchGroups>\n    <rdf:Seq>\n     <rdf:li rdf:parseType=\"Resource\">\n",
@@ -93,14 +93,14 @@ pub fn xmp(kept: &Kept) -> SecretText {
     let _ = writeln!(
         text,
         "      <xmpG:groupName>{}</xmpG:groupName>\n      <xmpG:groupType>0</xmpG:groupType>\n      <xmpG:Colorants>\n       <rdf:Seq>",
-        escaped(&group)
+        Escaped(&group)
     );
     for (name, colour) in &kept.swatches {
         let [red, green, blue] = channels(colour);
         let _ = writeln!(
             text,
             "        <rdf:li rdf:parseType=\"Resource\"><xmpG:swatchName>{}</xmpG:swatchName><xmpG:mode>RGB</xmpG:mode><xmpG:type>PROCESS</xmpG:type><xmpG:red>{red}</xmpG:red><xmpG:green>{green}</xmpG:green><xmpG:blue>{blue}</xmpG:blue></rdf:li>",
-            escaped(name)
+            Escaped(name)
         );
     }
     text.push_str("       </rdf:Seq>\n      </xmpG:Colorants>\n     </rdf:li>\n    </rdf:Seq>\n   </xmpTPg:SwatchGroups>\n");
@@ -129,11 +129,22 @@ pub fn jpeg_segment(kept: &Kept) -> SecretBytes {
     SecretBytes::large("printed codes", data)
 }
 
-/// `text` as XML character data.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+/// `text` as XML character data, written where it goes: a replaced copy of a code would stay on
+/// the heap unwiped where the zeroing allocator is not in use (CORE-24).
+struct Escaped<'a>(&'a str);
+
+impl fmt::Display for Escaped<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for character in self.0.chars() {
+            match character {
+                '&' => f.write_str("&amp;")?,
+                '<' => f.write_str("&lt;")?,
+                '>' => f.write_str("&gt;")?,
+                _ => f.write_char(character)?,
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The red, green and blue of `#RRGGBB`, black where it is not one.
@@ -407,7 +418,8 @@ fn in_order(numbered: &BTreeMap<usize, &str>) -> Result<SecretText, PrintedError
     // One buffer of the whole length at once: a growing one would leave copies behind.
     let shown = |code: &str| code.len() + usize::from(code.len() == 6);
     let length = numbered.values().map(|code| shown(code) + 1).sum::<usize>() - 1;
-    let mut text = SecretBytes::large("printed codes", vec![b' '; length]);
+    let mut text = SecretBytes::large_zeroed("printed codes", length);
+    text.fill(b' ');
     let mut at = 0;
     for code in numbered.values() {
         if code.len() == 6 {

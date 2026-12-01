@@ -4,6 +4,7 @@
 //! the whole backup with `check` or step part by part.
 
 use std::fmt;
+use zeroize::Zeroizing;
 
 use super::reading::mode_conflict_of;
 use crate::backup::record::{Layout, parse_record};
@@ -224,7 +225,8 @@ fn compare_date_lists(typed: &Dates, original: &Dates) -> Option<BackupFinding> 
             ),
         ));
     }
-    let mut left: Vec<Date> = original.iter().collect();
+    // Copies of the dates, wiped where they end (CORE-24).
+    let mut left: Zeroizing<Vec<Date>> = Zeroizing::new(original.iter().collect());
     let mut places = Vec::new();
     for (place, date) in typed.iter().enumerate() {
         match left.iter().position(|other| *other == date) {
@@ -425,7 +427,7 @@ impl WrittenCodes {
         // The mode is taken only here: read as direct, a mistyped code is named by its place
         // instead of being refused for its checksum.
         let backup = self.codes.with_mode(self.mode)?;
-        let all: Vec<Date> = dates.iter().collect();
+        let all: Zeroizing<Vec<Date>> = Zeroizing::new(dates.iter().collect());
         // Original Seedshift codes may give two phrases: the phrase must be one of them.
         Ok(backup
             .candidates(&all)?

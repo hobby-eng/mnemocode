@@ -150,7 +150,8 @@ pub enum WordSearch {
 impl WordSearch {
     /// Reads a phrase with unknown words at known places; at least one must be unknown.
     pub fn unknown_words(text: &str) -> Result<Self, PlaceError> {
-        let written = english_tokens(text);
+        // What was typed is wiped on every way out.
+        let written = zeroize::Zeroizing::new(english_tokens(text));
         if !is_word_count(written.len()) {
             return Err(PlaceError::PlaceCount);
         }
@@ -168,16 +169,16 @@ impl WordSearch {
     /// Reads a phrase with one word missing at an unknown place: one word fewer than a valid
     /// length.
     pub fn missing_word(text: &str) -> Result<Self, PlaceError> {
-        let written = english_tokens(text);
+        // What was typed and the indexes read before a refusal are wiped on every way out.
+        let written = zeroize::Zeroizing::new(english_tokens(text));
         if !is_word_count(written.len() + 1) {
             return Err(PlaceError::WordCount);
         }
-        let words = written
-            .iter()
-            .enumerate()
-            .map(|(place, word)| index_of(word).ok_or(PlaceError::UnknownWrittenWord(place + 1)))
-            .collect::<Result<Vec<u16>, PlaceError>>()?;
-        Ok(Self::MissingWord(Indexes::new(words)))
+        let mut words = zeroize::Zeroizing::new(Vec::with_capacity(written.len()));
+        for (place, word) in written.iter().enumerate() {
+            words.push(index_of(word).ok_or(PlaceError::UnknownWrittenWord(place + 1))?);
+        }
+        Ok(Self::MissingWord(Indexes::new(std::mem::take(&mut *words))))
     }
 
     /// The words of every candidate: 12, 15, 18, 21 or 24.

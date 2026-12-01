@@ -735,7 +735,7 @@ fn found_sets(sets: Vec<Rc<ShareSet>>) -> PhrasesFound {
         phrases: Vec::new(),
         sets,
         matches: 0,
-        listed: Vec::new(),
+        listed: mnemocode::candidates::list::PhraseList::new(),
     }
 }
 

@@ -8,7 +8,8 @@
 
 mod common;
 
-use common::{LONG_PHRASE, folder, names, outputs, page_sizes, read, saved};
+use common::limits::{lock_budget_can_be_set, with_lock_budget};
+use common::{LONG_PHRASE, folder, names, outputs, page_sizes, read, saved, saved_by};
 
 const SPLIT: [&str; 9] = [
     "sskr-split",
@@ -22,12 +23,43 @@ const SPLIT: [&str; 9] = [
     "unicode",
 ];
 
-/// Saves the cards of 16 shares with the options `more` in a folder of `name`.
+/// Saves the cards of 16 shares with the options `more` in a folder of `name`. Every buffer of the
+/// save takes pages of its own, locked first come while the budget holds them (ADR 0003): on Linux
+/// the save runs with the 8 MiB that Linux gives since 5.16, set for it, and none of them may leave
+/// a secret unlocked. Where the system's hard limit is lower, the save runs as it is.
 fn split_with(name: &str, more: &[&str]) -> std::path::PathBuf {
     let folder = folder(name);
     let args: Vec<&str> = SPLIT.iter().chain(more).copied().collect();
-    saved(&folder, &args);
+    if cfg!(target_os = "linux") && lock_budget_can_be_set(8192) {
+        let errors = saved_with_8_mib(&folder, &args);
+        assert!(
+            !errors.contains("did not lock all of this memory"),
+            "{args:?}: {errors}"
+        );
+    } else {
+        saved(&folder, &args);
+    }
     folder
+}
+
+/// [`saved`] with the lock budget set to 8 MiB; what the program says on standard error.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test runs the program through the shell that sets its limit"
+)]
+fn saved_with_8_mib(folder: &std::path::Path, args: &[&str]) -> String {
+    let output = common::colour::plain(&mut std::process::Command::new("sh"))
+        .args([
+            "-c",
+            &with_lock_budget(8192),
+            env!("CARGO_BIN_EXE_mnemocode"),
+        ])
+        .args(args)
+        .current_dir(folder)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("the program runs");
+    saved_by(&output, args)
 }
 
 #[test]

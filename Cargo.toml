@@ -21,8 +21,8 @@ repository = "https://github.com/hobby-eng/mnemocode"
 publish = false
 
 # RUST-01's table, plus the lints the gates name (docs/design/architect/GATES.md, `clippy`).
-# unsafe_code is "deny": only mnemocode's secret::{pages, allocator} and the CLI's os modules allow
-# it (RUST-07); mnemocode-cards, mnemocode-wasm and the bc-crypto stand-in forbid it in their roots.
+# unsafe_code is "deny": only the CLI's os modules allow it (RUST-07); mnemocode, mnemocode-cards,
+# mnemocode-wasm and the bc-crypto stand-in forbid it in their roots.
 [workspace.lints.rust]
 unsafe_code = "deny"
 missing_docs = "deny"

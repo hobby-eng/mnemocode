@@ -241,9 +241,10 @@ pub(crate) fn read_public_file(
     Ok(bytes)
 }
 
-/// The regular file at `path` that holds a secret too large to lock, such as a pattern's PDF: read
-/// whole into a buffer of its size, never more than `limit` bytes, never locked and wiped when
-/// dropped, as such a file is written ([`SecretBytes::large`]).
+/// The regular file at `path` that holds a secret too large for the lock budget, such as a
+/// pattern's PDF: read whole into a buffer of its size, never more than `limit` bytes, then kept
+/// as such a file is written ([`SecretBytes::large`]): in pages of its own, locked only while the
+/// budget holds it, and wiped when dropped.
 pub(crate) fn read_large_secret_file(
     path: &Path,
     limit: usize,
@@ -276,7 +277,7 @@ fn read_fixed_large(
 ) -> Result<SecretBytes, FileError> {
     // A changing file must not double the admitted allocation before the next
     // budget check. Read only into this fixed owner, then probe EOF on the stack.
-    let mut held = SecretBytes::large(what, vec![0; size]);
+    let mut held = SecretBytes::large_zeroed(what, size);
     reader.read_exact(&mut held).map_err(|error| {
         if error.kind() == io::ErrorKind::UnexpectedEof {
             FileError::Changed(what)

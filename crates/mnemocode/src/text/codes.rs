@@ -29,9 +29,10 @@ pub fn hex_code_point(point: u32) -> String {
 /// `text` without its separators, in its own case: the Private Use symbols of Color Unicode, which
 /// take the same separators as codes written in digits.
 pub fn without_separators(text: &str) -> String {
-    text.chars()
-        .filter(|character| !is_separator(*character))
-        .collect()
+    // Made at its full room at once, so that no growth leaves a copy behind (CORE-24).
+    let mut kept = String::with_capacity(text.len());
+    kept.extend(text.chars().filter(|character| !is_separator(*character)));
+    kept
 }
 
 /// The elements of `text`, in capitals.
@@ -47,22 +48,23 @@ pub fn code_tokens(text: &str) -> Vec<String> {
 
 /// The elements of `text` run together, in capitals: the text of codes written without spaces.
 pub fn compact_code(text: &str) -> String {
-    code_tokens(text).concat()
+    // The tokens are wiped once joined; the join is made at its exact size.
+    zeroize::Zeroizing::new(code_tokens(text)).concat()
 }
 
 /// `text` in capitals without its spacing, the # before a color kept: for a reader that asks where
 /// the # stand, as the colors of a seed phrase do.
 pub fn unspaced_code(text: &str) -> String {
-    text.to_uppercase()
-        .chars()
-        .filter(|character| !is_spacing(*character))
-        .collect()
+    let upper = zeroize::Zeroizing::new(text.to_uppercase());
+    let mut unspaced = String::with_capacity(upper.len());
+    unspaced.extend(upper.chars().filter(|character| !is_spacing(*character)));
+    unspaced
 }
 
 /// Whether `text` is elements that each fit `element`: at least one, and nothing but the
 /// separators between them; how a text looks to a guess of its form.
 pub fn elements_fit(text: &str, element: impl Fn(&str) -> bool) -> bool {
-    let tokens = code_tokens(text);
+    let tokens = zeroize::Zeroizing::new(code_tokens(text));
     !tokens.is_empty() && tokens.iter().all(|token| element(token))
 }
 
@@ -78,7 +80,7 @@ fn is_hex_digit(character: char) -> bool {
 
 /// Whether `text` is hexadecimal codes run together with a ? among them.
 fn joined_with_marks(text: &str) -> bool {
-    match code_tokens(text).as_slice() {
+    match zeroize::Zeroizing::new(code_tokens(text)).as_slice() {
         [token] => {
             token
                 .chars()
@@ -122,18 +124,21 @@ fn apart_unit(token: &str, width: usize) -> bool {
 /// Codes of `width` hexadecimal digits written apart, more than one, each a lone ? or `width`
 /// symbols where each ? is one digit; none when the text is not written so.
 pub fn apart_hex_units(text: &str, width: usize) -> Option<Vec<String>> {
-    let tokens = code_tokens(text);
-    (tokens.len() > 1 && tokens.iter().all(|token| apart_unit(token, width))).then_some(tokens)
+    let mut tokens = zeroize::Zeroizing::new(code_tokens(text));
+    (tokens.len() > 1 && tokens.iter().all(|token| apart_unit(token, width)))
+        .then(|| std::mem::take(&mut *tokens))
 }
 
 /// Codes of `width` hexadecimal digits run together, the separators left out, where each ? stands
 /// for a whole code; none when the text is not written so.
 pub fn joined_hex_units(text: &str, width: usize) -> Option<Vec<String>> {
-    let compact: Vec<char> = compact_code(text).chars().collect();
+    let text = zeroize::Zeroizing::new(compact_code(text));
+    let mut compact = zeroize::Zeroizing::new(Vec::with_capacity(text.len()));
+    compact.extend(text.chars());
     if compact.is_empty() || width == 0 {
         return None;
     }
-    let mut units = Vec::new();
+    let mut units = zeroize::Zeroizing::new(Vec::new());
     let mut at = 0;
     while at < compact.len() {
         if compact[at] == '?' {
@@ -148,7 +153,7 @@ pub fn joined_hex_units(text: &str, width: usize) -> Option<Vec<String>> {
         units.push(unit.iter().collect());
         at += width;
     }
-    Some(units)
+    Some(std::mem::take(&mut *units))
 }
 
 /// Codes of `width` hexadecimal digits written apart ([`apart_hex_units`]), where each ? is one
@@ -178,7 +183,11 @@ pub fn hex_units(text: &str, width: usize, fold_whole_marks: bool) -> Option<Vec
 
 /// Complete codes of `width` hexadecimal digits, apart or run together; none otherwise.
 pub fn complete_hex_units(text: &str, width: usize) -> Option<Vec<String>> {
-    hex_units(text, width, false).filter(|units| units.iter().all(|unit| !unit.contains('?')))
+    let mut units = zeroize::Zeroizing::new(hex_units(text, width, false)?);
+    units
+        .iter()
+        .all(|unit| !unit.contains('?'))
+        .then(|| std::mem::take(&mut *units))
 }
 
 #[cfg(test)]

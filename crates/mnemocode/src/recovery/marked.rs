@@ -6,6 +6,8 @@
 use std::fmt;
 use std::rc::Rc;
 
+use zeroize::Zeroizing;
+
 use super::places::{
     Combinations, PlaceError, check_searchable, checksum_fits, combinations_of, every_word,
     expected_of, unknown_places_of, word_place_of,
@@ -214,36 +216,39 @@ fn code_place(written: &str, place: usize) -> Result<Indexes, MarkedError> {
 /// The colors of Color Unicode codes, each none where one of its two codes cannot be read.
 fn unicode_colors(text: &str) -> Result<Vec<Option<String>>, MarkedError> {
     // The codes may also be the Private Use symbols themselves.
-    let points = marked_color_symbols(text)
-        .or_else(|| hex_units(text, UNICODE_CODE_DIGITS, false))
-        .filter(|points| points.len() % COLOR_UNICODE_POINTS_PER_COLOR == 0)
-        .ok_or_else(|| {
-            MarkedError::UnicodeColors(with_joined_marks_hint(COLOR_UNICODE_PAIRS, text))
-        })?;
+    let points = Zeroizing::new(
+        marked_color_symbols(text)
+            .or_else(|| hex_units(text, UNICODE_CODE_DIGITS, false))
+            .filter(|points| points.len() % COLOR_UNICODE_POINTS_PER_COLOR == 0)
+            .ok_or_else(|| {
+                MarkedError::UnicodeColors(with_joined_marks_hint(COLOR_UNICODE_PAIRS, text))
+            })?,
+    );
     // A count of colors that no phrase has is refused before any color is read.
     let count = points.len() / COLOR_UNICODE_POINTS_PER_COLOR;
     if !color_counts().contains(&count) {
         return Err(MarkedError::ColorCount(count));
     }
-    points
-        .chunks(COLOR_UNICODE_POINTS_PER_COLOR)
-        .map(|pair| {
-            // A code with ? among its digits leaves its color unknown.
-            if pair.iter().any(|code| code.contains('?')) {
-                return Ok(None);
-            }
-            let point = |code: &String| u32::from_str_radix(code, 16).unwrap_or(u32::MAX);
-            Ok(Some(color_of_unicode_pair(
-                point(&pair[0]),
-                point(&pair[1]),
-            )?))
-        })
-        .collect()
+    // The colours made before a refusal are wiped with it.
+    let mut colors = Zeroizing::new(Vec::with_capacity(count));
+    for pair in points.chunks(COLOR_UNICODE_POINTS_PER_COLOR) {
+        // A code with ? among its digits leaves its color unknown.
+        if pair.iter().any(|code| code.contains('?')) {
+            colors.push(None);
+            continue;
+        }
+        let point = |code: &String| u32::from_str_radix(code, 16).unwrap_or(u32::MAX);
+        colors.push(Some(color_of_unicode_pair(
+            point(&pair[0]),
+            point(&pair[1]),
+        )?));
+    }
+    Ok(std::mem::take(&mut *colors))
 }
 
 /// `units`, one a word, when there are as many as a seed phrase has words; refused before any of
 /// them is read, so that a long text costs no reading of its places.
-fn counted<T>(units: Vec<T>) -> Result<Vec<T>, MarkedError> {
+fn counted<T>(units: &[T]) -> Result<&[T], MarkedError> {
     if is_word_count(units.len()) {
         Ok(units)
     } else {
@@ -280,7 +285,9 @@ fn color_places(colors: &[Option<String>]) -> Result<Placements, MarkedError> {
 
 /// Marked English words: each a word, a prefix with *, words joined by |, or a ?.
 fn english_places(text: &str) -> Result<Placements, MarkedError> {
-    let places = counted(english_tokens(text))?
+    // What was typed is wiped once its places are read, a refusal's too.
+    let words = Zeroizing::new(english_tokens(text));
+    let places = counted(&words)?
         .iter()
         .enumerate()
         .map(|(place, word)| word_place_of(word, place + 1))
@@ -290,12 +297,12 @@ fn english_places(text: &str) -> Result<Placements, MarkedError> {
 
 /// Marked word numbers: each a number, a number with ? for a digit, or a ?.
 fn number_places(text: &str) -> Result<Placements, MarkedError> {
-    let tokens = code_tokens(text);
+    let tokens = Zeroizing::new(code_tokens(text));
     // Numbers written without spaces are one token: that, not their count, is what is wrong.
     if !is_word_count(tokens.len()) && tokens.iter().any(|token| run_together_numbers(token)) {
         return Err(MarkedError::RunTogether);
     }
-    let places = counted(tokens)?
+    let places = counted(&tokens)?
         .iter()
         .enumerate()
         .map(|(place, token)| number_place(token, place + 1))
@@ -311,7 +318,8 @@ fn unicode_places(text: &str) -> Result<Placements, MarkedError> {
             text,
         ))
     })?;
-    let places = counted(codes)?
+    let codes = Zeroizing::new(codes);
+    let places = counted(&codes)?
         .iter()
         .enumerate()
         .map(|(place, code)| code_place(code, place + 1))
@@ -321,17 +329,21 @@ fn unicode_places(text: &str) -> Result<Placements, MarkedError> {
 
 /// Marked colors: each six hexadecimal digits, or one ? for the whole color.
 fn rgb_color_places(text: &str) -> Result<Placements, MarkedError> {
-    let colors = hex_units(text, RGB_HEX_DIGITS, false)
-        .filter(|colors| {
-            colors
-                .iter()
-                .all(|color| color == "?" || !color.contains('?'))
-        })
-        .ok_or(MarkedError::MarkWholeColor)?;
-    let colors: Vec<Option<String>> = colors
-        .into_iter()
-        .map(|color| (color != "?").then(|| format!("#{color}")))
-        .collect();
+    let colors = Zeroizing::new(
+        hex_units(text, RGB_HEX_DIGITS, false)
+            .filter(|colors| {
+                colors
+                    .iter()
+                    .all(|color| color == "?" || !color.contains('?'))
+            })
+            .ok_or(MarkedError::MarkWholeColor)?,
+    );
+    let colors: Zeroizing<Vec<Option<String>>> = Zeroizing::new(
+        colors
+            .iter()
+            .map(|color| (color != "?").then(|| format!("#{color}")))
+            .collect(),
+    );
     color_places(&colors)
 }
 

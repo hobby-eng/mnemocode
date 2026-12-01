@@ -5,10 +5,10 @@
 use std::fmt;
 use std::path::Path;
 
-use mnemocode::bip39::phrase::Phrase;
 use mnemocode::candidates::age::{EncryptionError, Recipient};
 use mnemocode::candidates::format::{ListError, check_list_passphrase};
 use mnemocode::candidates::gate::Gate;
+use mnemocode::candidates::list::PhraseList;
 use mnemocode::candidates::protection::{
     MIN_LIST_PASSPHRASE_LENGTH, Protection, parse_list_passphrase,
 };
@@ -305,11 +305,11 @@ impl CandidatesFile {
     /// Saves `phrases`, English BIP39 phrases in their order, with `passphrase` for all.
     pub(crate) fn save_phrases(
         &mut self,
-        phrases: &[Phrase],
+        phrases: &PhraseList,
         passphrase: &str,
     ) -> Result<(), Stop> {
         self.written(passphrase, |writer, gate| {
-            writer.write_phrases(phrases, gate, &mut SystemRandom)
+            writer.write_list(phrases, gate, &mut SystemRandom)
         })
     }
 

@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use super::forms::{ShareFormat, byteword_units};
 use super::repair::units::{
     MAX_REPAIR_UNITS, Structure, mixed_unit_counts, own_unit_count, structures_of,
@@ -130,9 +132,10 @@ pub(crate) struct UnitModel {
     pub(crate) structures: Vec<Structure>,
 }
 
-/// `units`, or none when there are more than any repairable share has.
+/// `units`, or none when there are more than any repairable share has, those wiped.
 fn within_repair(units: Option<Vec<String>>) -> Option<Vec<String>> {
-    units.filter(|units| units.len() <= MAX_REPAIR_UNITS)
+    let mut units = Zeroizing::new(units?);
+    (units.len() <= MAX_REPAIR_UNITS).then(|| std::mem::take(&mut *units))
 }
 
 /// Hexadecimal codes of `digits` digits as a repair reads them.
@@ -144,7 +147,7 @@ fn marked_codes(text: &str, digits: usize) -> Option<Vec<String>> {
 /// reading is in another form than the one written and takes no decoy cards (AUD-022-FUN001).
 fn read_across_separators(text: &str, digits: usize) -> bool {
     apart_hex_units(text, digits).is_none()
-        && code_tokens(text)
+        && Zeroizing::new(code_tokens(text))
             .iter()
             .any(|token| joined_hex_units(token, digits).is_none())
 }
@@ -237,6 +240,8 @@ fn add_unit_model(models: &mut Vec<UnitModel>, units: ReadingUnits, prefixes: bo
 
 /// Adds the model of `units` in `format` when every unit that is not a lone ? has a value.
 fn add_model(models: &mut Vec<UnitModel>, format: ShareFormat, units: Option<Vec<String>>) {
+    // The units as typed are wiped once their values are read.
+    let units = units.map(Zeroizing::new);
     if let Some(values) = units.and_then(|units| unit_values(format, &units, lone_mark)) {
         add_unit_model(models, ReadingUnits::plain(format, values), true);
     }
@@ -244,8 +249,10 @@ fn add_model(models: &mut Vec<UnitModel>, format: ShareFormat, units: Option<Vec
 
 /// The pairs of letters of a UR's body, with ? for an unreadable pair; none otherwise.
 fn ur_pairs(body: &str) -> Option<Vec<String>> {
-    let characters: Vec<char> = body.chars().collect();
-    let mut units = Vec::new();
+    // The share's letters, at their room and wiped, as every pair read before a refusal.
+    let mut characters = Zeroizing::new(Vec::with_capacity(body.len()));
+    characters.extend(body.chars());
+    let mut units = Zeroizing::new(Vec::new());
     let mut at = 0;
     while at < characters.len() {
         if characters[at] == '?' {
@@ -261,7 +268,7 @@ fn ur_pairs(body: &str) -> Option<Vec<String>> {
             return None;
         }
     }
-    within_repair(Some(units))
+    within_repair(Some(std::mem::take(&mut *units)))
 }
 
 /// A UR after its prefix: its pairs of letters, each a lone ? where it cannot be read.
@@ -270,7 +277,7 @@ fn add_ur_model(models: &mut Vec<UnitModel>, text: &str) {
         add_model(
             models,
             ShareFormat::Ur,
-            ur_pairs(&text[end..].to_lowercase()),
+            ur_pairs(&Zeroizing::new(text[end..].to_lowercase())),
         );
     }
 }
@@ -278,7 +285,7 @@ fn add_ur_model(models: &mut Vec<UnitModel>, text: &str) {
 /// Unicode codes of words, apart or run together; a code read in part is unknown as a whole, and
 /// the words whose code fits it are its candidates.
 fn add_unicode_model(models: &mut Vec<UnitModel>, text: &str) {
-    let Some(codes) = marked_codes(text, UNICODE_CODE_DIGITS) else {
+    let Some(codes) = marked_codes(text, UNICODE_CODE_DIGITS).map(Zeroizing::new) else {
         return;
     };
     let Some(values) = unit_values(ShareFormat::Unicode, &codes, is_marked) else {
@@ -312,7 +319,7 @@ fn add_unicode_model(models: &mut Vec<UnitModel>, text: &str) {
 /// Colors apart, each a lone ? or with a ? for each digit not read, whose digits read are bits; or
 /// run together, a ? standing for a whole color.
 fn add_color_model(models: &mut Vec<UnitModel>, text: &str) {
-    let Some(colors) = marked_codes(text, RGB_HEX_DIGITS) else {
+    let Some(colors) = marked_codes(text, RGB_HEX_DIGITS).map(Zeroizing::new) else {
         return;
     };
     let Some(values) = unit_values(ShareFormat::Colors, &colors, is_marked) else {
@@ -623,6 +630,7 @@ fn color_unicode_pairings(scalars: &[String]) -> Result<Vec<Pairing>, AmbiguousM
 fn add_color_unicode_models(models: &mut Vec<UnitModel>, text: &str) -> Result<(), AmbiguousMarks> {
     let Some(scalars) = marked_color_symbols(text)
         .or_else(|| within_repair(joined_hex_units(text, UNICODE_CODE_DIGITS)))
+        .map(Zeroizing::new)
     else {
         return Ok(());
     };
@@ -633,7 +641,8 @@ fn add_color_unicode_models(models: &mut Vec<UnitModel>, text: &str) -> Result<(
         return Ok(());
     }
     for (pairs, decoys) in color_unicode_pairings(&scalars)? {
-        let joined: Vec<String> = pairs.iter().map(|pair| pair.concat()).collect();
+        let joined: Zeroizing<Vec<String>> =
+            Zeroizing::new(pairs.iter().map(|pair| pair.concat()).collect());
         let Some(values) = unit_values(ShareFormat::ColorsUnicode, &joined, is_marked) else {
             continue;
         };
@@ -684,7 +693,8 @@ fn colors_fitting(pair: &[String]) -> Option<Vec<u32>> {
 /// color with a code read in part is unknown as a whole, the small sets of colors whose codes fit
 /// its candidates.
 fn add_color_unicode_digit_model(models: &mut Vec<UnitModel>, text: &str) {
-    let Some(codes) = within_repair(apart_hex_units(text, UNICODE_CODE_DIGITS)) else {
+    let Some(codes) = within_repair(apart_hex_units(text, UNICODE_CODE_DIGITS)).map(Zeroizing::new)
+    else {
         return;
     };
     if !codes.iter().any(|code| read_in_part(code))
@@ -825,7 +835,7 @@ fn code_form_of(tokens: &[String]) -> Option<&'static CodeForm> {
 
 /// The codes of `text` when it is codes written apart of a form whose codes take a ? for a digit.
 fn digit_codes_apart(text: &str) -> Option<Vec<String>> {
-    let digits = code_form_of(&code_tokens(text))?.digits?;
+    let digits = code_form_of(&Zeroizing::new(code_tokens(text)))?.digits?;
     apart_hex_units(text, digits)
 }
 
@@ -833,9 +843,12 @@ fn digit_codes_apart(text: &str) -> Option<Vec<String>> {
 /// each ?, except that a code of four or six symbols with ? among its digits is one element.
 pub fn mark_count(text: &str) -> usize {
     if let Some(apart) = digit_codes_apart(text) {
-        return apart.iter().filter(|code| is_marked(code)).count();
+        return Zeroizing::new(apart)
+            .iter()
+            .filter(|code| is_marked(code))
+            .count();
     }
-    code_tokens(text)
+    Zeroizing::new(code_tokens(text))
         .iter()
         .map(|token| {
             let symbols = token.matches('?').count();
@@ -866,7 +879,7 @@ pub fn mark_limit(max_elements: usize) -> String {
 /// Why a code with a ? among its symbols cannot be read, in words that follow "Share 2: ", when
 /// the text is codes apart of one form; it names the code by its place only.
 pub fn mark_problem(text: &str) -> Option<String> {
-    let tokens = code_tokens(text);
+    let tokens = Zeroizing::new(code_tokens(text));
     let form = code_form_of(&tokens)?;
     for (index, token) in tokens.iter().enumerate() {
         if !is_marked(token) || whole_mark(token) {
