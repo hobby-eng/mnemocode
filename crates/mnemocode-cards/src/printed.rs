@@ -400,7 +400,8 @@ fn in_order(numbered: &BTreeMap<usize, &str>) -> Result<SecretText, PrintedError
     // One buffer of the whole length at once: a growing one would leave copies behind.
     let shown = |code: &str| code.len() + usize::from(code.len() == 6);
     let length = numbered.values().map(|code| shown(code) + 1).sum::<usize>() - 1;
-    let mut text = SecretBytes::large("printed codes", vec![b' '; length]);
+    let mut text = SecretBytes::large_zeroed("printed codes", length);
+    text.fill(b' ');
     let mut at = 0;
     for code in numbered.values() {
         if code.len() == 6 {

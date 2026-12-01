@@ -364,7 +364,8 @@ impl Refusal for Relayed {
     }
 }
 
-/// Secret bytes past this size are kept unlocked, as a large file is.
+/// Secret bytes past this size are kept as a large file is (`SecretBytes::large_zeroed`): in pages
+/// of their own, locked only while the budget holds them.
 const LARGE_BYTES: usize = 1024 * 1024;
 
 /// How deep a failure may name the failure under it.
@@ -456,10 +457,12 @@ impl Wire for SecretBytes {
     fn get(input: &mut In<'_>) -> io::Result<Self> {
         let what = label(&String::get(input)?);
         let bytes = input.bytes()?;
-        // A file past the lock budget, such as a pattern's PDF, is kept unlocked as the parent
-        // read it (read_large_secret_file).
+        // A file past the lock budget, such as a pattern's PDF, is kept as the parent read it
+        // (read_large_secret_file), written straight into its own buffer.
         Ok(if bytes.len() > LARGE_BYTES {
-            Self::large(what, bytes.to_vec())
+            let mut large = Self::large_zeroed(what, bytes.len());
+            large.copy_from_slice(bytes);
+            large
         } else {
             Self::copy_of(what, bytes)
         })

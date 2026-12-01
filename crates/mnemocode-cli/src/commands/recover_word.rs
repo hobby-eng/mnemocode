@@ -15,8 +15,8 @@ use mnemocode::forms::hints::BIP39;
 use mnemocode::recovery::places::{NARROW_WORD_SEARCH, WordSearch};
 use mnemocode::recovery::reading::BackupReading;
 use mnemocode::recovery::word_search::{
-    MAX_SHOWN_CANDIDATES, ShownCandidate, WordCandidateSearch, WordLimits, WordSearchOutcome,
-    unshown_candidates_notice,
+    MAX_SHOWN_CANDIDATES, ShownCandidate, WordCandidate, WordCandidateSearch, WordLimits,
+    WordSearchOutcome, unshown_candidates_notice,
 };
 use mnemocode::refusal::Refusal;
 use mnemocode::search::Search;
@@ -119,10 +119,12 @@ impl Refusal for RecoverWordError {
 }
 
 /// A shown candidate: its values in the columns of its kind of search, its phrase, its number from
-/// 1, and what the wallet check said.
+/// 1, and what the wallet check said. The phrase is its candidate's words, which lie with those of
+/// the others in the search's owners, written out only as the row is printed: an owner of its own
+/// for each of 2,048 rows would take a page of the lock budget each.
 struct Row {
     columns: Vec<String>,
-    phrase: SecretText,
+    candidate: WordCandidate,
     number: u64,
     answer: Option<WalletMatch>,
 }
@@ -140,7 +142,13 @@ impl Row {
                 (true, false) => matched_at(path),
             });
         }
-        fields.push(self.phrase.as_str().to_owned());
+        let words: Vec<&str> = self
+            .candidate
+            .words()
+            .iter()
+            .map(|&word| english()[usize::from(word)])
+            .collect();
+        fields.push(words.join(" "));
         fields
     }
 }
@@ -170,7 +178,7 @@ fn word_columns(index: u16) -> [String; 2] {
 }
 
 /// The columns and facts of a search with the places `unknown`, and the values of a candidate.
-fn row_of(shown: &ShownCandidate, unknown: &[usize]) -> Result<Row, Stop> {
+fn row_of(shown: &ShownCandidate, unknown: &[usize]) -> Row {
     let words = shown.candidate.words();
     let columns = match unknown {
         [] => {
@@ -192,12 +200,12 @@ fn row_of(shown: &ShownCandidate, unknown: &[usize]) -> Result<Row, Stop> {
             vec![named.join(" ")]
         }
     };
-    Ok(Row {
+    Row {
         columns,
-        phrase: shown.candidate.phrase()?.text(),
+        candidate: shown.candidate.clone(),
         number: shown.candidate.number(),
         answer: shown.answer.clone(),
-    })
+    }
 }
 
 /// How the phrase is read: the options that say what it holds.
@@ -298,7 +306,7 @@ fn words_search(phrase: &PhraseSearch, listing: bool, wallet: &GivenWallet) -> R
         .shown
         .iter()
         .map(|shown| row_of(shown, &unknown))
-        .collect::<Result<_, _>>()?;
+        .collect();
     Ok(Found {
         facts,
         columns,

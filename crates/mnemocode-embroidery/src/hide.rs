@@ -687,10 +687,11 @@ mod tests {
         .unwrap();
         let entropy = crate::phrase::unmasked_entropy(&phrase).unwrap();
         let hidden = hide(&grid, &entropy, &mut Repeating(0)).unwrap();
-        if mnemocode::secret::probe_lock(4096) {
-            assert!(hidden.rows.is_locked());
-            assert!(hidden.order.is_locked());
-        }
+        // Locked, or the refusal recorded for the warning: the other tests of the process share
+        // the lock budget.
+        let refused = mnemocode::secret::any_lock_refused;
+        assert!(hidden.rows.is_locked() || refused());
+        assert!(hidden.order.is_locked() || refused());
         let line = legend::line(hidden.rows()).unwrap();
         let read = crate::phrase::record_of_legend(line.as_str())
             .unwrap()

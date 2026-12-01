@@ -10,7 +10,7 @@ use super::{
     CompleteShares, MarkedShares, SearchLimits, ShareFlowError, SharesRead, assessed,
     complete_search_decision, marked_search_decision, read_shares, several_sets_note,
 };
-use crate::bip39::phrase::Phrase;
+use crate::candidates::list::PhraseList;
 use crate::dates::answer::DatesAnswer;
 use crate::modes::Mode;
 use crate::recovery::date_search::{MatchLimits, wallet_reason};
@@ -71,7 +71,7 @@ pub struct PhrasesFound {
     /// The phrases that the sets give in all, beyond those listed.
     pub matches: u64,
     /// Every phrase for a candidate list, in its order, also the date matches beyond those shown.
-    pub listed: Vec<Phrase>,
+    pub listed: PhraseList,
 }
 
 /// Why enough shares gave no seed phrase where no wallet was given to rule them out.

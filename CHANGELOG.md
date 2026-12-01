@@ -15,7 +15,7 @@
 - On Windows the work on the secret runs in a sandboxed process (an AppContainer) without network access, writes or access to your files; MnemoCode itself keeps the console and saves the results, only on local drives and only as .txt, .pdf, .png, .jpg, .jpeg or .age files, into folders made for them. A portable copy outside Program Files needs its program file allowed once: [Install and run](README.md#download-an-executable).
 - On macOS a command started as the first program of a terminal session, as by tmux or `ssh -t host mnemocode`, runs in a copy of the program, which can give up the terminal.
 - On macOS the program gives up its controlling terminal at start, and the executables are signed with the hardened runtime, without which macOS does not keep other programs out of its memory.
-- Byte secrets are kept in secret-protection-core's buffers.
+- Every secret is kept in secret-protection-core's buffers: bytes and text, the dates and word numbers a command keeps, which lay on the heap with their pages locked, and large ones such as a drawn page, a card document or an answer typed at length, which lay on the heap or in an ordinary work area. Each has pages of its own, on Linux in the kernel's secret memory where it gives it, locked where the lock budget holds them and kept out of core dumps and child processes where the system allows. The zeroing allocator is that crate's too, and the library has no unsafe code left.
 
 ### Libraries
 

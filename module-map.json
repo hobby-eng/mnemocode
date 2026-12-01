@@ -3,11 +3,7 @@
   "crates": {
     "mnemocode": {
       "unsafe": {
-        "level": "deny",
-        "allowedIn": [
-          "src/secret/pages.rs",
-          "src/secret/allocator.rs"
-        ]
+        "level": "forbid"
       },
       "dependencies": {
         "all": [
@@ -38,12 +34,6 @@
           "zeroize",
           "secret-protection-core",
           "reed-solomon-core"
-        ],
-        "cfg(unix)": [
-          "libc"
-        ],
-        "cfg(windows)": [
-          "windows-sys"
         ]
       },
       "foundation": [
