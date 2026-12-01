@@ -216,8 +216,8 @@ protections themselves come from secret-protection-core (ADR 0014):
 | No core dumps          | SPC: RLIMIT_CORE 0 and not dumpable, read back                                                       | SPC: RLIMIT_CORE 0                                              | SPC: WER without heap data                                                                 |
 | Readers, injected code | SPC: not dumpable, no tracer, first user namespace                                                   | SPC: PT_DENY_ATTACH under the hardened runtime                  | SPC: access control and debugger check; DLLs from the system, signed by Microsoft          |
 | Network, writes        | SPC: seccomp and Landlock, writes only beneath new output folders, files reserved and held open (§5) | SPC: sandbox denying by default, writes beneath the new folders | the command runs in an AppContainer worker; the parent writes only into what was made (§5) |
-| Memory cap             | RLIMIT_DATA                                                                                          | –                                                               | job memory limit                                                                           |
-| Swap                   | /proc/swaps to dm-crypt, zram without backing_dev                                                    | – (encrypted)                                                   | – (cannot tell)                                                                            |
+| Memory cap             | SPC: RLIMIT_DATA, at the isolation, required                                                         | –                                                               | SPC: job memory limit, at the isolation, required                                          |
+| Swap                   | SPC: /proc/swaps to dm-crypt, zram without backing_dev; hibernation where the cgroup forbids swap    | – (encrypted)                                                   | – (cannot tell)                                                                            |
 | Terminal, signals      | termios, sigaction; the filter allows terminal ioctls only                                           | termios, sigaction; the controlling terminal given up at start  | console modes, console control handler, in the parent                                      |
 | Files                  | create-new 0600/0700, staging beside, link or rename within one folder                               | same                                                            | same, by the parent                                                                        |
 
@@ -234,7 +234,7 @@ sequenceDiagram
   participant O as os
   participant G as gate
   participant C as command
-  M->>O: inherited descriptors closed, RLIMIT_DATA cap; macOS: controlling terminal given up
+  M->>O: inherited descriptors closed (SPC); macOS: controlling terminal given up
   M->>M: refuse secret flags in argv, parse options
   M->>C: preflight the outputs
   C-->>M: needs: output folders made new, files reserved and held open
