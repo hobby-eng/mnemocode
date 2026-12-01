@@ -8,7 +8,7 @@ use std::io;
 
 use zeroize::Zeroize;
 
-use crate::os::{self, RawMode, Signal};
+use crate::os::{self, KeySession, Signal};
 
 /// Raw bytes that the questions act on.
 pub(crate) mod key {
@@ -64,10 +64,14 @@ pub(crate) enum Interrupted {
     Failed(io::Error),
 }
 
-/// A session of raw mode on standard input: the keys read, those read but not yet used, and the
-/// bytes to read again first. Every byte is wiped once used and when the session ends.
+/// A session of keys on standard input, hidden where it is a terminal (`os::KeySession`): the keys
+/// read, those read but not yet used, and the bytes to read again first. Every byte is wiped once
+/// used and when the session ends.
 pub(crate) struct Keys {
-    raw: Option<RawMode>,
+    raw: Option<KeySession>,
+    /// Why a terminal on standard input could not be switched: every read fails with it, so that
+    /// no key is read with the terminal showing it.
+    refused: Option<(io::ErrorKind, String)>,
     chunk: [u8; CHUNK],
     start: usize,
     end: usize,
@@ -77,10 +81,20 @@ pub(crate) struct Keys {
 }
 
 impl Keys {
-    /// Raw mode on standard input, dropping what was typed ahead.
+    /// The keys of standard input, hidden where it is a terminal, dropping what was typed ahead.
     pub(crate) fn open() -> Self {
+        let (raw, refused) = match KeySession::open() {
+            Some(Ok(session)) => (Some(session), None),
+            Some(Err(error)) => {
+                // One session at a time: a second one, refused as busy, is the program's mistake.
+                debug_assert_ne!(error.kind(), io::ErrorKind::ResourceBusy, "keys read twice");
+                (None, Some((error.kind(), error.to_string())))
+            }
+            None => (None, None),
+        };
         Self {
-            raw: RawMode::enter(),
+            raw,
+            refused,
             chunk: [0; CHUNK],
             start: 0,
             end: 0,
@@ -129,10 +143,18 @@ impl Keys {
         self.start = 0;
         self.end = 0;
         loop {
+            // A signal first: it ends the command, whatever the terminal.
             if let Some(signal) = os::pending_signal() {
                 return Err(Interrupted::Signal(signal));
             }
-            match os::read_input(&mut self.chunk) {
+            if let Some((kind, reason)) = &self.refused {
+                return Err(Interrupted::Failed(io::Error::new(*kind, reason.clone())));
+            }
+            let read = match &mut self.raw {
+                Some(session) => session.read(&mut self.chunk),
+                None => os::read_input(&mut self.chunk),
+            };
+            match read {
                 Ok(0) => {
                     self.ended = true;
                     return Ok(());
@@ -167,19 +189,19 @@ impl Keys {
         Ok(false)
     }
     /// Stops for SIGTSTP when it arrived.
-    pub(crate) fn suspend_if_asked(&self) {
+    pub(crate) fn suspend_if_asked(&mut self) {
         if os::suspend_requested() {
             self.suspend();
         }
     }
 
-    /// Stops now: the terminal as the shell expects it, then raw mode again once continued.
-    pub(crate) fn suspend(&self) {
-        if let Some(raw) = &self.raw {
+    /// Stops now: the terminal as the shell expects it, then hidden again once continued.
+    pub(crate) fn suspend(&mut self) {
+        if let Some(raw) = &mut self.raw {
             raw.pause();
         }
         os::suspend_now();
-        if let Some(raw) = &self.raw {
+        if let Some(raw) = &mut self.raw {
             raw.resume();
         }
     }
@@ -192,7 +214,10 @@ impl Keys {
         if self.ended {
             return false;
         }
-        os::input_within(milliseconds).unwrap_or(false)
+        match &mut self.raw {
+            Some(session) => session.within(milliseconds),
+            None => os::input_within(milliseconds).unwrap_or(false),
+        }
     }
 
     /// Gives `bytes` back, to be read before any byte typed after them; then wipes them.
@@ -211,8 +236,12 @@ impl Keys {
         let mut cancelled = unused.contains(&key::CTRL_C) || self.again.contains(&key::CTRL_C);
         self.start = self.end;
         self.again.zeroize();
-        while os::input_within(PASTE_GAP_MS).unwrap_or(false) {
-            match os::read_input(&mut self.chunk) {
+        while self.more_within(PASTE_GAP_MS) {
+            let read = match &mut self.raw {
+                Some(session) => session.read(&mut self.chunk),
+                None => os::read_input(&mut self.chunk),
+            };
+            match read {
                 Ok(count @ 1..) => {
                     let read = self.chunk.get(..count).unwrap_or_default();
                     cancelled |= read.contains(&key::CTRL_C);

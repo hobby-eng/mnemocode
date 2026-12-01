@@ -218,7 +218,7 @@ fn main() -> ExitCode {
     if os::wants_worker() && reads_secret(&argv) {
         // A damaged build stops here, before a worker starts from the same file.
         if let Err(stop) = self_test::assert_core() {
-            if let Stop::Refused(refusal) = stop {
+            if let Stop::Refused(refusal) | Stop::Unreadable(refusal) = stop {
                 terminal::failure(&refusal.to_string());
             }
             os::restore();
@@ -341,7 +341,7 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
     let unused = os::remove_unused();
     let mut status = match ended {
         Ok(()) => 0,
-        Err(Stop::Refused(refusal)) => {
+        Err(Stop::Refused(refusal) | Stop::Unreadable(refusal)) => {
             terminal::failure(&refusal.to_string());
             1
         }

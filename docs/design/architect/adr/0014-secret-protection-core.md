@@ -26,7 +26,9 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   `open_channels().only(expected)`. Anything missing stops the command before the secret, with a
   message that names the cause: a tracer, a sandbox or container, a copy without the hardened
   runtime on macOS.
-- **MnemoCode's own steps:** the console. On macOS the program gives up its controlling terminal
+- **MnemoCode's own steps:** the console: its private screen, its questions and their editing,
+  and on Windows the raw mode of the console in the parent; on Unix the keys come through that
+  crate's `HiddenInput`, which a signal handler restores (2026-12-01). On macOS the program gives up its controlling terminal
   at start, as the sandbox does not refuse TIOCSTI; the first program of a session cannot, and runs
   its command in a copy of itself, which can, as the menu runs each of its commands. Since
   secret-protection-core 0.3 (2026-12-01) that crate does what these steps did beside: the memory

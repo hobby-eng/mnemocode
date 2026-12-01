@@ -7,40 +7,25 @@
 #![cfg(unix)]
 #![expect(
     clippy::disallowed_methods,
+    clippy::disallowed_types,
     reason = "the test runs the program on two pseudo-terminals and waits for it"
 )]
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "common/terminal.rs"]
+mod terminal;
+
 use mnemocode::self_check::vectors::PUBLIC_UNICODE_CODES;
-use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use terminal::collect;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_mnemocode");
 /// A word of the public test phrase, which the codes decode to.
 const WORD: &str = "abandon";
-
-/// What `master` gets, read in the background.
-fn collect(master: &dyn MasterPty) -> Arc<Mutex<Vec<u8>>> {
-    let mut reader = master.try_clone_reader().expect("a reader");
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let filled = Arc::clone(&seen);
-    thread::spawn(move || {
-        let mut chunk = [0; 4096];
-        while let Ok(count) = reader.read(&mut chunk) {
-            if count == 0 {
-                break;
-            }
-            filled
-                .lock()
-                .expect("what was written")
-                .extend_from_slice(&chunk[..count]);
-        }
-    });
-    seen
-}
 
 fn text(seen: &Arc<Mutex<Vec<u8>>>) -> String {
     String::from_utf8_lossy(&seen.lock().expect("what was written")).into_owned()
