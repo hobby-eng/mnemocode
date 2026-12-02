@@ -535,6 +535,29 @@ mod tests {
         assert_eq!(sequence_key(SS3, "", key::ARROW_DOWN), Key::Down);
     }
 
+    // AUD-012-ARC001: no fuzz target can link the executable's key reader, so its decoding of a
+    // sequence's parameters and last byte takes random ones here, as a fuzz run would.
+    #[test]
+    fn any_sequence_decodes_to_a_key_without_a_panic() {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..200_000 {
+            let length = (next() % 12) as usize;
+            let parameters: String = (0..length)
+                .map(|_| char::from(b"0123456789;:<=>?x\x7f"[(next() % 18) as usize]))
+                .collect();
+            let introducer = [CSI, SS3, b'x'][(next() % 3) as usize];
+            let last = (next() % 256) as u8;
+            let _edit = edit_key_of(introducer, &parameters, last);
+            let _key = sequence_key(introducer, &parameters, last);
+        }
+    }
+
     #[test]
     fn a_late_sequence_starts_only_with_its_introducer_soon_after() {
         assert!(may_be_late_sequence(b'[', Some(10)));

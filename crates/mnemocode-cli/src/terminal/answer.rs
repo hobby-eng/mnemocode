@@ -627,6 +627,52 @@ mod tests {
         assert_eq!(answer_end_row(5, "", 5), 1);
     }
 
+    // AUD-012-ARC001: no fuzz target can link the executable's line editor, so random keys and
+    // bytes edit a hidden answer here, as a fuzz run would: no panic, and the cursor and the
+    // length stay within the answer and its limit.
+    #[test]
+    fn any_keys_edit_an_answer_within_its_bounds() {
+        let mut state = 0xD1B5_4A32_D192_ED03_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let edits = [
+            EditKey::Left,
+            EditKey::Right,
+            EditKey::WordLeft,
+            EditKey::WordRight,
+            EditKey::Home,
+            EditKey::End,
+            EditKey::Delete,
+            EditKey::Previous,
+            EditKey::Other,
+        ];
+        for round in 0..2_000 {
+            let limit = (round % 40) + 1;
+            let mut answer = TypedAnswer::new(limit, false, 0, None);
+            for _ in 0..200 {
+                match next() % 4 {
+                    0 => answer.edit(edits[(next() % edits.len() as u64) as usize]),
+                    1 => {
+                        let _handled = answer.control((next() % 32) as u8);
+                    }
+                    2 => {
+                        let _handled = answer.control(key::DELETE);
+                    }
+                    _ => {
+                        // Any byte: ASCII, and the bytes of characters of two, three and four.
+                        let _inserted = answer.insert((next() % 256) as u8);
+                    }
+                }
+                assert!(answer.cursor() <= answer.len(), "round {round}");
+                assert!(answer.len() <= limit, "round {round}");
+            }
+        }
+    }
+
     #[test]
     fn hidden_answers_edit_without_drawing() {
         let mut answer = TypedAnswer::new(8, false, 0, None);
