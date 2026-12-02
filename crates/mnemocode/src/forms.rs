@@ -9,6 +9,9 @@ pub mod detection;
 pub mod hints;
 
 use std::fmt;
+use std::fmt::Write as _;
+
+use zeroize::Zeroizing;
 
 use crate::bip39::phrase::{
     PhraseError, canonical_words, english_tokens, unicode_indexes_of, word_index_of_number,
@@ -180,31 +183,34 @@ impl Form {
 
     /// The word indexes of `text`, codes in this form; refused as its reader refuses them.
     pub fn read(self, text: &str) -> Result<Vec<u16>, FormError> {
+        // The working copies are wiped where they end, as without the zeroing allocator nothing
+        // else wipes them (CORE-24); the indexes returned go to the caller's owner.
         let narrow = |indexes: Vec<usize>| {
+            let indexes = Zeroizing::new(indexes);
             indexes
-                .into_iter()
-                .map(|index| u16::try_from(index).unwrap_or(u16::MAX))
+                .iter()
+                .map(|&index| u16::try_from(index).unwrap_or(u16::MAX))
                 .collect()
         };
         Ok(match self {
             Self::English => {
-                let words = canonical_words(text)?;
-                narrow(
-                    words
-                        .iter()
-                        .filter_map(|word| index_of_english(word))
-                        .collect(),
-                )
+                let words = Zeroizing::new(canonical_words(text)?);
+                // At the room of the words, so that no growth leaves indexes behind.
+                let mut indexes = Vec::with_capacity(words.len());
+                indexes.extend(words.iter().filter_map(|word| index_of_english(word)));
+                narrow(indexes)
             }
-            Self::Indexes => narrow(
-                code_tokens(text)
-                    .iter()
-                    .map(|token| word_index_of_number(token))
-                    .collect::<Result<_, _>>()?,
-            ),
+            Self::Indexes => {
+                let tokens = Zeroizing::new(code_tokens(text));
+                let mut indexes = Zeroizing::new(Vec::with_capacity(tokens.len()));
+                for token in tokens.iter() {
+                    indexes.push(word_index_of_number(token)?);
+                }
+                narrow(std::mem::take(&mut *indexes))
+            }
             Self::Unicode => narrow(unicode_indexes_of(text)?),
-            Self::ColorsUnicode => colors_to_indexes(&unicode_to_colors(text)?)?,
-            Self::Colors => colors_to_indexes(&parse_colors(text)?)?,
+            Self::ColorsUnicode => colors_to_indexes(&Zeroizing::new(unicode_to_colors(text)?))?,
+            Self::Colors => colors_to_indexes(&Zeroizing::new(parse_colors(text)?))?,
         })
     }
 
@@ -212,24 +218,50 @@ impl Form {
     /// phrase are refused.
     pub fn codes(self, indexes: &[u16]) -> Result<SecretText, FormError> {
         phrase_indexes(indexes)?;
-        let codes = match self {
-            Self::English => indexes
-                .iter()
-                .map(|&index| english()[usize::from(index)])
-                .collect::<Vec<_>>()
-                .join(" "),
-            Self::Indexes => indexes
-                .iter()
-                .map(|&index| (u32::from(index) + 1).to_string())
-                .collect::<Vec<_>>()
-                .join(" "),
-            Self::Unicode => indexes
-                .iter()
-                .map(|&index| unicode_code(usize::from(index)))
-                .collect(),
-            Self::ColorsUnicode => colors_to_unicode(&indexes_to_colors(indexes)?)?,
-            Self::Colors => indexes_to_colors(indexes)?.join(" "),
+        // Written into one wiped buffer of its room at once: the parts of a join, the words of a
+        // list and the copies a growing string leaves behind would stay on the heap unwiped where
+        // the zeroing allocator is not in use (CORE-24).
+        let mut codes = Zeroizing::new(String::new());
+        let push_apart = |codes: &mut String, code: &str| {
+            if !codes.is_empty() {
+                codes.push(' ');
+            }
+            codes.push_str(code);
         };
+        match self {
+            Self::English => {
+                let words = indexes.iter().map(|&index| english()[usize::from(index)]);
+                codes.reserve(words.clone().map(|word| word.len() + 1).sum());
+                for word in words {
+                    push_apart(&mut codes, word);
+                }
+            }
+            Self::Indexes => {
+                // A word's number is four digits at most, written straight into the buffer.
+                codes.reserve(5 * indexes.len());
+                for &index in indexes {
+                    push_apart(&mut codes, "");
+                    let _infallible = write!(codes, "{}", u32::from(index) + 1);
+                }
+            }
+            Self::Unicode => {
+                codes.reserve(4 * indexes.len());
+                for &index in indexes {
+                    codes.push_str(&Zeroizing::new(unicode_code(usize::from(index))));
+                }
+            }
+            Self::ColorsUnicode => {
+                let colors = Zeroizing::new(indexes_to_colors(indexes)?);
+                *codes = colors_to_unicode(&colors)?;
+            }
+            Self::Colors => {
+                let colors = Zeroizing::new(indexes_to_colors(indexes)?);
+                codes.reserve(colors.iter().map(|color| color.len() + 1).sum());
+                for color in colors.iter() {
+                    push_apart(&mut codes, color);
+                }
+            }
+        }
         Ok(SecretText::copy_of("codes", &codes))
     }
 
@@ -334,38 +366,26 @@ impl Form {
     pub fn leading_codes(self, text: &str, words: usize) -> String {
         let count = self.element_count(words);
         let leading = match self {
-            Self::English => Some(
-                crate::bip39::phrase::english_tokens(text)
-                    .into_iter()
-                    .take(count)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ),
-            Self::Indexes => Some(
-                code_tokens(text)
-                    .into_iter()
-                    .take(count)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ),
+            Self::English => Some(first_codes(english_tokens(text), count, "")),
+            Self::Indexes => Some(first_codes(code_tokens(text), count, "")),
             Self::Unicode => hex_units(text, UNICODE_CODE_DIGITS, false)
-                .map(|units| units.into_iter().take(count).collect::<Vec<_>>().join(" ")),
+                .map(|units| first_codes(units, count, "")),
             Self::ColorsUnicode => {
                 let points = count * COLOR_UNICODE_POINTS_PER_COLOR;
                 match color_symbols_of(text) {
-                    Some(symbols) => Some(symbols.into_iter().take(points).collect()),
+                    Some(symbols) => {
+                        let symbols = Zeroizing::new(symbols);
+                        let mut leading = String::with_capacity(4 * points.min(symbols.len()));
+                        leading.extend(symbols.iter().take(points));
+                        Some(leading)
+                    }
                     None => hex_units(text, UNICODE_CODE_DIGITS, false)
-                        .map(|units| units.into_iter().take(points).collect::<Vec<_>>().join(" ")),
+                        .map(|units| first_codes(units, points, "")),
                 }
             }
-            Self::Colors => hex_units(text, RGB_HEX_DIGITS, false).map(|units| {
-                units
-                    .into_iter()
-                    .take(count)
-                    .map(|unit| format!("#{unit}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            }),
+            Self::Colors => {
+                hex_units(text, RGB_HEX_DIGITS, false).map(|units| first_codes(units, count, "#"))
+            }
         };
         leading.unwrap_or_else(|| text.to_owned())
     }
@@ -425,7 +445,7 @@ impl Form {
     pub fn apart_codes(self, text: &str) -> Result<Option<Vec<String>>, FormError> {
         match self {
             Self::Unicode | Self::ColorsUnicode => {
-                text_pieces(&compact_code(text), UNICODE_CODE_DIGITS)
+                text_pieces(&Zeroizing::new(compact_code(text)), UNICODE_CODE_DIGITS)
                     .map(|pieces| Some(owned(pieces)))
                     .map_err(FormError::Pieces)
             }
@@ -485,6 +505,26 @@ fn unicode_places(text: &str) -> Result<Vec<String>, FormError> {
 
 fn owned(pieces: Vec<&str>) -> Vec<String> {
     pieces.into_iter().map(str::to_owned).collect()
+}
+
+/// The first `count` of `units`, each after `mark`, apart: made at its exact room, as the tokens are
+/// wiped and no growth leaves a copy of the codes behind (CORE-24).
+fn first_codes(units: Vec<String>, count: usize, mark: &str) -> String {
+    let units = Zeroizing::new(units);
+    let taken = &units[..count.min(units.len())];
+    let room = taken
+        .iter()
+        .map(|unit| mark.len() + unit.len() + 1)
+        .sum::<usize>();
+    let mut codes = String::with_capacity(room);
+    for unit in taken {
+        if !codes.is_empty() {
+            codes.push(' ');
+        }
+        codes.push_str(mark);
+        codes.push_str(unit);
+    }
+    codes
 }
 
 #[cfg(test)]

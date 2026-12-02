@@ -73,7 +73,7 @@ fn executable_name(target: &str, system: &str, version: &str) -> String {
 }
 
 /// Every file a release of `version` holds besides SHA256SUMS: each executable with its notices,
-/// the AppImages of the Linux executables, and the archive of the pages' WebAssembly files.
+/// and the archive of the pages' WebAssembly files.
 fn release_files(version: &str) -> Vec<String> {
     let mut files: Vec<String> = CANONICAL_TARGETS
         .iter()
@@ -85,9 +85,6 @@ fn release_files(version: &str) -> Vec<String> {
             ]
         })
         .collect();
-    files.extend(
-        crate::appimage::systems().map(|system| crate::appimage::file_name(system, version)),
-    );
     files.push(format!("mnemocode-{version}-wasm.tar"));
     files
 }
@@ -818,9 +815,8 @@ mod tests {
     #[test]
     fn a_draft_holds_exactly_the_files_of_a_release() {
         let files = release_files("0.2.0");
-        assert_eq!(files.len(), 13);
+        assert_eq!(files.len(), 11);
         assert!(files.contains(&"mnemocode-0.2.0-win-x64.exe".to_owned()));
-        assert!(files.contains(&"mnemocode-0.2.0-linux-arm64.AppImage".to_owned()));
         assert!(files.contains(&"mnemocode-0.2.0-macos-arm64-licenses.txt".to_owned()));
         assert!(files.contains(&"mnemocode-0.2.0-wasm.tar".to_owned()));
         let complete = draft(&files);
@@ -828,7 +824,7 @@ mod tests {
             check_draft(complete.path(), "0.2.0")
                 .expect("complete")
                 .len(),
-            13
+            11
         );
         for missing in &files {
             let fewer: Vec<String> = files

@@ -38,11 +38,27 @@ impl Out {
 /// A message being read.
 pub(super) struct In<'a> {
     bytes: &'a [u8],
+    /// The most values a list may hold: [`MOST_ITEMS`] in what a parent reads from its worker.
+    most_items: u32,
 }
 
 impl<'a> In<'a> {
+    /// A worker's call, which its parent reads: what a worker sends cannot grow without end in
+    /// its parent (AUD-012-SEC006).
     pub(super) const fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes }
+        Self {
+            bytes,
+            most_items: MOST_ITEMS,
+        }
+    }
+
+    /// The parent's request or answer, which its worker reads: bounded by its bytes only, as a
+    /// folder listed in full may hold more names than a call takes.
+    pub(super) const fn from_parent(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            most_items: u32::MAX,
+        }
     }
 
     /// The next value.
@@ -246,6 +262,10 @@ macro_rules! tuples {
 }
 tuples!((A), (A, B), (A, B, C), (A, B, C, D), (A, B, C, D, E));
 
+/// The most values of a list in a worker's call: far above what a call takes, and small enough
+/// that the room they take decoded stays bounded.
+const MOST_ITEMS: u32 = 65_536;
+
 /// Lists: a count, then each value.
 macro_rules! lists {
     ($($kind:ty),*) => {$(
@@ -258,8 +278,9 @@ macro_rules! lists {
             }
             fn get(input: &mut In<'_>) -> io::Result<Self> {
                 let count = u32::get(input)?;
-                // Each value takes a byte at least: a count past what is left is malformed.
-                if count as usize > input.bytes.len() {
+                // Each value takes a byte at least: a count past what is left is malformed. A
+                // value takes more room decoded than sent, so a worker's list is bounded too.
+                if count > input.most_items || count as usize > input.bytes.len() {
                     return Err(malformed());
                 }
                 (0..count).map(|_| <$kind>::get(input)).collect()
@@ -399,6 +420,7 @@ impl Wire for FileError {
             Self::Step(error) => (11u8, error.code().to_owned(), error.to_string()).put(out),
             Self::ReservationGone => 12u8.put(out),
             Self::NotIsolated => 13u8.put(out),
+            Self::TooManyMade => 14u8.put(out),
         }
     }
     fn get(input: &mut In<'_>) -> io::Result<Self> {
@@ -445,6 +467,7 @@ fn file_error(input: &mut In<'_>, depth: u8) -> io::Result<FileError> {
         }
         12 => FileError::ReservationGone,
         13 => FileError::NotIsolated,
+        14 => FileError::TooManyMade,
         _ => return Err(malformed()),
     })
 }
@@ -683,5 +706,19 @@ mod tests {
         // A count of values past what is left.
         let count = Out::default().put(&u32::MAX).0;
         assert!(In::new(&count).get::<Vec<PathBuf>>().is_err());
+    }
+
+    #[test]
+    fn a_list_holds_at_most_its_bound_of_values() {
+        let at_most: Vec<String> = vec![String::new(); MOST_ITEMS as usize];
+        assert_eq!(again(&at_most).len(), at_most.len());
+        // One more empty string: four bytes sent, twenty-four kept, refused before any is read.
+        let past = Out::default()
+            .put(&vec![String::new(); MOST_ITEMS as usize + 1])
+            .0;
+        assert!(In::new(&past).get::<Vec<String>>().is_err());
+        // What the parent answers, such as a folder of many files, is bounded by its bytes only.
+        let answered = In::from_parent(&past).get::<Vec<String>>().unwrap();
+        assert_eq!(answered.len(), MOST_ITEMS as usize + 1);
     }
 }

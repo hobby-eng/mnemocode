@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use super::forms::{ShareFormat, byteword_units};
 use super::repair::units::{
     MAX_REPAIR_UNITS, Structure, mixed_unit_counts, own_unit_count, structures_of,
@@ -144,7 +146,7 @@ fn marked_codes(text: &str, digits: usize) -> Option<Vec<String>> {
 /// reading is in another form than the one written and takes no decoy cards (AUD-022-FUN001).
 fn read_across_separators(text: &str, digits: usize) -> bool {
     apart_hex_units(text, digits).is_none()
-        && code_tokens(text)
+        && Zeroizing::new(code_tokens(text))
             .iter()
             .any(|token| joined_hex_units(token, digits).is_none())
 }
@@ -237,6 +239,8 @@ fn add_unit_model(models: &mut Vec<UnitModel>, units: ReadingUnits, prefixes: bo
 
 /// Adds the model of `units` in `format` when every unit that is not a lone ? has a value.
 fn add_model(models: &mut Vec<UnitModel>, format: ShareFormat, units: Option<Vec<String>>) {
+    // The units as typed are wiped once their values are read.
+    let units = units.map(Zeroizing::new);
     if let Some(values) = units.and_then(|units| unit_values(format, &units, lone_mark)) {
         add_unit_model(models, ReadingUnits::plain(format, values), true);
     }
@@ -825,7 +829,7 @@ fn code_form_of(tokens: &[String]) -> Option<&'static CodeForm> {
 
 /// The codes of `text` when it is codes written apart of a form whose codes take a ? for a digit.
 fn digit_codes_apart(text: &str) -> Option<Vec<String>> {
-    let digits = code_form_of(&code_tokens(text))?.digits?;
+    let digits = code_form_of(&Zeroizing::new(code_tokens(text)))?.digits?;
     apart_hex_units(text, digits)
 }
 
@@ -833,9 +837,12 @@ fn digit_codes_apart(text: &str) -> Option<Vec<String>> {
 /// each ?, except that a code of four or six symbols with ? among its digits is one element.
 pub fn mark_count(text: &str) -> usize {
     if let Some(apart) = digit_codes_apart(text) {
-        return apart.iter().filter(|code| is_marked(code)).count();
+        return Zeroizing::new(apart)
+            .iter()
+            .filter(|code| is_marked(code))
+            .count();
     }
-    code_tokens(text)
+    Zeroizing::new(code_tokens(text))
         .iter()
         .map(|token| {
             let symbols = token.matches('?').count();
@@ -866,7 +873,7 @@ pub fn mark_limit(max_elements: usize) -> String {
 /// Why a code with a ? among its symbols cannot be read, in words that follow "Share 2: ", when
 /// the text is codes apart of one form; it names the code by its place only.
 pub fn mark_problem(text: &str) -> Option<String> {
-    let tokens = code_tokens(text);
+    let tokens = Zeroizing::new(code_tokens(text));
     let form = code_form_of(&tokens)?;
     for (index, token) in tokens.iter().enumerate() {
         if !is_marked(token) || whole_mark(token) {

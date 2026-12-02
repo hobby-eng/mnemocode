@@ -50,6 +50,8 @@ Escape at a secret-input prompt cancels the current action. When started from th
 
 Control and text-direction characters in displayed paths are replaced with U+FFFD; the actual filesystem names are unchanged. A command preview containing such characters is omitted, with a warning.
 
+An argument that is not Unicode text is refused by its place, and so is a start from a folder whose name is not Unicode text, rather than read as another name.
+
 Long private-screen results are paged before the next question. This includes share sets, missing-code candidates, word/date matches and the two phrases of Original Seedshift codes read without their last word. Move with Up/Down or PageUp/PageDown, use Home/End for the first or last page, and press Enter or Escape after copying. The end of the result then remains above the question. Ctrl+C cancels. Redirected output stays complete and has no page controls.
 
 For `recover-word`, a list that fits one candidate per screen row shows every candidate. A longer result shows wallet matches; without a wallet or candidate-list destination, it offers a wallet check or encrypted list for the Discovery Scanner. The offer also applies to patterns read with `--mnemonic-file`. MnemoCode asks for the destination and encryption method, with the passphrase entered privately.

@@ -11,12 +11,6 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// Whether an AppImage's runtime started this program: it sets `APPIMAGE` to the image's path.
-#[cfg(unix)]
-pub(super) fn in_appimage() -> bool {
-    std::env::var_os("APPIMAGE").is_some()
-}
-
 /// The program's arguments after its own name, as the system gave them; in a worker, the
 /// parent's.
 pub(crate) fn arguments() -> Vec<OsString> {

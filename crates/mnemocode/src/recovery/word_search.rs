@@ -4,6 +4,7 @@
 //! [`MAX_SHOWN_CANDIDATES`], every match, and each candidate's entropy for a list.
 
 use std::fmt;
+use zeroize::Zeroizing;
 
 use std::rc::Rc;
 
@@ -149,7 +150,9 @@ impl WordCandidate {
 
 /// The phrase of the BIP39 indexes `words`.
 fn phrase_of(words: &[u16]) -> Result<Phrase, PhraseError> {
-    let indexes: Vec<usize> = words.iter().map(|&word| usize::from(word)).collect();
+    // The phrase's own indexes, wiped where they end (CORE-24).
+    let indexes: Zeroizing<Vec<usize>> =
+        Zeroizing::new(words.iter().map(|&word| usize::from(word)).collect());
     Phrase::of_indexes(&indexes)
 }
 

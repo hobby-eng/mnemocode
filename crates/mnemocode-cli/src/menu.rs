@@ -35,7 +35,7 @@ use crate::gate::Stop;
 use crate::input::MAX_PATTERN_PDF_BYTES;
 use crate::os::{self, Protection};
 use crate::terminal::{
-    self, Channel, Choice, Chosen, Explanation, LEAVE_ALTERNATE_SCREEN, LineQuestion, ListQuestion,
+    self, Channel, Choice, Chosen, Explanation, LEAVE_COMMAND_SCREEN, LineQuestion, ListQuestion,
     NoticeKind, Shortcut, answer_mark, ask_line, choose, choose_from, error_line, error_raw,
     heading_line, more_line, notice, paint, printable, readme_link, redraw_answer_record,
     start_answer_record, style, terminal_available, wait_for_enter_or_escape,
@@ -676,16 +676,15 @@ impl Closure {
     }
 }
 
-/// The entries closed at the start: after a failed core self-test, whose known answers are those of
-/// every feature, all but the entries that run none; where a step of the start refuses every
-/// secret (macOS: the controlling terminal kept), the entries that ask for one. Each command
-/// checks both again before it starts and would stop at once, so the menu checks them before its
-/// first question.
+/// The entries closed at the start: all but those that run no known answer after a failed core
+/// self-test; those that ask for a secret where a step of the start refuses every secret. Each
+/// command checks both again. A macOS menu that leads its session keeps its terminal, but each
+/// task runs in a copy that gives it up: that refusal closes nothing here.
 fn closed_at_start(protection: &Protection) -> Option<Closure> {
     if let Err(failure) = self_test::assert_core() {
         return Some(Closure::Features(failure.message()));
     }
-    protection.refusal().map(Closure::Secrets)
+    protection.refusal_of_tasks().map(Closure::Secrets)
 }
 
 /// The menu's heading; `closure` says which entries are no longer offered, and why.
@@ -747,9 +746,13 @@ fn run_command(run: &[String]) -> Result<Option<i32>, Stop> {
         let failure = match run_quietly(run) {
             Ok(end) if !end.stopped() => return Ok(Some(end.code)),
             Ok(end) => {
+                // A signal that ends the menu went on to its command, which cleaned up: both end.
+                if let Some(signal) = os::pending_signal().filter(|_| !end.killed) {
+                    return Err(Stop::Signal(signal));
+                }
                 // A command that a signal let clean up has left the private screen itself.
                 if end.killed && run.first().is_some_and(|name| runs_on_private_screen(name)) {
-                    error_raw(LEAVE_ALTERNATE_SCREEN);
+                    error_raw(LEAVE_COMMAND_SCREEN);
                 }
                 format!("The command stopped unexpectedly ({}).", end.reason())
             }

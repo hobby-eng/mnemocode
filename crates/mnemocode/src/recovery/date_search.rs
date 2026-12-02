@@ -5,7 +5,9 @@
 mod candidates;
 
 use std::fmt;
+use std::fmt::Write as _;
 use std::rc::Rc;
+use zeroize::Zeroizing;
 
 use super::wallet_check::WalletCheck;
 use crate::bip39::phrase::{Phrase, PhraseError};
@@ -374,13 +376,16 @@ impl DateSearch {
             outcome.kept.push(&candidate.phrase)?;
         }
         if (outcome.shown.len() as u64) < self.max_shown {
-            let written: Vec<String> = candidate
-                .dates
-                .iter()
-                .map(|date| date.to_string())
-                .collect();
+            // A date takes ten characters: written into one wiped buffer of their room (CORE-24).
+            let mut written = Zeroizing::new(String::with_capacity(11 * candidate.dates.len()));
+            for date in candidate.dates.iter() {
+                if !written.is_empty() {
+                    written.push(' ');
+                }
+                let _infallible = write!(written, "{date}");
+            }
             outcome.shown.push(DateMatch {
-                dates: SecretText::copy_of("dates", &written.join(" ")),
+                dates: SecretText::copy_of("dates", &written),
                 all_dates: candidate.all_dates,
                 phrase: candidate.phrase,
                 evidence: answer.and_then(|answer| answer.path),

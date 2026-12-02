@@ -60,7 +60,7 @@ macro_rules! calls {
         }
 
         /// Reads the arguments of the call `tag` from `input` as [`run`] does, and runs nothing.
-        #[cfg(test)]
+        #[cfg(any(test, fuzzing))]
         fn decode(tag: u8, input: &mut In<'_>) -> io::Result<()> {
             match tag {
                 $($tag => {
@@ -72,7 +72,7 @@ macro_rules! calls {
         }
 
         /// The tag of every call.
-        #[cfg(test)]
+        #[cfg(any(test, fuzzing))]
         const TAGS: &[u8] = &[$($tag),*];
     };
 }
@@ -329,6 +329,20 @@ calls! { relay;
     }
 }
 
+/// Reads `bytes` as each call a worker may send and as the parent's own three, then as answers a
+/// worker reads: refused or read, never a panic (the fuzz target `relay`, and the test below).
+#[cfg(any(test, fuzzing))]
+pub(super) fn read_any_message(bytes: &[u8]) {
+    for tag in TAGS {
+        let _read = decode(*tag, &mut In::new(bytes));
+    }
+    let _exit: io::Result<u8> = In::new(bytes).get();
+    let _folder: io::Result<(PathBuf, String, String)> = In::new(bytes).get();
+    let _written: io::Result<Result<(), FileError>> = In::new(bytes).get();
+    let _listing: io::Result<io::Result<Vec<PathBuf>>> = In::from_parent(bytes).get();
+    let _saved: io::Result<Result<(), FileError>> = In::from_parent(bytes).get();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,16 +361,6 @@ mod tests {
         fn below(&mut self, end: u64) -> usize {
             usize::try_from(self.next() % end).unwrap_or(0)
         }
-    }
-
-    /// Reads `bytes` as each call, and as the parent's own three: refused or read, never a panic.
-    fn read_every_way(bytes: &[u8]) {
-        for tag in TAGS {
-            let _read = decode(*tag, &mut In::new(bytes));
-        }
-        let _exit: io::Result<u8> = In::new(bytes).get();
-        let _folder: io::Result<(PathBuf, String, String)> = In::new(bytes).get();
-        let _written: io::Result<Result<(), FileError>> = In::new(bytes).get();
     }
 
     // RUST-18: the parent reads every call from a worker that may have been taken over.
@@ -389,7 +393,7 @@ mod tests {
         for _ in 0..20_000 {
             let length = numbers.below(48);
             let random: Vec<u8> = (0..length).map(|_| numbers.next() as u8).collect();
-            read_every_way(&random);
+            read_any_message(&random);
             let mut changed = sent[numbers.below(sent.len() as u64)].clone();
             match numbers.below(3) {
                 0 => changed.truncate(numbers.below(changed.len() as u64 + 1)),
@@ -399,7 +403,7 @@ mod tests {
                     changed[place] ^= 1 << numbers.below(8);
                 }
             }
-            read_every_way(&changed);
+            read_any_message(&changed);
         }
         // Lengths and counts at their largest ask for nothing they do not hold.
         for tag in TAGS {

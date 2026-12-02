@@ -57,6 +57,10 @@ pub enum RepairError {
     Mode,
     /// A word count no phrase has.
     WordCount,
+    /// A number of repair words other than 3 or 6.
+    Count,
+    /// A form whose codes take no repair words: colors.
+    Form,
     /// Not as many codes as the words and the repair words.
     Places {
         /// The codes given.
@@ -91,6 +95,10 @@ impl fmt::Display for RepairError {
                 "Repair words are written only in the modes direct and seedshift; the Original Seedshift has none.",
             ),
             Self::WordCount => f.write_str("Repair words go with 12, 15, 18, 21 or 24 words."),
+            Self::Count => f.write_str("Repair words are 3 or 6."),
+            Self::Form => {
+                f.write_str("Repair words go with the forms english, indexes and unicode.")
+            }
             Self::Places { given, expected } => write!(
                 f,
                 "These are {given} codes; with the repair words the backup has {expected}. Mark an unreadable code with ? in its place."
@@ -125,6 +133,8 @@ impl Refusal for RepairError {
         match self {
             Self::Mode => "repair.mode",
             Self::WordCount => "repair.word-count",
+            Self::Count => "repair.count",
+            Self::Form => "repair.form",
             Self::Places { .. } => "repair.places",
             Self::TooFewReadable { .. } => "repair.too-few-readable",
             Self::Unresolved => "repair.unresolved",
@@ -393,6 +403,15 @@ pub fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_count_or_form_of_repair_words_carries_its_code() {
+        assert_eq!(RepairError::Count.code(), "repair.count");
+        assert_eq!(RepairError::Count.to_string(), "Repair words are 3 or 6.");
+        assert_eq!(RepairError::Form.code(), "repair.form");
+        assert!(Redundancy::of(4).is_none() && Redundancy::of(0).is_none());
+        assert_eq!(Redundancy::of(3).map(Redundancy::words), Some(3));
+    }
 
     /// The vectors of the design agreed with Codex (msg/mnemocode-repair/007): the stored words,
     /// then the six repair words in `direct` and in `seedshift`, indexes in hex.

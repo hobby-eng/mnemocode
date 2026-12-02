@@ -130,7 +130,7 @@ impl Store {
 /// A buffer of `length` zero bytes that an earlier owner left, wiped, if this thread keeps one
 /// (pool.rs).
 fn kept_zeros(length: usize) -> Option<Secret> {
-    let mut secret = pool::take::<Secret>(length)?;
+    let mut secret = pool::take(length, Secret::is_locked)?;
     let zeros = [0_u8; 256];
     while secret.as_bytes().len() < length {
         let more = (length - secret.as_bytes().len()).min(zeros.len());
@@ -187,7 +187,7 @@ impl SecretBytes {
         capacity: usize,
         fill: impl FnOnce(&mut Filler<'_>) -> Result<(), E>,
     ) -> Result<Self, E> {
-        let mut secret = pool::take(capacity)
+        let mut secret = pool::take(capacity, Secret::is_locked)
             .unwrap_or_else(|| fresh_always(|| Secret::with_capacity(capacity)));
         Self::note_lock(&secret);
         fill(&mut Filler {

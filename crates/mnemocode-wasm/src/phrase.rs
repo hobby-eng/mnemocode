@@ -12,7 +12,7 @@ use mnemocode::bip39::table::english;
 use mnemocode::checks::Part;
 use mnemocode::forms::Form;
 use mnemocode::modes::Mode;
-use mnemocode::repair::{Redundancy, repair_words};
+use mnemocode::repair::{Redundancy, RepairError, repair_words};
 use wasm_bindgen::prelude::*;
 
 use crate::host::{after_secret, name, optional_text, phrase_and_dates, refused, self_check, text};
@@ -32,7 +32,7 @@ impl EncodedBackup {
     fn with_repair(&self, repair: f64) -> Result<(String, Layout), JsValue> {
         let backup = &self.encoding.backup;
         let redundancy = Redundancy::of(crate::host::place(repair))
-            .ok_or_else(|| JsValue::from_str("Repair words are 3 or 6."))?;
+            .ok_or_else(|| refused(&RepairError::Count))?;
         let words = repair_words(backup.indexes(), backup.mode(), redundancy)
             .map_err(|refusal| refused(&refusal))?;
         let all: Vec<u16> = backup
@@ -42,9 +42,10 @@ impl EncodedBackup {
             .copied()
             .collect();
         let all = mnemocode::secret::SecretVec::new(all);
-        let codes = backup.form().word_codes(&all).ok_or_else(|| {
-            JsValue::from_str("Repair words go with the forms english, indexes and unicode.")
-        })?;
+        let codes = backup
+            .form()
+            .word_codes(&all)
+            .ok_or_else(|| refused(&RepairError::Form))?;
         let layout = Layout {
             words: backup.words(),
             redundancy,

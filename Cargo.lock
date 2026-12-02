@@ -803,7 +803,6 @@ dependencies = [
  "mnemocode",
  "mnemocode-cards",
  "png",
- "secret-protection-core",
  "sha2",
  "zeroize",
  "zune-jpeg",

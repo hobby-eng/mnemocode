@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 mnemocode = { path = "../crates/mnemocode" }
 mnemocode-embroidery = { path = "../crates/mnemocode-embroidery", features = ["sskr"] }
+mnemocode-cli = { path = "../crates/mnemocode-cli" }
 
 # Every reader of typed or pasted text: phrases, codes, records, shares, dates, legends.
 [[bin]]
@@ -52,6 +53,22 @@ test = false
 doc = false
 bench = false
 
+# The command line's key reader and line editor: the bytes a terminal sends.
+[[bin]]
+name = "keys"
+path = "fuzz_targets/keys.rs"
+test = false
+doc = false
+bench = false
+
+# The command line's relay: every message a worker may send its parent, and the parent's answers.
+[[bin]]
+name = "relay"
+path = "fuzz_targets/relay.rs"
+test = false
+doc = false
+bench = false
+
 [lints]
 workspace = true
 
@@ -65,3 +82,9 @@ unsafe_code = "forbid"
 # lints against them are left out of the table (RUST-01).
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# The vendored SSKR engine takes three items of bc-crypto from the workspace's stand-in, as the
+# program does (Cargo.toml, [patch.crates-io]): crates.io's bc-crypto would bring its own crypto,
+# a C libsecp256k1 and other versions into the fuzz builds than the program ships (AUD-013).
+[patch.crates-io]
+bc-crypto = { path = "../shims/bc-crypto" }

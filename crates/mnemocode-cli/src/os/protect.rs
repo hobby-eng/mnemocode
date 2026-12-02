@@ -83,6 +83,9 @@ pub(crate) struct Protection {
     /// Why no secret may be asked or read: a step of the start that failed, what the isolation could
     /// not confirm, or what was left open.
     refused: Option<String>,
+    /// Why this process may ask no secret of its own while a copy of it may: on macOS, the first
+    /// program of a session, which keeps its terminal.
+    refused_as_leader: Option<String>,
     /// The isolation of the worker that runs the command, in its parent (relay.rs).
     worker: Option<Isolation>,
     /// The descriptors of the channel to that worker, which the strict check expects.
@@ -92,19 +95,25 @@ pub(crate) struct Protection {
 }
 
 impl Protection {
-    /// Applies what does not depend on the command, inherited descriptors first: called by `main`
-    /// before it reads its options or starts any thread.
-    pub(crate) fn start() -> Self {
-        let mut protection = Self {
+    /// A record of nothing applied, held or refused yet.
+    fn empty() -> Self {
+        Self {
             held: Vec::new(),
             reasons: Vec::new(),
             isolation: None,
             granted: false,
             refused: None,
+            refused_as_leader: None,
             worker: None,
             worker_descriptors: Vec::new(),
             parent: None,
-        };
+        }
+    }
+
+    /// Applies what does not depend on the command, inherited descriptors first: called by `main`
+    /// before it reads its options or starts any thread.
+    pub(crate) fn start() -> Self {
+        let mut protection = Self::empty();
         // A worker's start was its parent's, and secret-protection-core isolated it already.
         if remote() {
             protection.adopt(parent::protection());
@@ -207,6 +216,13 @@ impl Protection {
     /// Why no secret may be asked: a step of the start that failed or an isolation that did not
     /// hold; `None` when a secret may be asked.
     pub(crate) fn refusal(&self) -> Option<String> {
+        self.refusal_of_tasks()
+            .or_else(|| self.refused_as_leader.clone())
+    }
+
+    /// Why no task may ask a secret, each in a copy of this program as the menu runs them: the
+    /// refusal but for the first program of a session, whose copies give its terminal up.
+    pub(crate) fn refusal_of_tasks(&self) -> Option<String> {
         if let Some(parent) = &self.parent {
             return parent.refused.clone();
         }
@@ -225,8 +241,21 @@ impl Protection {
         self.refused = Some(reason);
     }
 
-    /// What protects this process now, for the private screen: "memory cap · isolation: no core
-    /// dumps, no new sockets, no file changes" and the like.
+    /// Refuses every secret of this process for `reason`, as the first program of a session, while
+    /// each task in a copy of it may still ask one.
+    #[cfg_attr(
+        all(not(target_os = "macos"), not(test)),
+        expect(
+            dead_code,
+            reason = "only macOS's start finds a first program of a session that keeps its terminal"
+        )
+    )]
+    pub(super) fn refuse_as_leader(&mut self, reason: String) {
+        self.refused_as_leader = Some(reason);
+    }
+
+    /// What protects this process now, for the private screen: "inherited descriptors closed ·
+    /// isolation: no core dumps, no new sockets, memory limited" and the like.
     pub(crate) fn summary(&self) -> String {
         if let Some(parent) = &self.parent {
             return parent.summary.clone();
@@ -487,8 +516,6 @@ fn channels_refusal(worker: &[i32]) -> Option<String> {
     let mut expected = vec![0, 1, 2];
     expected.extend(super::prepared::held_descriptors());
     expected.extend_from_slice(worker);
-    // An AppImage's pipe, mount folder or image, open only for reading (os::inherited).
-    expected.extend(super::inherited::kept());
     match open_channels() {
         Ok(Some(channels)) => channels.only(&expected).err().map(|unexpected| {
             let open = unexpected.channels.len() + unexpected.shared_mappings.len();
@@ -531,23 +558,10 @@ pub(super) const MEMORY_CAP_MIB: u16 = 768;
 mod tests {
     use super::*;
 
-    fn record() -> Protection {
-        Protection {
-            held: Vec::new(),
-            reasons: Vec::new(),
-            isolation: None,
-            granted: false,
-            refused: None,
-            worker: None,
-            worker_descriptors: Vec::new(),
-            parent: None,
-        }
-    }
-
     #[test]
     fn a_secret_is_refused_only_for_the_start_or_the_isolation() {
-        let mut protection = record();
-        protection.lack("memory cap: refused");
+        let mut protection = Protection::empty();
+        protection.lack("inherited descriptors: not read");
         assert_eq!(protection.refusal(), None);
         let missing = [spc::Protection::NoNewSockets];
         protection.refused = Some(isolation_refusal(&missing, &Isolation::default()));
@@ -555,6 +569,23 @@ mod tests {
             protection
                 .refusal()
                 .is_some_and(|text| text.contains("no new sockets"))
+        );
+    }
+
+    #[test]
+    fn the_first_program_of_a_session_refuses_its_own_secrets_and_not_its_tasks() {
+        let mut protection = Protection::empty();
+        protection.refuse_as_leader("leads its session".to_owned());
+        assert_eq!(protection.refusal().as_deref(), Some("leads its session"));
+        assert_eq!(protection.refusal_of_tasks(), None);
+        protection.refused = Some("a step of the start failed".to_owned());
+        assert_eq!(
+            protection.refusal_of_tasks().as_deref(),
+            Some("a step of the start failed")
+        );
+        assert_eq!(
+            protection.refusal().as_deref(),
+            Some("a step of the start failed")
         );
     }
 
@@ -576,11 +607,20 @@ mod tests {
 
     #[test]
     fn the_report_says_the_isolation_waits_for_the_folder() {
-        let mut protection = record();
-        protection.hold("memory cap 768 MiB");
+        let mut protection = Protection::empty();
+        protection.hold("inherited descriptors closed");
         assert_eq!(
             protection.report(),
-            format!("memory cap 768 MiB · {WAITING}")
+            format!("inherited descriptors closed · {WAITING}")
         );
+    }
+
+    #[test]
+    fn the_memory_cap_is_required_where_the_isolation_sets_it() {
+        let required = required(false);
+        #[cfg(any(target_os = "linux", windows))]
+        assert!(required.contains(&spc::Protection::MemoryLimited));
+        #[cfg(target_os = "macos")]
+        assert!(!required.contains(&spc::Protection::MemoryLimited));
     }
 }

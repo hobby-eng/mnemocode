@@ -245,13 +245,16 @@ fn check_lock_vendor_vectors(
     root: &Path,
     files: &[String],
 ) -> Result<(), Failure> {
-    let lock = read(root, "Cargo.lock")?;
-    let stand_in = lock
-        .split("[[package]]\n")
-        .find(|entry| entry.starts_with("name = \"bc-crypto\"\n"));
-    if stand_in.is_none_or(|entry| entry.lines().any(|line| line.starts_with("source = "))) {
-        let message = "bc-crypto must be the workspace stand-in, without a registry source";
-        problems.report("Cargo.lock", 1, "CORE-47", message);
+    // The fuzz workspace builds the same engine, so its lockfile takes the stand-in too.
+    for path in ["Cargo.lock", "fuzz/Cargo.lock"] {
+        let lock = read(root, path)?;
+        let stand_in = lock
+            .split("[[package]]\n")
+            .find(|entry| entry.starts_with("name = \"bc-crypto\"\n"));
+        if stand_in.is_none_or(|entry| entry.lines().any(|line| line.starts_with("source = "))) {
+            let message = "bc-crypto must be the workspace stand-in, without a registry source";
+            problems.report(path, 1, "CORE-47", message);
+        }
     }
     for upstream in files
         .iter()

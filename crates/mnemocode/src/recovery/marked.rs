@@ -6,6 +6,8 @@
 use std::fmt;
 use std::rc::Rc;
 
+use zeroize::Zeroizing;
+
 use super::places::{
     Combinations, PlaceError, check_searchable, checksum_fits, combinations_of, every_word,
     expected_of, unknown_places_of, word_place_of,
@@ -243,7 +245,7 @@ fn unicode_colors(text: &str) -> Result<Vec<Option<String>>, MarkedError> {
 
 /// `units`, one a word, when there are as many as a seed phrase has words; refused before any of
 /// them is read, so that a long text costs no reading of its places.
-fn counted<T>(units: Vec<T>) -> Result<Vec<T>, MarkedError> {
+fn counted<T>(units: &[T]) -> Result<&[T], MarkedError> {
     if is_word_count(units.len()) {
         Ok(units)
     } else {
@@ -280,7 +282,9 @@ fn color_places(colors: &[Option<String>]) -> Result<Placements, MarkedError> {
 
 /// Marked English words: each a word, a prefix with *, words joined by |, or a ?.
 fn english_places(text: &str) -> Result<Placements, MarkedError> {
-    let places = counted(english_tokens(text))?
+    // What was typed is wiped once its places are read, a refusal's too.
+    let words = Zeroizing::new(english_tokens(text));
+    let places = counted(&words)?
         .iter()
         .enumerate()
         .map(|(place, word)| word_place_of(word, place + 1))
@@ -290,12 +294,12 @@ fn english_places(text: &str) -> Result<Placements, MarkedError> {
 
 /// Marked word numbers: each a number, a number with ? for a digit, or a ?.
 fn number_places(text: &str) -> Result<Placements, MarkedError> {
-    let tokens = code_tokens(text);
+    let tokens = Zeroizing::new(code_tokens(text));
     // Numbers written without spaces are one token: that, not their count, is what is wrong.
     if !is_word_count(tokens.len()) && tokens.iter().any(|token| run_together_numbers(token)) {
         return Err(MarkedError::RunTogether);
     }
-    let places = counted(tokens)?
+    let places = counted(&tokens)?
         .iter()
         .enumerate()
         .map(|(place, token)| number_place(token, place + 1))
@@ -311,7 +315,8 @@ fn unicode_places(text: &str) -> Result<Placements, MarkedError> {
             text,
         ))
     })?;
-    let places = counted(codes)?
+    let codes = Zeroizing::new(codes);
+    let places = counted(&codes)?
         .iter()
         .enumerate()
         .map(|(place, code)| code_place(code, place + 1))

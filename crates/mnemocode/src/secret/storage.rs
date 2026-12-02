@@ -29,15 +29,20 @@ impl<T: Zeroize + 'static> SecretVec<T> {
     /// Room for `capacity` values, made and locked before any is put in, or a room of that size
     /// an earlier owner left, wiped; a lock the system refuses is recorded for the lock warning.
     pub fn with_capacity(capacity: usize) -> Self {
-        let values = super::pool::take(capacity).unwrap_or_else(|| {
-            let new = || {
-                Ok::<_, std::convert::Infallible>(secret_protection_core::SecretVec::with_capacity(
-                    capacity,
-                ))
-            };
-            let Ok(values) = super::pool::fresh(new, |values| capacity == 0 || values.is_locked());
-            values
-        });
+        let values =
+            super::pool::take(capacity, |values: &secret_protection_core::SecretVec<T>| {
+                values.is_locked()
+            })
+            .unwrap_or_else(|| {
+                let new = || {
+                    Ok::<_, std::convert::Infallible>(
+                        secret_protection_core::SecretVec::with_capacity(capacity),
+                    )
+                };
+                let Ok(values) =
+                    super::pool::fresh(new, |values| capacity == 0 || values.is_locked());
+                values
+            });
         if capacity > 0 && !values.is_locked() {
             super::pages::record_refusal();
         }
@@ -234,10 +239,13 @@ mod tests {
         use super::super::pool;
         use secret_protection_core::SecretVec as Room;
         drop(SecretVec::new(vec![Some(7_u16)]));
-        assert!(pool::take::<Room<Option<u16>>>(1).is_none());
+        assert!(pool::take::<Room<Option<u16>>>(1, |_| true).is_none());
         let words = SecretVec::new(vec![7_u16]);
         let locked = words.is_locked();
         drop(words);
-        assert_eq!(pool::take::<Room<u16>>(1).is_some(), locked);
+        assert_eq!(
+            pool::take::<Room<u16>>(1, Room::is_locked).is_some(),
+            locked
+        );
     }
 }

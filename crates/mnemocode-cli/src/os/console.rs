@@ -38,6 +38,7 @@ pub(super) mod system {
     use super::{Stream, io};
     use std::io::IsTerminal;
     use std::os::fd::{BorrowedFd, RawFd};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// The descriptor of `stream`.
     const fn descriptor(stream: Stream) -> RawFd {
@@ -177,10 +178,16 @@ pub(super) mod system {
         (unsafe { libc::tcsetattr(0, libc::TCSAFLUSH, &raw const modes) } == 0).then_some(saved)
     }
 
-    /// Restores the modes saved.
+    /// Whether the echo that [`enter_no_echo`] turned off is still off, for an abort to give back.
+    static ECHO_TAKEN: AtomicBool = AtomicBool::new(false);
+
+    /// Restores the modes saved; the echo, where they have it, is back.
     pub(crate) fn leave_raw(saved: &Saved) {
         // SAFETY: tcsetattr reads the struct, which lives for the call.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const saved.0) };
+        if saved.0.c_lflag & libc::ECHO != 0 {
+            ECHO_TAKEN.store(false, Ordering::SeqCst);
+        }
     }
 
     /// Echo off on standard input, the rest as it was; the modes before, `None` when it is no
@@ -188,9 +195,28 @@ pub(super) mod system {
     pub(crate) fn enter_no_echo() -> Option<Saved> {
         let mut modes = modes_now()?;
         let saved = Saved(modes);
+        // Marked before the switch, so that an abort just after it gives the echo back.
+        ECHO_TAKEN.store(modes.c_lflag & libc::ECHO != 0, Ordering::SeqCst);
         modes.c_lflag &= !libc::ECHO;
         // SAFETY: tcsetattr reads the struct, which lives for the call.
-        (unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) } == 0).then_some(saved)
+        let switched = unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) } == 0;
+        if !switched {
+            ECHO_TAKEN.store(false, Ordering::SeqCst);
+        }
+        switched.then_some(saved)
+    }
+
+    /// Turns back on the echo that [`enter_no_echo`] turned off and nothing gave back, with calls
+    /// safe in a signal handler: the last step of an abort while the menu's command runs.
+    pub(crate) fn give_echo_back_now() {
+        if !ECHO_TAKEN.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(mut modes) = modes_now() {
+            modes.c_lflag |= libc::ECHO;
+            // SAFETY: tcsetattr reads the struct, which lives for the call; safe in a handler.
+            unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) };
+        }
     }
 
     /// Drops what was typed and not read.
@@ -214,7 +240,7 @@ pub(super) mod system {
     use std::io::IsTerminal;
     use std::os::windows::io::BorrowedHandle;
     use std::ptr;
-    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
     use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
@@ -301,8 +327,9 @@ pub(super) mod system {
             }
             return Ok(usize::try_from(read).unwrap_or(0));
         }
-        // Each UTF-16 unit takes at most three bytes; one more unit completes a pair.
-        let mut units = [0_u16; 64];
+        // Each UTF-16 unit takes at most three bytes; one more unit completes a pair. The units
+        // are typed keys, wiped on every way out (RUST-13).
+        let mut units = zeroize::Zeroizing::new([0_u16; 64]);
         let wanted = (buffer.len() / 3).clamp(2, units.len() - 1);
         let mut read = 0;
         // SAFETY: ReadConsoleW writes at most `wanted` units into the array, which lives for the
@@ -344,16 +371,14 @@ pub(super) mod system {
         let mut written = 0;
         for character in char::decode_utf16(units.iter().take(count).copied()) {
             let character = character.unwrap_or(char::REPLACEMENT_CHARACTER);
-            let mut encoded = [0; 4];
-            let bytes = character.encode_utf8(&mut encoded).as_bytes();
+            let mut encoded = zeroize::Zeroizing::new([0; 4]);
+            let bytes = character.encode_utf8(&mut *encoded).as_bytes();
             let Some(target) = buffer.get_mut(written..written + bytes.len()) else {
                 break;
             };
             target.copy_from_slice(bytes);
             written += bytes.len();
-            encoded.fill(0);
         }
-        units.fill(0);
         Ok(written)
     }
 
@@ -441,6 +466,7 @@ pub(super) mod system {
             if SetConsoleMode(input, ENABLE_VIRTUAL_TERMINAL_INPUT) == 0 {
                 return None;
             }
+            RAW_ON.store(true, Ordering::SeqCst);
             FlushConsoleInputBuffer(input);
         }
         Some(Saved(mode))
@@ -450,6 +476,7 @@ pub(super) mod system {
     pub(crate) fn leave_raw(saved: &Saved) {
         // SAFETY: the call takes the handle and a mode.
         unsafe { SetConsoleMode(handle(Stream::Input), saved.0) };
+        RAW_ON.store(false, Ordering::SeqCst);
     }
 
     /// A Windows console shows no key before a program reads it: the mode is only kept, for a
@@ -471,23 +498,30 @@ pub(super) mod system {
     /// The modes of standard output's and standard error's console before this program, each with
     /// [`KEPT`] once it is kept.
     static OUTPUT_MODES: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+    /// The mode of standard input's console before this program, with [`KEPT`] once it is kept.
+    static INPUT_MODE: AtomicU64 = AtomicU64::new(0);
+    /// Whether raw mode is on and not left: only then does the end give the input its mode, so
+    /// that what another program in the console set meanwhile, such as a pager, stays.
+    static RAW_ON: AtomicBool = AtomicBool::new(false);
     /// The mark of a kept mode, above its 32 bits.
     const KEPT: u64 = 1 << 32;
 
-    /// Gives the console its code pages and output modes back.
+    /// Gives the console its code pages and output modes back, and its input mode where raw mode
+    /// is still on, as after an abort.
     pub(crate) fn restore() {
         let [input, output] = &CODE_PAGES;
+        let raw = RAW_ON.swap(false, Ordering::SeqCst);
         // SAFETY: the calls take code pages, handles and modes only; 0, none read, is refused and
         // changes nothing. Each is given back once: a second call finds 0 and changes nothing.
         unsafe {
             SetConsoleCP(input.swap(0, Ordering::SeqCst));
             SetConsoleOutputCP(output.swap(0, Ordering::SeqCst));
-            for (stream, kept) in [Stream::Output, Stream::Error]
+            for (stream, kept) in [Stream::Input, Stream::Output, Stream::Error]
                 .into_iter()
-                .zip(&OUTPUT_MODES)
+                .zip([&INPUT_MODE, &OUTPUT_MODES[0], &OUTPUT_MODES[1]])
             {
                 let mode = kept.swap(0, Ordering::SeqCst);
-                if mode & KEPT != 0 {
+                if mode & KEPT != 0 && (stream != Stream::Input || raw) {
                     let mode = u32::try_from(mode & u64::from(u32::MAX)).unwrap_or_default();
                     SetConsoleMode(handle(stream), mode);
                 }
@@ -515,9 +549,20 @@ pub(super) mod system {
             );
             SetConsoleCP(UTF8);
             SetConsoleOutputCP(UTF8);
-            for (stream, kept) in [Stream::Output, Stream::Error]
+            // The input's mode, which raw reading changes, comes back at an end in raw mode.
+            let mut mode = 0;
+            if GetConsoleMode(handle(Stream::Input), &mut mode) != 0 {
+                let first = KEPT | u64::from(mode);
+                let _first =
+                    INPUT_MODE.compare_exchange(0, first, Ordering::SeqCst, Ordering::SeqCst);
+            }
+            // Both modes are read before either changes: standard output and standard error may be
+            // one screen buffer, whose first change the second read would keep (AUD-013).
+            let mut found = [None; 2];
+            for ((stream, kept), found) in [Stream::Output, Stream::Error]
                 .into_iter()
                 .zip(&OUTPUT_MODES)
+                .zip(&mut found)
             {
                 let mut mode = 0;
                 if GetConsoleMode(handle(stream), &mut mode) == 0 {
@@ -525,6 +570,12 @@ pub(super) mod system {
                 }
                 let first = KEPT | u64::from(mode);
                 let _first = kept.compare_exchange(0, first, Ordering::SeqCst, Ordering::SeqCst);
+                *found = Some(mode);
+            }
+            for (stream, mode) in [Stream::Output, Stream::Error].into_iter().zip(found) {
+                let Some(mode) = mode else {
+                    continue;
+                };
                 let wanted = mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
                 let mut now = 0;
                 let confirmed = SetConsoleMode(handle(stream), wanted) != 0
@@ -672,6 +723,18 @@ enum Session {
     Raw(Saved),
 }
 
+/// Raw mode, here or in the parent: `None` where standard input is no terminal, and an error where
+/// it is one that refused the switch, whose keys would show as they are typed (AUD-013).
+fn raw_or_refused() -> Option<io::Result<Session>> {
+    match Saved::raw() {
+        Some(saved) => Some(Ok(Session::Raw(saved))),
+        None if is_terminal(Stream::Input) => Some(Err(io::Error::other(
+            "the terminal did not switch off its echo, so what is typed would show",
+        ))),
+        None => None,
+    }
+}
+
 /// The hidden reading of the terminal, Ctrl+C a key.
 #[cfg(unix)]
 fn hidden() -> io::Result<secret_protection_core::HiddenInput> {
@@ -682,20 +745,29 @@ impl KeySession {
     /// The keys of standard input's terminal: `None` where standard input is no terminal, an error
     /// where it is one that could not be switched.
     pub(crate) fn open() -> Option<io::Result<Self>> {
+        // SIGTSTP's handler comes before the switch, and goes again where none was made: a stop
+        // between the two would leave the terminal hidden (AUD-013).
+        suspend_by_default_there(false);
+        let keys = Self::switched();
+        if !matches!(keys, Some(Ok(_))) {
+            suspend_by_default_there(true);
+        }
+        keys.map(|keys| keys.map(|keys| Self { keys }))
+    }
+
+    /// The terminal of standard input switched to give each key: `None` where it is no terminal.
+    fn switched() -> Option<io::Result<Session>> {
         #[cfg(unix)]
         let keys = if remote() {
-            Ok(Session::Raw(Saved::raw()?))
+            raw_or_refused()?
         } else if is_terminal(Stream::Input) {
             hidden().map(|input| Session::Hidden(Some(input)))
         } else {
             return None;
         };
         #[cfg(not(unix))]
-        let keys = Ok(Session::Raw(Saved::raw()?));
-        if keys.is_ok() {
-            suspend_by_default_there(false);
-        }
-        Some(keys.map(|keys| Self { keys }))
+        let keys = raw_or_refused()?;
+        Some(keys)
     }
 
     /// Reads what was typed into `buffer`, of at least 4 bytes: on Unix one character, as UTF-8,
@@ -782,14 +854,14 @@ impl KeySession {
 }
 
 impl Drop for KeySession {
-    /// SIGTSTP gets its default again, then the terminal its settings: a `HiddenInput` through its
-    /// own drop, which follows.
+    /// The terminal gets its settings back, then SIGTSTP its default: a stop between the two finds
+    /// nothing hidden (AUD-013).
     fn drop(&mut self) {
-        suspend_by_default_there(true);
-        match &self.keys {
+        match &mut self.keys {
             Session::Raw(saved) => saved.give_back(true),
             #[cfg(unix)]
-            Session::Hidden(_) => {}
+            Session::Hidden(input) => drop(input.take()),
         }
+        suspend_by_default_there(true);
     }
 }

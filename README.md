@@ -31,8 +31,6 @@ chmod +x mnemocode-0.2.0-linux-x64
 ./mnemocode-0.2.0-linux-x64
 ```
 
-Releases after 0.2.0 also hold each Linux executable as an AppImage, `mnemocode-<version>-linux-x64.AppImage` and `mnemocode-<version>-linux-arm64.AppImage`, verified and run the same way.
-
 The executable includes its artwork, fonts and SSKR engine. It draws PDFs, PNGs and JPEGs itself; Node.js and Poppler are not needed.
 
 On Windows, MnemoCode does the work on the seed phrase in a sandboxed process (an AppContainer), which may run only a program it is allowed to read. A copy in Program Files is. For a copy elsewhere, allow that one file once in a Command Prompt, with its path: `icacls "C:\Tools\mnemocode.exe" /grant *S-1-15-2-2:RX`. Until then every command that reads a secret stops and names this step. Grant the file, not its folder: a grant on a folder would let every sandboxed app read what you save there later. The sandboxed process reads and saves only on local drives, so copy a file from a network share first, and it saves only .txt, .pdf, .png, .jpg, .jpeg and .age files.

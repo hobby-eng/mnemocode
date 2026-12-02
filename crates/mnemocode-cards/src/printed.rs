@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 use mnemocode::secret::{SecretBytes, SecretText};
 use sha2::{Digest, Sha256};
@@ -28,7 +28,7 @@ pub(crate) const MOST_PAGE_CODES: usize = 64;
 /// The longest code: a colour's six hexadecimal digits.
 const LONGEST_CODE: usize = 6;
 /// The most codes read from one file: a sheet of every share of the largest set, 16 groups of 16.
-const MOST_FILE_CODES: usize = 16 * 16 * MOST_PAGE_CODES;
+pub const MOST_FILE_CODES: usize = 16 * 16 * MOST_PAGE_CODES;
 
 /// The codes a page of cards prints, as its file keeps them.
 #[derive(Clone, PartialEq, Eq)]
@@ -85,7 +85,7 @@ pub fn xmp(kept: &Kept) -> SecretText {
     let _ = writeln!(
         text,
         "   <xmpMM:DocumentID>{}</xmpMM:DocumentID>",
-        escaped(&kept.document)
+        Escaped(&kept.document)
     );
     text.push_str(
         "   <xmpTPg:SwatchGroups>\n    <rdf:Seq>\n     <rdf:li rdf:parseType=\"Resource\">\n",
@@ -93,14 +93,14 @@ pub fn xmp(kept: &Kept) -> SecretText {
     let _ = writeln!(
         text,
         "      <xmpG:groupName>{}</xmpG:groupName>\n      <xmpG:groupType>0</xmpG:groupType>\n      <xmpG:Colorants>\n       <rdf:Seq>",
-        escaped(&group)
+        Escaped(&group)
     );
     for (name, colour) in &kept.swatches {
         let [red, green, blue] = channels(colour);
         let _ = writeln!(
             text,
             "        <rdf:li rdf:parseType=\"Resource\"><xmpG:swatchName>{}</xmpG:swatchName><xmpG:mode>RGB</xmpG:mode><xmpG:type>PROCESS</xmpG:type><xmpG:red>{red}</xmpG:red><xmpG:green>{green}</xmpG:green><xmpG:blue>{blue}</xmpG:blue></rdf:li>",
-            escaped(name)
+            Escaped(name)
         );
     }
     text.push_str("       </rdf:Seq>\n      </xmpG:Colorants>\n     </rdf:li>\n    </rdf:Seq>\n   </xmpTPg:SwatchGroups>\n");
@@ -129,11 +129,22 @@ pub fn jpeg_segment(kept: &Kept) -> SecretBytes {
     SecretBytes::large("printed codes", data)
 }
 
-/// `text` as XML character data.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+/// `text` as XML character data, written where it goes: a replaced copy of a code would stay on
+/// the heap unwiped where the zeroing allocator is not in use (CORE-24).
+struct Escaped<'a>(&'a str);
+
+impl fmt::Display for Escaped<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for character in self.0.chars() {
+            match character {
+                '&' => f.write_str("&amp;")?,
+                '<' => f.write_str("&lt;")?,
+                '>' => f.write_str("&gt;")?,
+                _ => f.write_char(character)?,
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The red, green and blue of `#RRGGBB`, black where it is not one.
@@ -161,6 +172,13 @@ pub struct Page {
 /// other file, nor for one that keeps more codes than any export writes.
 #[must_use]
 pub fn pages_in(file: &[u8]) -> Vec<Page> {
+    pages_within(file, MOST_FILE_CODES)
+}
+
+/// [`pages_in`] where the file may keep at most `most_codes` codes, as a folder's files share one
+/// such bound: none past it, read no further than a page beyond (AUD-012-SEC005).
+#[must_use]
+pub fn pages_within(file: &[u8], most_codes: usize) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut codes = 0;
     let mut from = 0;
@@ -173,7 +191,7 @@ pub fn pages_in(file: &[u8]) -> Vec<Page> {
             && let Some(page) = page_of(packet)
         {
             codes += page.codes.len();
-            if codes > MOST_FILE_CODES {
+            if codes > most_codes {
                 return Vec::new();
             }
             pages.push(page);
@@ -488,5 +506,28 @@ mod tests {
         assert!(page(codes(3, "0000064")).is_empty());
         let far = vec![("65 7684".to_owned(), "#000064".to_owned())];
         assert!(page(far).is_empty());
+    }
+
+    // A file keeps at most the codes its bound allows, MOST_FILE_CODES by itself: one page more,
+    // and none of its pages is kept.
+    #[test]
+    fn a_file_past_its_codes_keeps_none() {
+        let numbered: Vec<String> = (1..=MOST_PAGE_CODES)
+            .map(|number| format!("{number:02} 7684"))
+            .collect();
+        let kept = Kept {
+            document: document_id(&numbered),
+            share: None,
+            swatches: numbered
+                .iter()
+                .map(|code| (code.clone(), "#000064".to_owned()))
+                .collect(),
+        };
+        let page = xmp(&kept);
+        let file = [page.as_bytes(), page.as_bytes(), page.as_bytes()].concat();
+        assert_eq!(pages_within(&file, 3 * MOST_PAGE_CODES).len(), 3);
+        assert!(pages_within(&file, 3 * MOST_PAGE_CODES - 1).is_empty());
+        assert!(pages_within(&file, 0).is_empty());
+        assert_eq!(MOST_FILE_CODES, 16 * 16 * MOST_PAGE_CODES);
     }
 }

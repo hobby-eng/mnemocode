@@ -4,6 +4,7 @@
 //! messages name places, counts, modes and forms, never a code.
 
 use std::fmt;
+use zeroize::Zeroizing;
 
 use super::marked::{MarkedError, MissingCodes};
 use crate::backup::record::{Layout, RecordError, parse_record};
@@ -263,16 +264,16 @@ impl BackupReading {
     }
 
     /// The text of the codes in `form`: with the words of the phrase given, only the codes of so
-    /// many words from the start; all of them otherwise.
-    fn payload_in(&self, form: Form) -> String {
-        match self.words {
+    /// many words from the start; all of them otherwise. A working copy, wiped where it ends.
+    fn payload_in(&self, form: Form) -> Zeroizing<String> {
+        Zeroizing::new(match self.words {
             Some(words) => form.leading_codes(self.text.as_str(), words),
             None => self.text.as_str().to_owned(),
-        }
+        })
     }
 
     /// The text in the record's form, or the form its characters most likely are.
-    fn likely_payload(&self) -> String {
+    fn likely_payload(&self) -> Zeroizing<String> {
         let form = self
             .record
             .map_or_else(|| Form::likely(self.text.as_str()), |(_, form)| form);

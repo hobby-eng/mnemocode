@@ -32,8 +32,7 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   at start, as the sandbox does not refuse TIOCSTI; the first program of a session cannot, and runs
   its command in a copy of itself, which can, as the menu runs each of its commands. Since
   secret-protection-core 0.3 (2026-12-01) that crate does what these steps did beside: the memory
-  cap (`limit_memory`, required), closing the descriptors a launcher left open (`close_inherited`;
-  in an AppImage, those its runtime needs stay open for reading only and are named to the check),
+  cap (`limit_memory`, required), closing the descriptors a launcher left open (`close_inherited`),
   the zeroing allocator, typed secret vectors (`SecretVec`), the swap warning (`unencrypted_swap`,
   `swap_forbidden`), and on macOS the check that the terminal was given up (`leave_terminal`).
 - **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret`, a large
@@ -81,5 +80,3 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   and contents can carry what it learned. The parent
   cannot tell an output the person named from one the worker chose. The worker can show any text on
   the console, a question of its own included.
-- Each AppImage of a release carries the pinned type 2 runtime, which makes no namespace, so the
-  isolation and its checks hold inside it.

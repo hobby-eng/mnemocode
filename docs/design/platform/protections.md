@@ -23,8 +23,7 @@ who carries them out changed:
   W-JOB-MEMORY); the swap check, which also tells a control group that forbids swap and then
   speaks of hibernation (`unencrypted_swap`, `swap_forbidden`, L-SWAP-CHECK); the zeroing
   allocator and the pages of typed and large secrets; descriptors inherited from the launcher closed
-  at start and read back, an AppImage's own kept open for reading and named to the census
-  (`close_inherited`, `os/inherited.rs`); and on macOS the controlling terminal checked as given up
+  at start and read back (`close_inherited`, `os/inherited.rs`); and on macOS the controlling terminal checked as given up
   (`leave_terminal`, `NoControllingTerminal` required).
 - Still the program's own: the fresh process of each menu task (N-FRESH-PROCESS); the controlling
   terminal given up on macOS at start already, before the menu, read back by /dev/tty no longer

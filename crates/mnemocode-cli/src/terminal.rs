@@ -84,6 +84,19 @@ pub(crate) const ENTER_ALTERNATE_SCREEN: &str = "\x1b[?1049h\x1b[2J\x1b[H";
 /// Clears the alternate screen, then returns to the main screen; the clear comes first, so that
 /// the words also vanish where there is no alternate screen.
 pub(crate) const LEAVE_ALTERNATE_SCREEN: &str = "\x1b[2J\x1b[H\x1b[?1049l";
+/// What a parent writes after a command that a signal ended: it enters the alternate screen first,
+/// so that the clear lands there whether or not the command left it, and the main screen keeps the
+/// command's last message.
+pub(crate) const LEAVE_COMMAND_SCREEN: &str = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?1049l";
+/// Decodes `data` as key sequences, edits an answer with it and reads it as keys a terminal sends,
+/// for the fuzz target `keys`.
+#[cfg(fuzzing)]
+pub(crate) fn read_any_keys(data: &[u8]) {
+    keys::decode_any(data);
+    answer::edit_any(data);
+    line::read_any(data);
+}
+
 /// The README on GitHub, which a message at run time links to instead of explaining.
 pub(crate) const README_URL: &str = "https://github.com/hobby-eng/mnemocode";
 

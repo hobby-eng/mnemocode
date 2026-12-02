@@ -25,11 +25,24 @@ thread_local! {
     static KEPT: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A kept buffer of type `B` with room for `capacity` values, if this thread keeps one.
-pub(super) fn take<B: 'static>(capacity: usize) -> Option<B> {
+/// A kept buffer of type `B` with room for `capacity` values, if this thread keeps one that is
+/// still `locked`. One that no longer is was kept before a fork, in the parent, whose pages the
+/// child must leave alone: the child then takes none of what it found kept (AUD-013).
+pub(super) fn take<B: 'static>(capacity: usize, locked: impl Fn(&B) -> bool) -> Option<B> {
     if cfg!(target_arch = "wasm32") {
         return None;
     }
+    let buffer = kept(capacity)?;
+    if locked(&buffer) {
+        return Some(buffer);
+    }
+    drop(buffer);
+    clear();
+    None
+}
+
+/// The kept buffer of type `B` with room for `capacity` values, taken out, if there is one.
+fn kept<B: 'static>(capacity: usize) -> Option<B> {
     KEPT.try_with(|kept| {
         let mut kept = kept.try_borrow_mut().ok()?;
         let at = kept
@@ -106,19 +119,19 @@ mod tests {
     #[test]
     fn a_buffer_comes_again_for_its_room_and_type_only() {
         give(vec![0_u8; 0], 7, 7);
-        assert_eq!(take::<Vec<u8>>(7), Some(Vec::new()));
-        assert_eq!(take::<Vec<u8>>(7), None);
+        assert_eq!(take::<Vec<u8>>(7, |_| true), Some(Vec::new()));
+        assert_eq!(take::<Vec<u8>>(7, |_| true), None);
         give(vec![0_u8; 0], 7, 7);
-        assert_eq!(take::<Vec<u16>>(7), None);
-        assert_eq!(take::<Vec<u8>>(8), None);
-        assert_eq!(take::<Vec<u8>>(7), Some(Vec::new()));
+        assert_eq!(take::<Vec<u16>>(7, |_| true), None);
+        assert_eq!(take::<Vec<u8>>(8, |_| true), None);
+        assert_eq!(take::<Vec<u8>>(7, |_| true), Some(Vec::new()));
         give(vec![0_u8; 0], 9, MOST_BYTES + 1);
-        assert_eq!(take::<Vec<u8>>(9), None);
+        assert_eq!(take::<Vec<u8>>(9, |_| true), None);
         for _ in 0..MOST_KEPT + 4 {
             give(vec![0_u8; 0], 5, 5);
         }
         let mut taken = 0;
-        while take::<Vec<u8>>(5).is_some() {
+        while take::<Vec<u8>>(5, |_| true).is_some() {
             taken += 1;
         }
         assert_eq!(taken, MOST_KEPT);
@@ -135,7 +148,7 @@ mod tests {
             Ok::<_, ()>(made.get())
         };
         assert_eq!(fresh(make, |&count| count > 1), Ok(2));
-        assert_eq!(take::<Vec<u8>>(3), None);
+        assert_eq!(take::<Vec<u8>>(3, |_| true), None);
         assert_eq!(fresh(make, |_| false), Ok(3));
     }
 
@@ -146,8 +159,19 @@ mod tests {
         give(vec![1_u8; 3], 3, 3);
         give(vec![2_u16; 3], 3, 6);
         assert!(clear());
-        assert_eq!(take::<Vec<u8>>(3), None);
-        assert_eq!(take::<Vec<u16>>(3), None);
+        assert_eq!(take::<Vec<u8>>(3, |_| true), None);
+        assert_eq!(take::<Vec<u16>>(3, |_| true), None);
+        assert!(!clear());
+    }
+
+    /// A kept buffer that no longer reads as locked, as a parent's in the child of a fork, is not
+    /// given out, and nothing else kept is either.
+    #[test]
+    fn a_buffer_kept_before_a_fork_is_given_out_neither_with_the_rest() {
+        give(vec![1_u8; 0], 4, 4);
+        give(vec![2_u8; 0], 4, 4);
+        assert_eq!(take::<Vec<u8>>(4, |_| false), None);
+        assert_eq!(take::<Vec<u8>>(4, |_| true), None);
         assert!(!clear());
     }
 }

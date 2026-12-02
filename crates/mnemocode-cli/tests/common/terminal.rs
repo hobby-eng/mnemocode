@@ -4,7 +4,7 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -159,6 +159,14 @@ impl Session {
             .is_some_and(|mode| mode.local_flags.bits() & libc::ICANON == 0)
     }
 
+    /// Whether the terminal shows what is typed.
+    #[cfg(unix)]
+    pub(crate) fn echoes(&self) -> bool {
+        self.terminal
+            .get_termios()
+            .is_some_and(|mode| mode.local_flags.bits() & libc::ECHO != 0)
+    }
+
     /// The process of the program.
     pub(crate) fn process(&self) -> u32 {
         self.child.process_id().expect("a process")
@@ -184,8 +192,35 @@ impl Session {
         assert!(sent.success(), "{signal}");
     }
 
+    /// Sends `signal` to the program's child: the command the menu runs, or the copy that the first
+    /// program of a session on macOS runs its command in.
+    pub(crate) fn signal_child(&self, signal: &str) {
+        kill(signal, &self.child_of(&self.process().to_string()));
+    }
+
+    /// The first child of the process `parent`, once it has one.
+    pub(crate) fn child_of(&self, parent: &str) -> String {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let listed = Command::new("pgrep")
+                .args(["-P", parent])
+                .output()
+                .expect("pgrep runs");
+            if let Some(child) = String::from_utf8_lossy(&listed.stdout).lines().next() {
+                return child.trim().to_owned();
+            }
+            assert!(Instant::now() < deadline, "no child: {}", self.written());
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// What the program exits with, and all it wrote.
     pub(crate) fn end(mut self) -> (u32, String) {
+        self.wait_end()
+    }
+
+    /// What the program exits with, and all it wrote, once it has ended; the terminal stays.
+    pub(crate) fn wait_end(&mut self) -> (u32, String) {
         let deadline = Instant::now() + PATIENCE;
         loop {
             if let Some(status) = self.child.try_wait().expect("the program") {
@@ -289,6 +324,33 @@ pub(crate) fn at_the_menu(program: &str) -> Session {
     let mut session = Session::start(program, &[]);
     session.wait_for("Choose an action");
     session
+}
+
+/// Sends `signal`, by the name `kill` takes, to the process `process`.
+pub(crate) fn kill(signal: &str, process: &str) {
+    let sent = Command::new("kill")
+        .args(["-s", signal, process])
+        .status()
+        .expect("kill runs");
+    assert!(sent.success(), "{signal}");
+}
+
+/// Whether the process `process` is there: running, or ended and not yet waited for.
+pub(crate) fn alive(process: &str) -> bool {
+    Command::new("kill")
+        .args(["-0", process])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Waits until the process `process` is gone.
+pub(crate) fn wait_gone(process: &str) {
+    let deadline = Instant::now() + PATIENCE;
+    while alive(process) {
+        assert!(Instant::now() < deadline, "{process} still runs");
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Leaves the menu, which ends well.

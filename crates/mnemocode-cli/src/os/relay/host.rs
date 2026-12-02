@@ -207,7 +207,17 @@ impl Relay<'_> {
         let shown = self.screen.filter(stream, bytes);
         let written = console::system::write_all(stream, &shown);
         self.screen.delivered(stream, &shown, written.is_ok());
+        self.mark_screens();
         written
+    }
+
+    /// Marks each stream whose terminal the worker left on its private screen, so that this process
+    /// leaves it even where it aborts itself (os::signals).
+    fn mark_screens(&self) {
+        let up = self.screen.left_up();
+        for stream in [console::Stream::Output, console::Stream::Error] {
+            crate::os::mark_private_screen(stream, up.iter().any(|(shown, _)| *shown == stream));
+        }
     }
 
     /// Gives back the modes saved under `number`; `forget` lets them go after.
@@ -240,6 +250,7 @@ impl Relay<'_> {
                 self.screen.given_back(stream);
             }
         }
+        self.mark_screens();
     }
 
     /// Whether the worker may make an empty file or a new folder at `path`: anywhere local before
@@ -259,9 +270,7 @@ impl Relay<'_> {
     /// Whether the worker may have the new folder of a task made in `chosen`: before the isolation;
     /// afterwards the one made there is given back and no other is made.
     pub(super) fn may_make_task(&self, chosen: &Path, name: &str) -> bool {
-        plain_name(name)
-            && local(&chosen.join(name))
-            && (!self.protection.entered() || prepared::task_folder_in(chosen).is_some())
+        may_make_task(self.protection.entered(), chosen, name)
     }
 
     /// What protects this process now.
@@ -284,13 +293,36 @@ impl Relay<'_> {
 
 /// [`Relay::may_make`] where the isolation was `entered` or not.
 fn may_make(entered: bool, path: &Path) -> bool {
-    local(path) && (!entered || (plain(path) && prepared::beneath_prepared(path)))
+    local(path)
+        && !opened_at_logon(path)
+        && (!entered || (plain(path) && prepared::beneath_prepared(path)))
+}
+
+/// [`Relay::may_make_task`] where the isolation was `entered` or not.
+fn may_make_task(entered: bool, chosen: &Path, name: &str) -> bool {
+    plain_name(name)
+        && local(&chosen.join(name))
+        && !opened_at_logon(chosen)
+        && !opened_at_logon(&chosen.join(name))
+        && (!entered || prepared::task_folder_in(chosen).is_some())
+}
+
+/// Whether `path` lies where Windows opens each item at the next logon (AUD-013); nowhere elsewhere.
+fn opened_at_logon(path: &Path) -> bool {
+    #[cfg(windows)]
+    return super::super::windows::in_startup_folder(path);
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// [`Relay::may_fill`] where the isolation was `entered` or not.
 fn may_fill(entered: bool, path: &Path) -> bool {
     entered
         && local(path)
+        && !opened_at_logon(path)
         && (prepared::is_reserved(path) || (plain(path) && prepared::beneath_prepared(path)))
 }
 
@@ -492,5 +524,21 @@ mod tests {
         assert!(!may_fill(true, &elsewhere));
         // The record of what was made is the process's: other tests read it too, so it stays.
         let _gone = std::fs::remove_dir_all(&root);
+    }
+
+    // NAT-08: before the isolation a worker may have files and folders made anywhere local, but
+    // not in a Startup folder, whose items the next logon opens. The test makes nothing there.
+    #[cfg(windows)]
+    #[test]
+    fn nothing_is_made_for_a_worker_where_a_logon_opens_it() {
+        let appdata = std::env::var_os("APPDATA").unwrap();
+        let startup = Path::new(&appdata).join(r"Microsoft\Windows\Start Menu\Programs\Startup");
+        let elsewhere = std::env::temp_dir();
+        assert!(may_make(false, &elsewhere.join("a.pdf")));
+        assert!(may_make_task(false, &elsewhere, "design-files"));
+        assert!(!may_make(false, &startup.join("a.pdf")));
+        assert!(!may_make(false, &startup.join("folder").join("a.pdf")));
+        assert!(!may_make_task(false, &startup, "design-files"));
+        assert!(!may_make_task(false, &startup.join(".."), "Startup"));
     }
 }

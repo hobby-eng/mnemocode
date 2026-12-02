@@ -15,6 +15,7 @@ use mnemocode::text::codes::{
     apart_hex_units, code_tokens, compact_code, complete_hex_units, fits_pattern, hex_code_point,
     hex_units, joined_hex_units, unspaced_code, with_joined_marks_hint,
 };
+use mnemocode::text::displayable;
 use mnemocode::text::hex::{bytes_of_hex, hex_of_bytes};
 use mnemocode::text::limits::{InputTooLarge, MEBIBYTE, limit_name};
 use mnemocode::text::numbers::{WholeRange, integer_refusal, typed_whole_number, whole_number_of};
@@ -24,7 +25,6 @@ use mnemocode::text::utf8::strict_utf8;
 use mnemocode::text::words::{
     after_place, capitalized, list_in_words, lower_first, number_word, place_of, places_named,
 };
-use secret_protection_core::displayable;
 use serde_json::Value;
 
 mod common;

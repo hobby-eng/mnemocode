@@ -12,8 +12,8 @@ use mnemocode::qr::{self, QrError};
 use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
 use mnemocode::sskr::share::{Share, ShareInfo};
-use mnemocode_cards::printed::{Found, Page, found_in, pages_in};
-use secret_protection_core::displayable;
+use mnemocode::text::displayable;
+use mnemocode_cards::printed::{Found, MOST_FILE_CODES, Page, found_in, pages_within};
 
 use crate::{chart, legend, phrase};
 
@@ -100,10 +100,15 @@ fn qr_text(bytes: &[u8]) -> Option<SecretText> {
 /// pattern's legend line in a PDF, else a QR code's text in a PNG; none for anything else.
 #[must_use]
 pub fn read_file(bytes: &[u8]) -> (Option<FileKind>, Held) {
+    read_file_within(bytes, MOST_FILE_CODES)
+}
+
+/// [`read_file`] where cards may keep at most `most_codes` codes.
+fn read_file_within(bytes: &[u8], most_codes: usize) -> (Option<FileKind>, Held) {
     if !may_hold(bytes) || bytes.len() > MAX_FILE_BYTES {
         return (None, Held::Nothing);
     }
-    let pages = pages_in(bytes);
+    let pages = pages_within(bytes, most_codes);
     if !pages.is_empty() {
         return (Some(FileKind::Cards), Held::Cards(pages));
     }
@@ -227,8 +232,26 @@ impl Item {
     /// Its text as a person types it: a backup's, or its shares a line each.
     #[must_use]
     pub fn text(&self) -> SecretText {
-        let texts: Vec<&str> = self.texts.iter().map(SecretText::as_str).collect();
-        SecretText::copy_of("the files of a backup", &texts.join("\n"))
+        // Joined straight into an owner of their room: a joined string would stay behind unwiped
+        // where the zeroing allocator is not in use (CORE-24).
+        let room = self
+            .texts
+            .iter()
+            .map(|text| text.as_str().len() + 1)
+            .sum::<usize>();
+        SecretText::build("the files of a backup", room, |filler| {
+            for (at, text) in self.texts.iter().enumerate() {
+                if at > 0 {
+                    filler.push_str("\n")?;
+                }
+                filler.push_str(text.as_str())?;
+            }
+            Ok(())
+        })
+        // The room holds every text and its line break: the filling cannot run out of it.
+        .unwrap_or_else(|_: mnemocode::secret::CapacityExceeded| {
+            SecretText::copy_of("the files of a backup", "")
+        })
     }
 
     /// Its shares, one for each member found.
@@ -311,14 +334,24 @@ impl Set {
     }
 }
 
-/// The files of backups taken in one by one, then listed.
-#[derive(Default)]
+/// The files of backups taken in one by one, then listed. The cards of all of them keep at most
+/// as many codes as one file may, which is what any export writes: their codes are secrets with
+/// pages of their own (AUD-012-SEC005).
 pub struct Collector {
     card_pages: Vec<Vec<Page>>,
     card_files: Vec<PathBuf>,
+    /// The codes of the cards kept, and the most they may be.
+    card_codes: usize,
+    most_codes: usize,
     items: Vec<Item>,
     sets: Vec<Set>,
     other: usize,
+}
+
+impl Default for Collector {
+    fn default() -> Self {
+        Self::within(MOST_FILE_CODES)
+    }
 }
 
 impl Collector {
@@ -328,9 +361,23 @@ impl Collector {
         Self::default()
     }
 
-    /// Takes in `file`, of `bytes`; the kind of what it holds, none where it holds nothing.
+    /// No file taken yet, the cards of all of them keeping at most `most_codes` codes.
+    fn within(most_codes: usize) -> Self {
+        Self {
+            card_pages: Vec::new(),
+            card_files: Vec::new(),
+            card_codes: 0,
+            most_codes,
+            items: Vec::new(),
+            sets: Vec::new(),
+            other: 0,
+        }
+    }
+
+    /// Takes in `file`, of `bytes`; the kind of what it holds, none where it holds nothing. Cards
+    /// past the codes left are read no further than a page beyond, and count as nothing.
     pub fn add(&mut self, file: PathBuf, bytes: &[u8]) -> Option<FileKind> {
-        let (kind, held) = read_file(bytes);
+        let (kind, held) = read_file_within(bytes, self.most_codes - self.card_codes);
         self.add_held(file, kind, held);
         kind
     }
@@ -339,6 +386,12 @@ impl Collector {
     pub fn add_held(&mut self, file: PathBuf, kind: Option<FileKind>, held: Held) {
         match (kind, held) {
             (_, Held::Cards(pages)) => {
+                let codes: usize = pages.iter().map(|page| page.codes.len()).sum();
+                if codes > self.most_codes - self.card_codes {
+                    self.other += 1;
+                    return;
+                }
+                self.card_codes += codes;
                 self.card_files.push(file);
                 self.card_pages.push(pages);
             }
@@ -772,6 +825,23 @@ mod tests {
         let items = of_qr(&[("a.png", &one[0]), ("b.png", &other[0]), ("c.png", &one[1])]);
         let trouble = items[0].trouble.as_deref().unwrap_or_default();
         assert_eq!(trouble, "different shares with the same number: 1");
+    }
+
+    // AUD-012-SEC005: the cards of a folder keep at most the codes of one file; a file past what is
+    // left counts as nothing, whether it is read here or was read before.
+    #[test]
+    fn the_cards_of_a_folder_keep_no_more_codes_than_one_file() {
+        let all = two_of_three(0);
+        let page = page_of(&all[0]);
+        let codes = page.codes.len();
+        let mut collector = Collector::within(2 * codes);
+        for (at, share) in all.iter().enumerate() {
+            let held = Held::Cards(vec![page_of(share)]);
+            collector.add_held(PathBuf::from(format!("{at}.pdf")), None, held);
+        }
+        assert_eq!(collector.other(), 1);
+        assert_eq!(collector.card_codes, 2 * codes);
+        assert_eq!(collector.finish(Path::new("")).len(), 1);
     }
 
     // AUD-008-FUN003: a damaged share beyond the threshold is told, and the set is read.

@@ -35,6 +35,51 @@ fn encode<'a>(more: &[&'a str]) -> Vec<&'a str> {
     args
 }
 
+#[cfg(unix)]
+#[test]
+fn a_start_folder_whose_name_is_no_text_is_refused() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let parent = folder("start-no-text");
+    let folder = parent.join(std::ffi::OsStr::from_bytes(b"w\xff"));
+    fs::create_dir_all(&folder).expect("the folder");
+    let output = common::colour::plain(&mut Command::new(env!("CARGO_BIN_EXE_mnemocode")))
+        .args(["encode", "--output", "out.txt"])
+        .current_dir(&folder)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the program runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    assert!(errors.contains("is not Unicode text"), "{errors}");
+    // Nothing was made in it, nor a lossy copy of its name beside it.
+    assert!(names(&folder).is_empty(), "{:?}", names(&folder));
+    assert_eq!(outputs(&parent).len(), 1, "{:?}", outputs(&parent));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_no_text_is_refused_by_its_place() {
+    use std::os::unix::ffi::OsStringExt as _;
+    let folder = folder("argument-no-text");
+    let name = std::ffi::OsString::from_vec(b"out\xff.txt".to_vec());
+    let before = names(&folder);
+    let output = common::colour::plain(&mut Command::new(env!("CARGO_BIN_EXE_mnemocode")))
+        .args(["encode", "--output"])
+        .arg(&name)
+        .current_dir(&folder)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the program runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    assert!(
+        errors.contains("Argument 3 is not Unicode text"),
+        "{errors}"
+    );
+    // Neither the name nor a lossy copy of it was made.
+    assert_eq!(names(&folder), before);
+}
+
 #[test]
 fn a_number_given_to_a_taken_name_is_checked_against_the_other_outputs() {
     let folder = folder("numbered-into-output");
