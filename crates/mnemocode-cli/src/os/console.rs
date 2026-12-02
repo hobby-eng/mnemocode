@@ -214,7 +214,7 @@ pub(super) mod system {
     use std::io::IsTerminal;
     use std::os::windows::io::BorrowedHandle;
     use std::ptr;
-    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
     use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
@@ -441,6 +441,7 @@ pub(super) mod system {
             if SetConsoleMode(input, ENABLE_VIRTUAL_TERMINAL_INPUT) == 0 {
                 return None;
             }
+            RAW_ON.store(true, Ordering::SeqCst);
             FlushConsoleInputBuffer(input);
         }
         Some(Saved(mode))
@@ -450,6 +451,7 @@ pub(super) mod system {
     pub(crate) fn leave_raw(saved: &Saved) {
         // SAFETY: the call takes the handle and a mode.
         unsafe { SetConsoleMode(handle(Stream::Input), saved.0) };
+        RAW_ON.store(false, Ordering::SeqCst);
     }
 
     /// A Windows console shows no key before a program reads it: the mode is only kept, for a
@@ -471,23 +473,30 @@ pub(super) mod system {
     /// The modes of standard output's and standard error's console before this program, each with
     /// [`KEPT`] once it is kept.
     static OUTPUT_MODES: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+    /// The mode of standard input's console before this program, with [`KEPT`] once it is kept.
+    static INPUT_MODE: AtomicU64 = AtomicU64::new(0);
+    /// Whether raw mode is on and not left: only then does the end give the input its mode, so
+    /// that what another program in the console set meanwhile, such as a pager, stays.
+    static RAW_ON: AtomicBool = AtomicBool::new(false);
     /// The mark of a kept mode, above its 32 bits.
     const KEPT: u64 = 1 << 32;
 
-    /// Gives the console its code pages and output modes back.
+    /// Gives the console its code pages and output modes back, and its input mode where raw mode
+    /// is still on, as after an abort.
     pub(crate) fn restore() {
         let [input, output] = &CODE_PAGES;
+        let raw = RAW_ON.swap(false, Ordering::SeqCst);
         // SAFETY: the calls take code pages, handles and modes only; 0, none read, is refused and
         // changes nothing. Each is given back once: a second call finds 0 and changes nothing.
         unsafe {
             SetConsoleCP(input.swap(0, Ordering::SeqCst));
             SetConsoleOutputCP(output.swap(0, Ordering::SeqCst));
-            for (stream, kept) in [Stream::Output, Stream::Error]
+            for (stream, kept) in [Stream::Input, Stream::Output, Stream::Error]
                 .into_iter()
-                .zip(&OUTPUT_MODES)
+                .zip([&INPUT_MODE, &OUTPUT_MODES[0], &OUTPUT_MODES[1]])
             {
                 let mode = kept.swap(0, Ordering::SeqCst);
-                if mode & KEPT != 0 {
+                if mode & KEPT != 0 && (stream != Stream::Input || raw) {
                     let mode = u32::try_from(mode & u64::from(u32::MAX)).unwrap_or_default();
                     SetConsoleMode(handle(stream), mode);
                 }
@@ -515,6 +524,13 @@ pub(super) mod system {
             );
             SetConsoleCP(UTF8);
             SetConsoleOutputCP(UTF8);
+            // The input's mode, which raw reading changes, comes back at an end in raw mode.
+            let mut mode = 0;
+            if GetConsoleMode(handle(Stream::Input), &mut mode) != 0 {
+                let first = KEPT | u64::from(mode);
+                let _first =
+                    INPUT_MODE.compare_exchange(0, first, Ordering::SeqCst, Ordering::SeqCst);
+            }
             // Both modes are read before either changes: standard output and standard error may be
             // one screen buffer, whose first change the second read would keep (AUD-013).
             let mut found = [None; 2];

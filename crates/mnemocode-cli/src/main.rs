@@ -206,6 +206,8 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
 }
 
 fn main() -> ExitCode {
+    // Where a panic aborts, the private screen is left before its message (os::signals).
+    os::leave_screen_on_panic();
     // A worker that its parent started for a secret command: it runs the parent's command line,
     // every call of the os module made to the parent, and ends with it.
     if os::serve_as_worker(worker_main) {
@@ -230,19 +232,29 @@ fn main() -> ExitCode {
     // The first program of a session on macOS keeps its terminal: a command runs in a copy of it,
     // as each command of the menu does.
     if os::leads_session() && !argv.is_empty() {
-        return ExitCode::from(in_own_process());
+        return ExitCode::from(in_own_process(&argv));
     }
     ExitCode::from(run(&argv, &mut protection))
 }
 
-/// Runs the command line in a copy of this program, which can give up the terminal that the first
-/// program of a session keeps (os/macos.rs); its exit status. The signals of the keys reach both; a
-/// hang-up or a signal sent to this process alone stays with it, and the copy ends when its reads
-/// from the terminal end.
-fn in_own_process() -> u8 {
-    match os::run_own_command() {
+/// Runs the command line `argv` in a copy of this program, which can give up the terminal that the
+/// first program of a session keeps (os/macos.rs); its exit status. The signals of the keys reach
+/// both; a hang-up or a signal sent to this process alone stays with it, and the copy ends when its
+/// reads from the terminal end. As the menu runs its commands, the terminal's modes come back after
+/// the copy, and a copy that a signal ended leaves no private screen behind.
+fn in_own_process(argv: &[String]) -> u8 {
+    let ended = os::without_echo(|| {
+        os::drop_typed_ahead();
+        let ended = os::run_own_command();
+        os::drop_typed_ahead();
+        ended
+    });
+    match ended {
         Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),
         Ok(end) => {
+            if end.killed && reads_secret(argv) && terminal::terminal_available() {
+                terminal::error_raw(terminal::LEAVE_COMMAND_SCREEN);
+            }
             terminal::failure(&format!(
                 "The command stopped unexpectedly ({}).",
                 end.reason()

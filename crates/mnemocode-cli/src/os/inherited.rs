@@ -18,8 +18,8 @@ use super::protect::Protection;
 /// Closes every descriptor from 3 on.
 pub(super) fn close(protection: &mut Protection) {
     // SAFETY: `main` calls `Protection::start`, and with it this, before any thread starts or
-    // anything opens a descriptor (what runs first only reads the environment), so nothing owns
-    // one from 3 on.
+    // anything opens a descriptor (what runs first sets a panic hook and reads the environment),
+    // so nothing owns one from 3 on.
     match unsafe { close_inherited(Keep::Nothing) } {
         Ok(_none_kept) => protection.hold("inherited descriptors closed"),
         // Windows lists none: those a launcher made inheritable stay open in the parent, which the
