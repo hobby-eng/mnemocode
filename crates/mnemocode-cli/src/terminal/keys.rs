@@ -72,6 +72,9 @@ pub(crate) struct Keys {
     /// Why a terminal on standard input could not be switched: every read fails with it, so that
     /// no key is read with the terminal showing it.
     refused: Option<(io::ErrorKind, String)>,
+    /// Bytes from memory in place of the terminal: the fuzz target `keys` and the tests.
+    #[cfg(any(test, fuzzing))]
+    memory: Option<Bursts>,
     chunk: [u8; CHUNK],
     start: usize,
     end: usize,
@@ -92,9 +95,27 @@ impl Keys {
             }
             None => (None, None),
         };
+        Self::reading(raw, refused)
+    }
+
+    /// Keys that `bursts` send, as a terminal sends what is typed and pasted: the bytes of a burst
+    /// at once, then a pause.
+    #[cfg(any(test, fuzzing))]
+    pub(super) fn of_bursts(bursts: Vec<Vec<u8>>) -> Self {
+        let mut keys = Self::reading(None, None);
+        keys.memory = Some(Bursts {
+            bursts: bursts.into(),
+            at: 0,
+        });
+        keys
+    }
+
+    fn reading(raw: Option<KeySession>, refused: Option<(io::ErrorKind, String)>) -> Self {
         Self {
             raw,
             refused,
+            #[cfg(any(test, fuzzing))]
+            memory: None,
             chunk: [0; CHUNK],
             start: 0,
             end: 0,
@@ -102,6 +123,14 @@ impl Keys {
             ended: false,
             only_escape: false,
         }
+    }
+
+    /// Whether a byte is left to read, of memory's bursts too.
+    #[cfg(any(test, fuzzing))]
+    pub(super) fn has_more(&self) -> bool {
+        !self.again.is_empty()
+            || self.start < self.end
+            || self.memory.as_ref().is_some_and(Bursts::has_more)
     }
 
     /// From now on only Escape goes back: q, Q and Ctrl+D are other keys.
@@ -150,11 +179,7 @@ impl Keys {
             if let Some((kind, reason)) = &self.refused {
                 return Err(Interrupted::Failed(io::Error::new(*kind, reason.clone())));
             }
-            let read = match &mut self.raw {
-                Some(session) => session.read(&mut self.chunk),
-                None => os::read_input(&mut self.chunk),
-            };
-            match read {
+            match self.read_chunk() {
                 Ok(0) => {
                     self.ended = true;
                     return Ok(());
@@ -214,6 +239,27 @@ impl Keys {
         if self.ended {
             return false;
         }
+        self.arrives_within(milliseconds)
+    }
+
+    /// Reads into the chunk what the terminal, standard input or memory holds.
+    fn read_chunk(&mut self) -> io::Result<usize> {
+        #[cfg(any(test, fuzzing))]
+        if let Some(memory) = &mut self.memory {
+            return Ok(memory.read(&mut self.chunk));
+        }
+        match &mut self.raw {
+            Some(session) => session.read(&mut self.chunk),
+            None => os::read_input(&mut self.chunk),
+        }
+    }
+
+    /// Whether the terminal, standard input or memory has a byte within `milliseconds`.
+    fn arrives_within(&mut self, milliseconds: u32) -> bool {
+        #[cfg(any(test, fuzzing))]
+        if let Some(memory) = &self.memory {
+            return memory.within();
+        }
         match &mut self.raw {
             Some(session) => session.within(milliseconds),
             None => os::input_within(milliseconds).unwrap_or(false),
@@ -237,11 +283,7 @@ impl Keys {
         self.start = self.end;
         self.again.zeroize();
         while self.more_within(PASTE_GAP_MS) {
-            let read = match &mut self.raw {
-                Some(session) => session.read(&mut self.chunk),
-                None => os::read_input(&mut self.chunk),
-            };
-            match read {
+            match self.read_chunk() {
                 Ok(count @ 1..) => {
                     let read = self.chunk.get(..count).unwrap_or_default();
                     cancelled |= read.contains(&key::CTRL_C);
@@ -262,6 +304,54 @@ impl Drop for Keys {
         }
         self.chunk.zeroize();
         self.again.zeroize();
+    }
+}
+
+/// Bytes in memory, read in bursts: the bytes of one follow each other at once, and no byte
+/// follows the last of one in time.
+#[cfg(any(test, fuzzing))]
+struct Bursts {
+    bursts: std::collections::VecDeque<Vec<u8>>,
+    /// How much of the first burst was read.
+    at: usize,
+}
+
+#[cfg(any(test, fuzzing))]
+impl Bursts {
+    /// Copies into `chunk` what is left of the burst being read, or of the next once it is read
+    /// whole; 0 when none is left.
+    fn read(&mut self, chunk: &mut [u8]) -> usize {
+        while self
+            .bursts
+            .front()
+            .is_some_and(|burst| self.at >= burst.len())
+        {
+            self.bursts.pop_front();
+            self.at = 0;
+        }
+        let rest = self
+            .bursts
+            .front()
+            .and_then(|burst| burst.get(self.at..))
+            .unwrap_or_default();
+        let count = rest.len().min(chunk.len());
+        for (slot, byte) in chunk.iter_mut().zip(rest) {
+            *slot = *byte;
+        }
+        self.at += count;
+        count
+    }
+
+    /// Whether the burst being read has a byte left.
+    fn within(&self) -> bool {
+        self.bursts
+            .front()
+            .is_some_and(|burst| self.at < burst.len())
+    }
+
+    /// Whether any burst has a byte left.
+    fn has_more(&self) -> bool {
+        self.within() || self.bursts.iter().skip(1).any(|burst| !burst.is_empty())
     }
 }
 
@@ -519,6 +609,22 @@ fn sequence_key(introducer: u8, parameters: &str, last: u8) -> Key {
     }
 }
 
+/// Decodes `data` as key sequences, apart at each 0: an introducer's choice, the parameters and the
+/// last byte. Nothing may panic, whatever the bytes (the fuzz target `keys`, and the test below).
+#[cfg(any(test, fuzzing))]
+pub(super) fn decode_any(data: &[u8]) {
+    for sequence in data.split(|&byte| byte == 0) {
+        let [first, middle @ .., last] = sequence else {
+            continue;
+        };
+        let introducer = [CSI, SS3, b'x'][usize::from(*first % 3)];
+        let parameters: String = middle.iter().copied().map(char::from).collect();
+        let _edit = edit_key_of(introducer, &parameters, *last);
+        let _key = sequence_key(introducer, &parameters, *last);
+        let _late = may_be_late_sequence(*last, Some(u32::from(*first)));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,8 +641,8 @@ mod tests {
         assert_eq!(sequence_key(SS3, "", key::ARROW_DOWN), Key::Down);
     }
 
-    // AUD-012-ARC001: no fuzz target can link the executable's key reader, so its decoding of a
-    // sequence's parameters and last byte takes random ones here, as a fuzz run would.
+    // The fuzz target `keys` runs the same decoding; random parameters and last bytes take it on
+    // every test run too.
     #[test]
     fn any_sequence_decodes_to_a_key_without_a_panic() {
         let mut state = 0x9E37_79B9_7F4A_7C15_u64;
@@ -546,16 +652,29 @@ mod tests {
             state ^= state << 17;
             state
         };
+        let mut data = Vec::new();
         for _ in 0..200_000 {
+            // The introducer's choice, parameters as a terminal sends them, and any last byte.
+            data.clear();
+            data.push(next() as u8);
             let length = (next() % 12) as usize;
-            let parameters: String = (0..length)
-                .map(|_| char::from(b"0123456789;:<=>?x\x7f"[(next() % 18) as usize]))
-                .collect();
-            let introducer = [CSI, SS3, b'x'][(next() % 3) as usize];
-            let last = (next() % 256) as u8;
-            let _edit = edit_key_of(introducer, &parameters, last);
-            let _key = sequence_key(introducer, &parameters, last);
+            data.extend((0..length).map(|_| b"0123456789;:<=>?x\x7f"[(next() % 18) as usize]));
+            data.push(next() as u8);
+            decode_any(&data);
         }
+    }
+
+    #[test]
+    fn keys_from_memory_pause_after_each_burst() {
+        let mut keys = Keys::of_bursts(vec![b"\x1b[A".to_vec(), b"\x1b".to_vec(), b"[Bq".to_vec()]);
+        assert_eq!(read_key(&mut keys).ok(), Some(Key::Up));
+        // An Escape that nothing follows at once goes back; the bytes after the pause are keys.
+        assert_eq!(read_key(&mut keys).ok(), Some(Key::Back));
+        assert_eq!(read_key(&mut keys).ok(), Some(Key::Other));
+        assert_eq!(read_key(&mut keys).ok(), Some(Key::Letter(b'b')));
+        assert!(keys.has_more());
+        assert_eq!(read_key(&mut keys).ok(), Some(Key::Back));
+        assert!(!keys.has_more());
     }
 
     #[test]
