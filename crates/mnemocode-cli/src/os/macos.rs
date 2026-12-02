@@ -61,7 +61,7 @@ pub(super) fn start(protection: &mut Protection) {
         Ok(()) => protection.hold("no controlling terminal"),
         Err(Kept::Leader) => {
             LEADS_SESSION.store(true, Ordering::SeqCst);
-            protection.refuse(
+            protection.refuse_as_leader(
                 "MnemoCode asks for no secret in the first program of a session, which keeps its \
                  controlling terminal: it runs the command in a copy of itself."
                     .to_owned(),
