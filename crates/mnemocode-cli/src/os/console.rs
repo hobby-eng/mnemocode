@@ -301,8 +301,9 @@ pub(super) mod system {
             }
             return Ok(usize::try_from(read).unwrap_or(0));
         }
-        // Each UTF-16 unit takes at most three bytes; one more unit completes a pair.
-        let mut units = [0_u16; 64];
+        // Each UTF-16 unit takes at most three bytes; one more unit completes a pair. The units
+        // are typed keys, wiped on every way out (RUST-13).
+        let mut units = zeroize::Zeroizing::new([0_u16; 64]);
         let wanted = (buffer.len() / 3).clamp(2, units.len() - 1);
         let mut read = 0;
         // SAFETY: ReadConsoleW writes at most `wanted` units into the array, which lives for the
@@ -344,16 +345,14 @@ pub(super) mod system {
         let mut written = 0;
         for character in char::decode_utf16(units.iter().take(count).copied()) {
             let character = character.unwrap_or(char::REPLACEMENT_CHARACTER);
-            let mut encoded = [0; 4];
-            let bytes = character.encode_utf8(&mut encoded).as_bytes();
+            let mut encoded = zeroize::Zeroizing::new([0; 4]);
+            let bytes = character.encode_utf8(&mut *encoded).as_bytes();
             let Some(target) = buffer.get_mut(written..written + bytes.len()) else {
                 break;
             };
             target.copy_from_slice(bytes);
             written += bytes.len();
-            encoded.fill(0);
         }
-        units.fill(0);
         Ok(written)
     }
 
@@ -698,6 +697,18 @@ enum Session {
     Raw(Saved),
 }
 
+/// Raw mode, here or in the parent: `None` where standard input is no terminal, and an error where
+/// it is one that refused the switch, whose keys would show as they are typed (AUD-013).
+fn raw_or_refused() -> Option<io::Result<Session>> {
+    match Saved::raw() {
+        Some(saved) => Some(Ok(Session::Raw(saved))),
+        None if is_terminal(Stream::Input) => Some(Err(io::Error::other(
+            "the terminal did not switch off its echo, so what is typed would show",
+        ))),
+        None => None,
+    }
+}
+
 /// The hidden reading of the terminal, Ctrl+C a key.
 #[cfg(unix)]
 fn hidden() -> io::Result<secret_protection_core::HiddenInput> {
@@ -708,20 +719,29 @@ impl KeySession {
     /// The keys of standard input's terminal: `None` where standard input is no terminal, an error
     /// where it is one that could not be switched.
     pub(crate) fn open() -> Option<io::Result<Self>> {
+        // SIGTSTP's handler comes before the switch, and goes again where none was made: a stop
+        // between the two would leave the terminal hidden (AUD-013).
+        suspend_by_default_there(false);
+        let keys = Self::switched();
+        if !matches!(keys, Some(Ok(_))) {
+            suspend_by_default_there(true);
+        }
+        keys.map(|keys| keys.map(|keys| Self { keys }))
+    }
+
+    /// The terminal of standard input switched to give each key: `None` where it is no terminal.
+    fn switched() -> Option<io::Result<Session>> {
         #[cfg(unix)]
         let keys = if remote() {
-            Ok(Session::Raw(Saved::raw()?))
+            raw_or_refused()?
         } else if is_terminal(Stream::Input) {
             hidden().map(|input| Session::Hidden(Some(input)))
         } else {
             return None;
         };
         #[cfg(not(unix))]
-        let keys = Ok(Session::Raw(Saved::raw()?));
-        if keys.is_ok() {
-            suspend_by_default_there(false);
-        }
-        Some(keys.map(|keys| Self { keys }))
+        let keys = raw_or_refused()?;
+        Some(keys)
     }
 
     /// Reads what was typed into `buffer`, of at least 4 bytes: on Unix one character, as UTF-8,
@@ -808,14 +828,14 @@ impl KeySession {
 }
 
 impl Drop for KeySession {
-    /// SIGTSTP gets its default again, then the terminal its settings: a `HiddenInput` through its
-    /// own drop, which follows.
+    /// The terminal gets its settings back, then SIGTSTP its default: a stop between the two finds
+    /// nothing hidden (AUD-013).
     fn drop(&mut self) {
-        suspend_by_default_there(true);
-        match &self.keys {
+        match &mut self.keys {
             Session::Raw(saved) => saved.give_back(true),
             #[cfg(unix)]
-            Session::Hidden(_) => {}
+            Session::Hidden(input) => drop(input.take()),
         }
+        suspend_by_default_there(true);
     }
 }
