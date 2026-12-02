@@ -42,6 +42,7 @@
 
 - A card file whose metadata names its share set or its document in another form than MnemoCode writes is not taken for cards: that text was shown in the list of what a folder holds, where a crafted file could send the terminal escape sequences.
 - The cards of all the files of a folder keep at most as many codes as one export writes; past that, a file counts as one that holds nothing MnemoCode reads.
+- A pattern's PDF with many unfinished entries of private data is read in time linear in its length, where it could take minutes.
 
 ## 0.2.0
 
