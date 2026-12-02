@@ -13,6 +13,9 @@
 #[path = "common/terminal.rs"]
 mod terminal;
 
+#[path = "common/changed.rs"]
+mod changed;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -339,17 +342,8 @@ fn a_cancelled_command_comes_back_to_the_menu() {
 
 #[test]
 fn a_damaged_build_stops_before_any_question() {
-    let mut build = fs::read(PROGRAM).expect("the program");
-    let word_list = b"youthzebrazoo";
-    let at = build
-        .windows(word_list.len())
-        .position(|bytes| bytes == word_list)
-        .expect("the word list in the program");
-    build[at] = b'e';
     let damaged = file("damaged-mnemocode");
-    let _absent = fs::remove_file(&damaged);
-    fs::copy(PROGRAM, &damaged).expect("a copy");
-    fs::write(&damaged, build).expect("the damage");
+    changed::changed_copy(Path::new(PROGRAM), b"youthzebrazoo", b'e', &damaged);
     let program = damaged.to_string_lossy().into_owned();
     let session = Session::start(&program, &["encode", "--ask-secrets"]);
     let (status, written) = session.end();

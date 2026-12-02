@@ -18,6 +18,7 @@ use std::process::{Command, Output, Stdio};
 
 use mnemocode::self_check::vectors::{PUBLIC_MNEMONIC, PUBLIC_MNEMONIC_24};
 
+pub(crate) mod changed;
 pub(crate) mod colour;
 pub(crate) mod limits;
 
