@@ -76,6 +76,7 @@ fn record(signal: Signal) {
 }
 
 // A worker's signals are its parent's, which owns the console (relay.rs).
+use super::console::Stream;
 use super::relay::{in_parent, parent, remote};
 
 /// The ending signal received, if any.
@@ -99,6 +100,64 @@ pub(crate) fn forget_cancel() {
     }
 }
 
+/// The streams whose terminal shows the private screen now, a bit each ([`stream_bit`]): marked by
+/// this process's private screen, and by a parent for its worker's (relay/host.rs). An abort drops
+/// nothing, so its handler and the panic hook leave the screen from these (AUD-013).
+static PRIVATE_SCREEN: AtomicU8 = AtomicU8::new(0);
+
+/// What leaving a private screen writes where nothing else will: clear it, leave it, show the
+/// cursor.
+const LEAVE_NOW: &[u8] = b"\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h";
+
+const fn stream_bit(stream: Stream) -> u8 {
+    match stream {
+        Stream::Input => 0,
+        Stream::Output => 1,
+        Stream::Error => 2,
+    }
+}
+
+/// Marks the private screen on `stream`'s terminal as shown or left. A worker's screen is its
+/// parent's to leave, so a worker marks nothing.
+pub(crate) fn mark_private_screen(stream: Stream, shown: bool) {
+    if remote() {
+        return;
+    }
+    let bit = stream_bit(stream);
+    if shown {
+        PRIVATE_SCREEN.fetch_or(bit, Ordering::SeqCst);
+    } else {
+        PRIVATE_SCREEN.fetch_and(!bit, Ordering::SeqCst);
+    }
+}
+
+/// Clears and leaves each private screen still marked, once, with one write each and neither a
+/// lock nor an allocation, so that a signal handler or a panic hook may call it.
+pub(crate) fn leave_private_screen_now() {
+    let shown = PRIVATE_SCREEN.swap(0, Ordering::SeqCst);
+    for stream in [Stream::Error, Stream::Output] {
+        if shown & stream_bit(stream) != 0 {
+            system::write_once(stream, LEAVE_NOW);
+        }
+    }
+}
+
+/// Where a panic aborts, nothing is dropped: a panic hook leaves the private screen before the
+/// message, which then shows on the main screen, and on Windows gives the console back.
+/// secret-protection-core's hook, installed when keys are first read, runs before this one and
+/// gives a Unix terminal its modes back.
+pub(crate) fn leave_screen_on_panic() {
+    if !cfg!(panic = "abort") {
+        return;
+    }
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        leave_private_screen_now();
+        system::give_back_console();
+        previous(info);
+    }));
+}
+
 /// Says that the cleanup after a signal is done, so that a waiting console handler lets Windows
 /// close the console.
 pub(crate) fn cleanup_done() {
@@ -108,7 +167,7 @@ pub(crate) fn cleanup_done() {
 
 #[cfg(unix)]
 mod system {
-    use super::{Ordering, SUSPEND, Signal, record};
+    use super::{Ordering, SUSPEND, Signal, Stream, leave_private_screen_now, record};
 
     /// Records the signal; an ending one also puts back the terminal that a key session hid, with
     /// secret-protection-core's handler-safe restore, so that the terminal shows what is typed
@@ -131,13 +190,45 @@ mod system {
         secret_protection_core::restore_terminal_on_signal();
     }
 
+    /// SIGABRT, which an abort raises: a panic in a build that aborts, an allocation the memory cap
+    /// refuses, an overflowed stack. Nothing else runs then, so the handler leaves the private screen
+    /// and puts the terminal back. It is taken off as it runs and raises the signal again, which
+    /// then ends the process by its default as soon as the handler returns, whoever sent it.
+    extern "C" fn on_abort(number: libc::c_int) {
+        leave_private_screen_now();
+        secret_protection_core::restore_terminal_on_signal();
+        // SAFETY: raise takes a signal number; blocked while its handler runs, it waits for it.
+        unsafe {
+            libc::raise(number);
+        }
+    }
+
+    /// Nothing: secret-protection-core's panic hook gives the terminal its modes back.
+    pub(super) const fn give_back_console() {}
+
+    /// One write of `bytes` to `stream`, safe in a signal handler; what it does not take is lost.
+    pub(super) fn write_once(stream: Stream, bytes: &[u8]) {
+        let descriptor = match stream {
+            Stream::Output => libc::STDOUT_FILENO,
+            Stream::Input | Stream::Error => libc::STDERR_FILENO,
+        };
+        // SAFETY: write reads at most `bytes.len()` bytes of the slice, which lives for the call.
+        let _written = unsafe { libc::write(descriptor, bytes.as_ptr().cast(), bytes.len()) };
+    }
+
     /// Sets `handler` for `signal` without SA_RESTART; whether it reads back as set.
     fn install(signal: libc::c_int, handler: libc::sighandler_t) -> bool {
+        install_with(signal, handler, 0)
+    }
+
+    /// Sets `handler` for `signal` with `flags`; whether it reads back as set.
+    fn install_with(signal: libc::c_int, handler: libc::sighandler_t, flags: libc::c_int) -> bool {
         // SAFETY: a zeroed sigaction is a valid empty one; sigaction reads the first structure and
         // writes the second during the call only.
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             action.sa_sigaction = handler;
+            action.sa_flags = flags;
             libc::sigemptyset(&raw mut action.sa_mask);
             let mut current: libc::sigaction = std::mem::zeroed();
             libc::sigaction(signal, &raw const action, std::ptr::null_mut()) == 0
@@ -150,8 +241,11 @@ mod system {
         on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t
     }
 
-    /// The handlers of SIGINT, SIGQUIT, SIGTERM and SIGHUP; whether all read back.
+    /// The handlers of SIGINT, SIGQUIT, SIGTERM and SIGHUP; whether all read back. SIGABRT's too,
+    /// once, which only cleans up and does not count.
     pub(super) fn handle_signals() -> bool {
+        let on_abort = on_abort as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        install_with(libc::SIGABRT, on_abort, libc::SA_RESETHAND);
         [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGHUP]
             .into_iter()
             // Every handler is installed, whether or not an earlier one was refused.
@@ -188,13 +282,24 @@ mod system {
 
 #[cfg(windows)]
 mod system {
-    use super::{CLEANED, Ordering, Signal, record};
+    use super::{CLEANED, Ordering, Signal, Stream, record};
     use windows_sys::Win32::System::Console::{
         CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
         SetConsoleCtrlHandler,
     };
     use windows_sys::Win32::System::Threading::Sleep;
     use windows_sys::core::BOOL;
+
+    /// Writes `bytes` to `stream`, from the panic hook: Windows's abort runs no handler.
+    pub(super) fn write_once(stream: Stream, bytes: &[u8]) {
+        let _ignored = crate::os::console::system::write_all(stream, bytes);
+    }
+
+    /// Gives the console its code pages and modes back, from the panic hook: with atomics only, so
+    /// that a panic under any lock reaches it.
+    pub(super) fn give_back_console() {
+        crate::os::console::system::restore();
+    }
 
     /// The system's time for a handler of a closed console, in milliseconds, less a margin.
     const CLOSE_WAIT_MS: u32 = 4_500;

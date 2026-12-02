@@ -54,7 +54,7 @@ pub(crate) use protect::{
 pub(crate) use random::SystemRandom;
 pub(crate) use relay::{WorkerEnd, run_in_worker, serve_as_worker, wants_worker};
 pub(crate) use signals::{
-    Signal, cancel, cleanup_done, forget_cancel, handle_signals, pending_signal, suspend_now,
-    suspend_requested,
+    Signal, cancel, cleanup_done, forget_cancel, handle_signals, leave_screen_on_panic,
+    mark_private_screen, pending_signal, suspend_now, suspend_requested,
 };
 pub(crate) use swap::unprotected_swap;
