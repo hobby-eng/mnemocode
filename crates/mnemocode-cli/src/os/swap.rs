@@ -8,8 +8,7 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use mnemocode::text::display::safe_display;
-use secret_protection_core::{SwapError, swap_forbidden, unencrypted_swap};
+use secret_protection_core::{SwapError, displayable, swap_forbidden, unencrypted_swap};
 
 /// The start of the warning, for areas that are not encrypted or not known to be.
 const SWAP_RISK: &str = "Swap may write this memory to the disk unencrypted";
@@ -53,7 +52,7 @@ fn warning(found: Result<Vec<PathBuf>, SwapError>, forbidden: bool) -> Option<St
         Ok(risky) => {
             let names: Vec<String> = risky
                 .iter()
-                .map(|area| safe_display(&area.to_string_lossy()))
+                .map(|area| displayable(&area.to_string_lossy()).into_owned())
                 .collect();
             Some(format!("{risk}: {}", names.join(", ")))
         }
