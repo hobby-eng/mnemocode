@@ -184,6 +184,29 @@ impl Session {
         assert!(sent.success(), "{signal}");
     }
 
+    /// Sends `signal` to the program's child: the command the menu runs, or the copy that the first
+    /// program of a session on macOS runs its command in.
+    pub(crate) fn signal_child(&self, signal: &str) {
+        let parent = self.process().to_string();
+        let deadline = Instant::now() + PATIENCE;
+        let child = loop {
+            let listed = Command::new("pgrep")
+                .args(["-P", &parent])
+                .output()
+                .expect("pgrep runs");
+            if let Some(child) = String::from_utf8_lossy(&listed.stdout).lines().next() {
+                break child.trim().to_owned();
+            }
+            assert!(Instant::now() < deadline, "no child: {}", self.written());
+            thread::sleep(Duration::from_millis(10));
+        };
+        let sent = Command::new("kill")
+            .args(["-s", signal, &child])
+            .status()
+            .expect("kill runs");
+        assert!(sent.success(), "{signal}");
+    }
+
     /// What the program exits with, and all it wrote.
     pub(crate) fn end(mut self) -> (u32, String) {
         let deadline = Instant::now() + PATIENCE;

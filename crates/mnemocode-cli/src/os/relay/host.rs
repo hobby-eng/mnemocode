@@ -207,7 +207,17 @@ impl Relay<'_> {
         let shown = self.screen.filter(stream, bytes);
         let written = console::system::write_all(stream, &shown);
         self.screen.delivered(stream, &shown, written.is_ok());
+        self.mark_screens();
         written
+    }
+
+    /// Marks each stream whose terminal the worker left on its private screen, so that this process
+    /// leaves it even where it aborts itself (os::signals).
+    fn mark_screens(&self) {
+        let up = self.screen.left_up();
+        for stream in [console::Stream::Output, console::Stream::Error] {
+            crate::os::mark_private_screen(stream, up.iter().any(|(shown, _)| *shown == stream));
+        }
     }
 
     /// Gives back the modes saved under `number`; `forget` lets them go after.
@@ -240,6 +250,7 @@ impl Relay<'_> {
                 self.screen.given_back(stream);
             }
         }
+        self.mark_screens();
     }
 
     /// Whether the worker may make an empty file or a new folder at `path`: anywhere local before

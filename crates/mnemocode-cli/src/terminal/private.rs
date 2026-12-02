@@ -1,8 +1,11 @@
 //! The private screen: a command that handles a secret runs on the alternate screen, each step
 //! under its title with the warnings that still hold (CORE-39), and leaves only a summary behind.
-//! Ctrl+C and signals leave it first, so that errors show on the main screen.
+//! Ctrl+C and signals leave it first, so that errors show on the main screen; an abort leaves it from
+//! its mark (os::signals).
 
 use std::sync::Mutex;
+
+use crate::os;
 
 use super::choice::wait_for_enter;
 use super::keys::Interrupted;
@@ -336,6 +339,8 @@ impl PrivateScreen {
             };
         }
         error_raw(ENTER_ALTERNATE_SCREEN);
+        // Marked for an abort, which drops nothing and leaves it from the mark (os::signals).
+        os::mark_private_screen(os::Stream::Error, true);
         open_page();
         with_steps(|steps| {
             *steps = Some(Steps {
@@ -376,6 +381,7 @@ impl PrivateScreen {
         self.active = false;
         close_page();
         let steps = with_steps(Option::take);
+        os::mark_private_screen(os::Stream::Error, false);
         error_raw(LEAVE_ALTERNATE_SCREEN);
         let Some(steps) = steps else {
             return;
