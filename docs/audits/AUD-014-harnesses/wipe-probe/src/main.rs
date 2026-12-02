@@ -1,7 +1,7 @@
 //! AUD-014's probe (AUD-013-SEC006, LIB-SEC-01): counts the blocks each reader of the library frees
 //! that still hold a mark of what it read, on public input made before and never freed, its results
-//! wiped. A control frees a mark unwiped. Exit 0 when no case counts and the control does. It reads
-//! bytes a block never had written, which Rust leaves undefined: a measurement, nothing more.
+//! wiped. A control frees a mark unwiped. Exit 0 when no case counts and the control does. A freed
+//! block is searched with C's memmem: Rust reads none of its bytes, as padding it leaves undefined.
 
 #![allow(
     unsafe_code,
@@ -36,12 +36,13 @@ static MARK: [AtomicU8; MOST_MARK] = [const { AtomicU8::new(0) }; MOST_MARK];
 
 struct Probe;
 
-// SAFETY: every call goes to the system's allocator with its own layout; dealloc only reads the
-// block it is given before passing it on.
+// SAFETY: every call goes to the system's allocator with its own layout; dealloc only has the block
+// it is given searched before passing it on.
 unsafe impl GlobalAlloc for Probe {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller's layout, passed on as it came.
-        unsafe { System.alloc(layout) }
+        // SAFETY: the caller's layout, passed on as it came; zeroed, so that a block holds no mark
+        // left by an earlier one.
+        unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
@@ -56,19 +57,31 @@ unsafe impl GlobalAlloc for Probe {
 #[global_allocator]
 static ALLOCATOR: Probe = Probe;
 
-/// Whether the `size` bytes at `block` hold the mark, compared without allocating.
+unsafe extern "C" {
+    /// The C library's search for `needle` in `haystack`, which reads both as unsigned char.
+    fn memmem(
+        haystack: *const std::ffi::c_void,
+        haystack_length: usize,
+        needle: *const std::ffi::c_void,
+        needle_length: usize,
+    ) -> *mut std::ffi::c_void;
+}
+
+/// Whether the `size` bytes at `block` hold the mark, searched without allocating.
 fn holds_mark(block: *const u8, size: usize) -> bool {
     let length = MARK_LENGTH.load(Ordering::SeqCst);
     if length == 0 || size < length {
         return false;
     }
-    (0..=size - length).any(|start| {
-        (0..length).all(|offset| {
-            // SAFETY: start + offset < size, within the block being freed.
-            let byte = unsafe { block.add(start + offset).read_volatile() };
-            byte == MARK[offset].load(Ordering::SeqCst)
-        })
-    })
+    let mut mark = [0_u8; MOST_MARK];
+    for (byte, slot) in mark.iter_mut().zip(&MARK) {
+        *byte = slot.load(Ordering::SeqCst);
+    }
+    // SAFETY: the block, being freed, is still this allocator's for its `size` bytes, and the mark
+    // holds `length` of its own. memmem reads them as unsigned char, which in C has a value for a
+    // byte never written, so the padding Rust leaves undefined is read without undefined behaviour.
+    let found = unsafe { memmem(block.cast(), size, mark.as_ptr().cast(), length) };
+    !found.is_null()
 }
 
 /// The blocks that `case` frees holding `mark`.
