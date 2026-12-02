@@ -38,6 +38,7 @@ pub(super) mod system {
     use super::{Stream, io};
     use std::io::IsTerminal;
     use std::os::fd::{BorrowedFd, RawFd};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// The descriptor of `stream`.
     const fn descriptor(stream: Stream) -> RawFd {
@@ -177,10 +178,16 @@ pub(super) mod system {
         (unsafe { libc::tcsetattr(0, libc::TCSAFLUSH, &raw const modes) } == 0).then_some(saved)
     }
 
-    /// Restores the modes saved.
+    /// Whether the echo that [`enter_no_echo`] turned off is still off, for an abort to give back.
+    static ECHO_TAKEN: AtomicBool = AtomicBool::new(false);
+
+    /// Restores the modes saved; the echo, where they have it, is back.
     pub(crate) fn leave_raw(saved: &Saved) {
         // SAFETY: tcsetattr reads the struct, which lives for the call.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const saved.0) };
+        if saved.0.c_lflag & libc::ECHO != 0 {
+            ECHO_TAKEN.store(false, Ordering::SeqCst);
+        }
     }
 
     /// Echo off on standard input, the rest as it was; the modes before, `None` when it is no
@@ -188,9 +195,28 @@ pub(super) mod system {
     pub(crate) fn enter_no_echo() -> Option<Saved> {
         let mut modes = modes_now()?;
         let saved = Saved(modes);
+        // Marked before the switch, so that an abort just after it gives the echo back.
+        ECHO_TAKEN.store(modes.c_lflag & libc::ECHO != 0, Ordering::SeqCst);
         modes.c_lflag &= !libc::ECHO;
         // SAFETY: tcsetattr reads the struct, which lives for the call.
-        (unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) } == 0).then_some(saved)
+        let switched = unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) } == 0;
+        if !switched {
+            ECHO_TAKEN.store(false, Ordering::SeqCst);
+        }
+        switched.then_some(saved)
+    }
+
+    /// Turns back on the echo that [`enter_no_echo`] turned off and nothing gave back, with calls
+    /// safe in a signal handler: the last step of an abort while the menu's command runs.
+    pub(crate) fn give_echo_back_now() {
+        if !ECHO_TAKEN.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(mut modes) = modes_now() {
+            modes.c_lflag |= libc::ECHO;
+            // SAFETY: tcsetattr reads the struct, which lives for the call; safe in a handler.
+            unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) };
+        }
     }
 
     /// Drops what was typed and not read.

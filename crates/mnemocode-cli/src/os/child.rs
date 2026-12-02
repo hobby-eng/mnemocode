@@ -33,7 +33,15 @@ pub(crate) fn run_own_process(arguments: &[String]) -> io::Result<CommandEnd> {
         .args(arguments)
         .env(super::env::FOR_MENU, "1")
         .spawn()?;
-    wait_for(child).map(command_end)
+    waited(child)
+}
+
+/// The end of `child`, which the signals that end this process reach while it runs.
+fn waited(child: std::process::Child) -> io::Result<CommandEnd> {
+    super::signals::pass_signals_to(Some(child.id()));
+    let ended = wait_for(child);
+    super::signals::pass_signals_to(None);
+    ended.map(command_end)
 }
 
 /// Runs this program again with its own arguments, as a child of this process: the command of the
@@ -42,7 +50,7 @@ pub(crate) fn run_own_command() -> io::Result<CommandEnd> {
     let child = Command::new(own_program()?)
         .args(super::env::arguments())
         .spawn()?;
-    wait_for(child).map(command_end)
+    waited(child)
 }
 
 /// The end of `child`. An isolated command may signal only itself: when it stops for Ctrl+Z, the
@@ -127,6 +135,31 @@ impl CommandEnd {
     /// Whether it ended in a way that the person did not ask for.
     pub(crate) const fn stopped(self) -> bool {
         self.killed || (self.code > SIGNAL_EXIT_BASE && self.code != CANCELLED)
+    }
+
+    /// The ending signal that killed it, where one did: its handlers turn these into a clean end,
+    /// so such a command was killed before it set them, as by a signal passed on just after its
+    /// start, and ended as the signal asked.
+    #[cfg(unix)]
+    pub(crate) const fn ending_signal(self) -> Option<super::signals::Signal> {
+        use super::signals::Signal;
+        if !self.killed {
+            return None;
+        }
+        match self.code - SIGNAL_EXIT_BASE {
+            libc::SIGINT => Some(Signal::Interrupt),
+            libc::SIGQUIT => Some(Signal::Quit),
+            libc::SIGTERM => Some(Signal::Terminate),
+            libc::SIGHUP => Some(Signal::Hangup),
+            _ => None,
+        }
+    }
+
+    /// None on Windows: a command killed outright is a crash there.
+    #[cfg(windows)]
+    pub(crate) const fn ending_signal(self) -> Option<super::signals::Signal> {
+        let _ = self;
+        None
     }
 
     /// The signal or status that ended it, by the name a person may look up.
