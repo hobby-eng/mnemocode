@@ -1,0 +1,40 @@
+# AUD-015 V2 audit harness
+
+This Rust-only tool records the ordinary full-scope defensive V2 audit of
+`55e8e8e28dae9b3278bbebedfff9b6277d352053` with the exact workspace
+`FULL_AUDIT_GUIDE_V2.md`, section 17 and this repository's `TARGETS.md`.
+It does not fix product code, mutate product locks or generate PDFs. The audited
+commit may be a version candidate, but that does not make this a release-level
+audit: `auditKind` is `ordinary` and `releasePhase` is `null`. Observed failures
+of mandatory candidate CI still block a release; tagged/artifact acceptance is not claimed.
+
+Build from the repository root with the documented workspace Cargo/Rustup homes,
+one Cargo worker and an on-disk workspace target directory:
+
+```sh
+CARGO_TARGET_DIR=../tmp/mnemocode-aud015-target cargo build --locked --offline --manifest-path docs/audits/AUD-015-harnesses/Cargo.toml
+../tmp/mnemocode-aud015-target/debug/aud015-evidence capture
+../tmp/mnemocode-aud015-target/debug/aud015-evidence run LABEL COMMAND ARGUMENTS
+../tmp/mnemocode-aud015-target/debug/aud015-evidence report
+```
+
+`capture` refuses another HEAD and freezes tracked hashes, exact Git tree
+fingerprints, V2 procedure identities and all 40 check assignments. `run` refuses
+existing evidence labels, captures original stdout/stderr and the actual exit
+status, and samples whole-machine memory and relevant temperatures every two
+seconds. Heavy commands additionally use the existing `run-capped`, with per-command
+`CPU_HOT=90 CPU_COOL=85 ACPI_HOT=90 ACPI_COOL=85`; memory admission follows
+current CORE-53. A timeout during thermal pause is incomplete, not a product failure.
+
+Only the commands explicitly admitted in local `AUD-015-evidence/preflight.json`
+are run. Blanket workspace tests, `xtask check`, `features`, all rendering galleries,
+full CLI self-test, executable smoke, PDF-capable fuzz replays, the undefined
+allocator scan and the lockfile-mutating negative controls are not replayed.
+No historical run is counted as a new run. New PDF files and in-memory PDF renders
+are both zero.
+
+`report` consumes the frozen baseline/version pair, adjudicated findings and source
+review and appends AUD-015 to the version's report pair. Older rounds remain
+semantically unchanged; final acceptance/validation is separate. All times are UTC.
+Local original evidence stays ignored; only reports and this harness are intended
+as audit deliverables. No branch, worktree, signing, release or CI dispatch is made.
