@@ -216,7 +216,15 @@ fn main() -> ExitCode {
     let mut protection = Protection::start();
     os::handle_signals();
     terminal::init(Environment::read());
-    let argv = arguments();
+    let argv = match arguments().and_then(|argv| start_folder_is_text().map(|()| argv)) {
+        Ok(argv) => argv,
+        Err(refusal) => {
+            terminal::failure(&refusal);
+            os::restore();
+            os::cleanup_done();
+            return ExitCode::from(1);
+        }
+    };
     if os::wants_worker() && reads_secret(&argv) {
         // A damaged build stops here, before a worker starts from the same file.
         if let Err(stop) = self_test::assert_core() {
@@ -275,14 +283,39 @@ fn in_own_process(argv: &[String]) -> u8 {
 fn worker_main() -> u8 {
     let mut protection = Protection::start();
     terminal::init(Environment::read());
-    run(&arguments(), &mut protection)
+    match arguments() {
+        Ok(argv) => run(&argv, &mut protection),
+        Err(refusal) => {
+            terminal::failure(&refusal);
+            1
+        }
+    }
 }
 
-/// The arguments after the program's name, as text.
-fn arguments() -> Vec<String> {
+/// Refused where the folder MnemoCode started in has a name that is no Unicode text: every answer
+/// and path below it is text, which a lossy copy of that name would turn into another folder.
+fn start_folder_is_text() -> Result<(), String> {
+    let folder = terminal::environment().current.as_deref();
+    if folder.is_some_and(|folder| folder.to_str().is_none()) {
+        return Err("The folder MnemoCode was started in has a name that is not Unicode text: start it from another folder.".to_owned());
+    }
+    Ok(())
+}
+
+/// The arguments after the program's name, as text; refused by its place, never by its bytes,
+/// where one is no Unicode text, which a lossy reading would turn into another name (AUD-013).
+fn arguments() -> Result<Vec<String>, String> {
     os::arguments()
         .into_iter()
-        .map(|argument| argument.to_string_lossy().into_owned())
+        .enumerate()
+        .map(|(place, argument)| {
+            argument.into_string().map_err(|_| {
+                format!(
+                    "Argument {} is not Unicode text: MnemoCode takes its options and the names of files and folders as text. Rename the file or folder, or give another name.",
+                    place + 1
+                )
+            })
+        })
         .collect()
 }
 
