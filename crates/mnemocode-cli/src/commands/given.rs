@@ -16,7 +16,7 @@ use mnemocode::forms::Form;
 use mnemocode::forms::hints::BIP39;
 use mnemocode::modes::{DateWords, Mode};
 use mnemocode::recovery::reading::{
-    BackupReading, ReadingError, ReadingRules, RepairReport, mode_conflict_of,
+    BackupReading, ReadingError, ReadingRules, RepairReport, ShareKind, mode_conflict_of,
 };
 use mnemocode::refusal::Refusal;
 use mnemocode::repair::{Redundancy, places_text};
@@ -364,6 +364,10 @@ pub(crate) fn backup_from_options(
     mode_known: impl FnOnce(Mode) -> Result<(), Stop>,
 ) -> Result<Backup, Stop> {
     let text = encoded_input(parsed)?;
+    // A set of shares, from a text, a folder or a pattern's PDF, is refused as one share is.
+    if BackupReading::share_kind(text.as_str())? == Some(ShareKind::Share) {
+        return Err(ReadingError::Share(SHARE_READER.to_owned()).into());
+    }
     let words = phrase_words(parsed)?;
     let repair = repair_option(parsed)?;
     let reading = BackupReading::of(
