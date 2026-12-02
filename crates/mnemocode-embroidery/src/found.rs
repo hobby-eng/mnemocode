@@ -12,8 +12,8 @@ use mnemocode::qr::{self, QrError};
 use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
 use mnemocode::sskr::share::{Share, ShareInfo};
-use mnemocode::text::display::safe_display;
 use mnemocode_cards::printed::{Found, Page, found_in, pages_in};
+use secret_protection_core::displayable;
 
 use crate::{chart, legend, phrase};
 
@@ -610,8 +610,9 @@ fn shares_label(kinds: &[FileKind]) -> &'static str {
 #[must_use]
 pub fn place_of(files: &[PathBuf], root: &Path) -> Option<String> {
     // A file's name is shown, never obeyed: a control character in it becomes U+FFFD.
-    let shown =
-        |path: &Path| safe_display(&path.strip_prefix(root).unwrap_or(path).to_string_lossy());
+    let shown = |path: &Path| {
+        displayable(&path.strip_prefix(root).unwrap_or(path).to_string_lossy()).into_owned()
+    };
     match files {
         [one] => Some(shown(one)),
         [first, ..] => {

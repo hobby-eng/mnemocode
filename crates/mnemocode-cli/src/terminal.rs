@@ -15,8 +15,8 @@ mod screen_rows;
 
 use std::sync::OnceLock;
 
-use mnemocode::text::display::safe_display;
 use mnemocode::text::widths::text_width;
+use secret_protection_core::displayable;
 
 use crate::os::{self, Environment, Stream};
 
@@ -253,9 +253,9 @@ pub(crate) fn paint(channel: Channel, code: &str, text: &str) -> String {
     }
 }
 
-/// Outside text for display only: control characters become U+FFFD.
+/// Outside text for display only: each control, separator and direction mark becomes U+FFFD.
 pub(crate) fn printable(text: &str) -> String {
-    safe_display(text)
+    displayable(text).into_owned()
 }
 
 /// `text` without its colour codes.

@@ -15,6 +15,7 @@ image-webp.workspace = true
 libm.workspace = true
 png.workspace = true
 sha2.workspace = true
+secret-protection-core.workspace = true
 zeroize.workspace = true
 zune-jpeg.workspace = true
 
