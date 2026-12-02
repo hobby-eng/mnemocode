@@ -55,6 +55,8 @@ pub(crate) enum FileError {
     ReservationGone,
     /// A secret about to be read before the isolation held: a defect of the program.
     NotIsolated,
+    /// More files and folders made for the results than any command makes.
+    TooManyMade,
 }
 
 /// A path for a message: control characters replaced (CAP-CLI-SAFE-DISPLAY-TEXT).
@@ -104,6 +106,9 @@ impl fmt::Display for FileError {
             Self::NotIsolated => f.write_str(
                 "MnemoCode reads no secret before it has isolated itself, and it had not here: this is a defect of the program. Please report it.",
             ),
+            Self::TooManyMade => f.write_str(
+                "More files and folders were asked for the results than any command makes: this is a defect of the program. Please report it.",
+            ),
         }
     }
 }
@@ -135,6 +140,7 @@ impl Refusal for FileError {
             Self::Step(error) => error.code(),
             Self::ReservationGone => "cli.file-system.reservation-gone",
             Self::NotIsolated => "cli.file-system.not-isolated",
+            Self::TooManyMade => "cli.file-system.too-many-made",
         }
     }
 }
