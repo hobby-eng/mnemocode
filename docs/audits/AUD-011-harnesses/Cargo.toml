@@ -1,0 +1,33 @@
+[package]
+name = "aud011-harnesses"
+version = "0.0.0"
+edition = "2024"
+publish = false
+autobins = false
+
+# Not a member of the repository's workspace: an audit's own tool, built on its own.
+[workspace]
+
+[[bin]]
+name = "validate"
+path = "src/bin/validate.rs"
+
+[dependencies]
+serde = "1"
+serde_json = "1"
+regex = "1"
+
+[lints]
+workspace = true
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+too_many_lines = "deny"
+allow_attributes_without_reason = "deny"
