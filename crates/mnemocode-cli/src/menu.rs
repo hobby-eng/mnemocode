@@ -746,6 +746,10 @@ fn run_command(run: &[String]) -> Result<Option<i32>, Stop> {
         let failure = match run_quietly(run) {
             Ok(end) if !end.stopped() => return Ok(Some(end.code)),
             Ok(end) => {
+                // A signal that ends the menu went on to its command, which cleaned up: both end.
+                if let Some(signal) = os::pending_signal().filter(|_| !end.killed) {
+                    return Err(Stop::Signal(signal));
+                }
                 // A command that a signal let clean up has left the private screen itself.
                 if end.killed && run.first().is_some_and(|name| runs_on_private_screen(name)) {
                     error_raw(LEAVE_COMMAND_SCREEN);

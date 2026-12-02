@@ -33,7 +33,15 @@ pub(crate) fn run_own_process(arguments: &[String]) -> io::Result<CommandEnd> {
         .args(arguments)
         .env(super::env::FOR_MENU, "1")
         .spawn()?;
-    wait_for(child).map(command_end)
+    waited(child)
+}
+
+/// The end of `child`, which the signals that end this process reach while it runs.
+fn waited(child: std::process::Child) -> io::Result<CommandEnd> {
+    super::signals::pass_signals_to(Some(child.id()));
+    let ended = wait_for(child);
+    super::signals::pass_signals_to(None);
+    ended.map(command_end)
 }
 
 /// Runs this program again with its own arguments, as a child of this process: the command of the
@@ -42,7 +50,7 @@ pub(crate) fn run_own_command() -> io::Result<CommandEnd> {
     let child = Command::new(own_program()?)
         .args(super::env::arguments())
         .spawn()?;
-    wait_for(child).map(command_end)
+    waited(child)
 }
 
 /// The end of `child`. An isolated command may signal only itself: when it stops for Ctrl+Z, the

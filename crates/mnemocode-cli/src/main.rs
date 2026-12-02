@@ -247,9 +247,9 @@ fn main() -> ExitCode {
 
 /// Runs the command line `argv` in a copy of this program, which can give up the terminal that the
 /// first program of a session keeps (os/macos.rs); its exit status. The signals of the keys reach
-/// both; a hang-up or a signal sent to this process alone stays with it, and the copy ends when its
-/// reads from the terminal end. As the menu runs its commands, the terminal's modes come back after
-/// the copy, and a copy that a signal ended leaves no private screen behind.
+/// both, and a signal that ends this process is passed on to the copy. As the menu runs its
+/// commands, the terminal's modes come back after the copy, and a copy that a signal ended leaves
+/// no private screen behind.
 fn in_own_process(argv: &[String]) -> u8 {
     let ended = os::without_echo(|| {
         os::drop_typed_ahead();
@@ -259,6 +259,10 @@ fn in_own_process(argv: &[String]) -> u8 {
     });
     match ended {
         Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),
+        // A signal that ends this process went on to the copy, which cleaned up and ended.
+        Ok(end) if !end.killed && os::pending_signal().is_some() => {
+            u8::try_from(end.code).unwrap_or(1)
+        }
         Ok(end) => {
             if end.killed && reads_secret(argv) && terminal::terminal_available() {
                 terminal::error_raw(terminal::LEAVE_COMMAND_SCREEN);

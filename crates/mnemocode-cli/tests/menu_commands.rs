@@ -1,6 +1,6 @@
 //! The menu's commands at a real terminal: each runs in a process of its own, which keeps a secret
-//! on its own private screen; after one ends by an abort, no secret stays on the screen and the
-//! command's last words do.
+//! on its own private screen; after one ends, by a signal the menu passes on or by an abort, no
+//! secret stays on the screen and the command's last words do.
 
 #![cfg(test)]
 #![cfg(unix)]
@@ -22,7 +22,12 @@ const LEAVE_PRIVATE_SCREEN: &str = "\x1b[?1049l";
 
 /// The menu's Decode of a phrase without Seedshift, at its first question.
 fn at_decode_from_the_menu() -> Session {
-    let mut session = terminal::at_the_menu(PROGRAM);
+    at_decode(Session::start(PROGRAM, &[]))
+}
+
+/// `session` at the menu's Decode of a phrase without Seedshift, at its first question.
+fn at_decode(mut session: Session) -> Session {
+    session.wait_for("Choose an action");
     session.press("3");
     session.wait_for("Where is the encoded seed phrase?");
     session.press("2");
@@ -72,4 +77,48 @@ fn the_menu_keeps_the_last_words_of_a_command_that_aborts() {
         .rfind("\x1b[?1049h\x1b[2J\x1b[H\x1b[?1049l")
         .expect("the menu's leave");
     assert!(command < menu, "{written}");
+}
+
+#[test]
+fn the_menu_passes_an_ending_signal_on_to_its_command() {
+    for (signal, status) in [("TERM", 143), ("HUP", 129)] {
+        let session = at_decode_from_the_menu();
+        session.signal(signal);
+        let (ended, written) = session.end();
+        assert_eq!(ended, status, "{signal}: {written}");
+        // The command left its own screen, and nothing calls it stopped unexpectedly.
+        assert!(
+            written.contains(LEAVE_PRIVATE_SCREEN),
+            "{signal}: {written}"
+        );
+        assert!(
+            !written.contains("stopped unexpectedly"),
+            "{signal}: {written}"
+        );
+    }
+}
+
+#[test]
+fn a_cancelling_signal_to_the_menu_cancels_its_command_and_the_menu_asks_again() {
+    for signal in ["INT", "QUIT"] {
+        let session = at_decode_from_the_menu();
+        session.signal(signal);
+        // The menu shows its list again.
+        terminal::exit_menu(session);
+    }
+}
+
+#[test]
+fn an_abort_of_the_menu_ends_its_command_and_gives_the_echo_back() {
+    // A shell leads the session, as at a person's terminal, so the menu's end hangs up no command.
+    let started = format!("{PROGRAM}; exec sleep 600");
+    let session = at_decode(Session::start("sh", &["-c", &started]));
+    let menu = session.child_of(&session.process().to_string());
+    let command = session.child_of(&menu);
+    terminal::kill("ABRT", &menu);
+    terminal::wait_gone(&menu);
+    // The menu hung its command up and waited for it; then it turned the echo on that the command
+    // gave back off, as it found it.
+    assert!(!terminal::alive(&command), "{}", session.written());
+    assert!(session.echoes(), "{}", session.written());
 }
