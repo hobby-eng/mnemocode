@@ -95,7 +95,7 @@ static ALLOCATOR: mnemocode::secret::ZeroingAllocator = mnemocode::secret::Zeroi
 
 Choose the allocator as part of the final application; a dependency must not install a competing global allocator. The library's secret owners wipe their own buffers even without this allocator. The host remains responsible for copies it retains, abrupt termination, swap, crash handling and process protections.
 
-Browser hosts must release generated binding objects when finished, including error and cancellation paths, and wipe owned typed arrays. JavaScript strings, DOM fields and browser copies cannot be guaranteed erased. Do not log an input, a returned phrase, a candidate list or a rendering plan that contains codes.
+Browser hosts must release generated binding objects when finished, including error and cancellation paths, and wipe owned typed arrays. A call that ends in a trap (`WebAssembly.RuntimeError`) runs no destructor and leaves every secret alive at that moment in the instance's memory: drop the instance, and its memory with it, and load the module again. JavaScript strings, DOM fields and browser copies cannot be guaranteed erased. Do not log an input, a returned phrase, a candidate list or a rendering plan that contains codes.
 
 ## Cancellation and refusals
 
