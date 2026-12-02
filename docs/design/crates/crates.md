@@ -152,6 +152,13 @@ gives the decisions, the evidence and what is open.
 
 ## Proposed set
 
+The table is the set as proposed; `Cargo.lock` holds the versions in use. Since then sha2 0.11.3,
+zeroize 1.9.2, skrifa 0.50.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
+replaced the versions below, and with 0.3.0 the core takes secret-protection-core 0.3.1 and
+reed-solomon-core 0.3.0 and no longer libc and windows-sys, which moved to the command line with
+zeroize and secret-protection-core (decision 8, ADR 0014). The count of direct dependencies below
+is that of the proposal.
+
 Tree: crates of the candidate's own tree, wasm32 (native where different). Released: the
 pinned version's release date; rand_chacha 0.9.0, rand_core 0.9.5 and getrandom 0.3.4 stay on
 older lines because bc-rand 0.5.0 requires them (newest 0.10.0, 0.10.1 and 0.4.3).

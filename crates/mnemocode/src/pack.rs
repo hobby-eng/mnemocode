@@ -1,6 +1,6 @@
 //! The recovery pack (CAP-PHRASE-FORMATS-RECOVERY-GUIDE, -RECOVERY-PACK): the manual recovery
 //! guide and the numbered dictionaries as named files, which the front ends save or show. The
-//! guide is MnemoCode TS's docs/MANUAL_RECOVERY.md, bundled here so that a page offers it too.
+//! guide is docs/MANUAL_RECOVERY.md, bundled here so that a page offers it too.
 
 use crate::bip39::table::{Format, text};
 

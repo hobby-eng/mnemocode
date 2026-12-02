@@ -8,8 +8,9 @@ refusal and primary sources, is in `protections.json` (66 measures: 32 required,
 ## Since 2026-11-26: secret-protection-core
 
 [ADR 0014](../architect/adr/0014-secret-protection-core.md) replaced the program's own layer with
-secret-protection-core 0.2.0. The measures below stay the record of what each protection is for;
-who carries them out changed:
+secret-protection-core, 0.2.0 then and 0.3.1 since 2026-12-01. The measures below stay the record
+of what each protection is for; who carries them out changed, and where the record rejects a measure
+or orders the start otherwise, this section holds:
 
 - From secret-protection-core, entered once per secret command and checked strictly: the core
   dump limit and the dumpable flag (L-CORE-LIMIT, L-DUMPABLE, M-CORE-LIMIT), tracers (L-TRACER),
@@ -31,7 +32,14 @@ who carries them out changed:
   session running its command in a copy of itself, as it cannot give the terminal up; on Linux the
   terminal stays, as the filter refuses typing into it and Ctrl+C and Ctrl+Z keep working; and on Windows the whole secret
   command run in an AppContainer worker that the program answers for console and files
-  (`os/relay.rs`), as a Windows process cannot keep itself off the network and the files.
+  (`os/relay.rs`), as a Windows process cannot keep itself off the network and the files; and on
+  macOS the signature read at start, so that a copy without the hardened runtime asks for no secret
+  (`os/macos.rs`).
+- Rejected in the record below and in use since: `N-GUARD-PAGES`, `L-WIPEONFORK`,
+  `L-INHERITED-FDS`, `L-SECCOMP-EXEC`, `M-SEATBELT-EXEC`, `W-JOB-NO-CHILDREN` and `L-LANDLOCK-SCOPES`
+  from secret-protection-core, and `W-NETWORK-SANDBOX` as the Windows worker. Linux and Windows
+  require that no other program starts (`NoNewPrograms`), and every row the record marks as
+  reported is required by the strict check.
 
 ## Decisions
 
@@ -74,7 +82,7 @@ who carries them out changed:
    preflight makes a missing parent, with any missing folders above it, before the secret (owner, 2026-10-27;
    TS makes them at publication, `private-file.ts:271`), and those stay after a cancel, since a
    Landlocked process cannot remove the folder its rule sits on. It applies on the private screen too: re-encode asks its outputs before
-   the old phrase, a second Landlock restriction rules them before that phrase is read, and the save retry keeps to the ruled folders. With `--configure`, Encode, Embroidery and Split ask the output paths before the Seedshift dates: the socket filter is already active, writes remain open until output preflight, and `rule_writes` then restricts them to the new folder of the task's files before the dates and the seed phrase are typed; re-encode's new backup does the same before its dates. Shift+Tab from the dates or the seed phrase back to these settings keeps that restriction: another folder is refused (`cli.output-questions.folder-locked`). Dates stay in secret owners outside the command arguments. No network namespace: on the release targets it closes no path the socket
+   the old phrase, a second Landlock restriction rules them before that phrase is read, and the save retry keeps to the ruled folders. With `--configure`, Encode, Embroidery and Split ask the output paths before the Seedshift dates: no isolation stands while they are asked, and `rule_writes` then enters it once, granting only the new folder of the task's files, before the dates and the seed phrase are typed; re-encode's new backup does the same before its dates. Shift+Tab from the dates or the seed phrase back to these settings keeps that restriction: another folder is refused (`cli.output-questions.folder-locked`). Dates stay in secret owners outside the command arguments. No network namespace: on the release targets it closes no path the socket
    filter leaves open (owner, 2026-10-27; RUST-10 amended). No `execve` denial on Linux or in Seatbelt, and no
    limit on child processes in the Windows job: filters, Landlock domains, the Seatbelt profile and the job
    pass to a started program, which gains nothing the process lacks (owner, 2026-10-27; TS 0.1.0 has all three).

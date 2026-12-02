@@ -50,6 +50,7 @@ export LLVM_PROFILE_FILE="$CARGO_TARGET_DIR/mnemocode-%p%c.profraw"
 cargo llvm-cov clean --workspace
 cargo test --locked --workspace --no-fail-fast
 cargo test --locked -p mnemocode-wasm --all-features --no-fail-fast
+MNEMOCODE_TEST_WORKER=1 cargo test --locked -p mnemocode-cli --no-fail-fast
 cargo llvm-cov report --ignore-filename-regex '(^|/)(vendor|shims|xtask)/' --summary-only
 ```
 
