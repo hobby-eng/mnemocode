@@ -212,15 +212,12 @@ fn in_any_of(path: &Path, folders: &[PathBuf]) -> bool {
     let Some(real) = real_location(path) else {
         return false;
     };
-    let real = real.to_string_lossy().to_lowercase();
+    let real = PathBuf::from(real.to_string_lossy().to_lowercase());
+    // Whole names are compared, so that a separator at the end or a longer name decides nothing.
     folders
         .iter()
         .filter_map(|folder| real_location(folder))
-        .any(|folder| {
-            let folder = folder.to_string_lossy().to_lowercase();
-            real.strip_prefix(&folder)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
-        })
+        .any(|folder| real.starts_with(folder.to_string_lossy().to_lowercase()))
 }
 
 /// Where `path` really lies: its nearest folder that exists, resolved, and the rest of it after.
@@ -228,7 +225,13 @@ fn real_location(path: &Path) -> Option<PathBuf> {
     let full = std::path::absolute(path).ok()?;
     full.ancestors().find_map(|folder| {
         let real = std::fs::canonicalize(folder).ok()?;
-        Some(real.join(full.strip_prefix(folder).ok()?))
+        let rest = full.strip_prefix(folder).ok()?;
+        // Joining an empty rest would end the path with a separator.
+        Some(if rest.as_os_str().is_empty() {
+            real
+        } else {
+            real.join(rest)
+        })
     })
 }
 
