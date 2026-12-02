@@ -158,6 +158,12 @@ pub(crate) fn leave_screen_on_panic() {
     }));
 }
 
+/// Passes the signals that end this process on to `command` while it runs, the menu's command or
+/// the copy of a session's first program, so that it cleans up and ends too; none after `None`.
+pub(super) fn pass_signals_to(command: Option<u32>) {
+    system::pass_signals_to(command);
+}
+
 /// Says that the cleanup after a signal is done, so that a waiting console handler lets Windows
 /// close the console.
 pub(crate) fn cleanup_done() {
@@ -167,7 +173,104 @@ pub(crate) fn cleanup_done() {
 
 #[cfg(unix)]
 mod system {
-    use super::{Ordering, SUSPEND, Signal, Stream, leave_private_screen_now, record};
+    use super::{Ordering, PENDING, SUSPEND, Signal, Stream, leave_private_screen_now, record};
+    use std::sync::atomic::AtomicI32;
+
+    /// The command this process waits for, which its ending signals are passed to; 0 for none.
+    static COMMAND: AtomicI32 = AtomicI32::new(0);
+    /// How long an abort waits for the command it hung up, in steps of 10 ms: a command's cleanup
+    /// is short. One still busy, such as with Argon2, ends on its own later, and where its group
+    /// still has the terminal it may then put back the modes it found, without echo.
+    const COMMAND_END_STEPS: u32 = 100;
+
+    /// Records the command; a signal that came between its start and now, which its handler could
+    /// not pass on, goes to it at once. Passed twice, a signal is kept once.
+    pub(super) fn pass_signals_to(command: Option<u32>) {
+        let id = command.and_then(|id| libc::pid_t::try_from(id).ok());
+        COMMAND.store(id.unwrap_or(0), Ordering::SeqCst);
+        if let Some(signal) = Signal::of_index(PENDING.load(Ordering::SeqCst)) {
+            pass_on(number_of(signal));
+        }
+    }
+
+    /// The number of `signal`.
+    const fn number_of(signal: Signal) -> libc::c_int {
+        match signal {
+            Signal::Interrupt => libc::SIGINT,
+            Signal::Quit => libc::SIGQUIT,
+            Signal::Terminate => libc::SIGTERM,
+            Signal::Hangup => libc::SIGHUP,
+        }
+    }
+
+    /// Sends `number` to the command this process waits for, where there is one; whether there
+    /// was. The command's number stays its own until this process waits for its end, except in
+    /// the few instructions between that wait and forgetting it, a window that only a system
+    /// handing out every process number in that time could use.
+    fn pass_on(number: libc::c_int) -> bool {
+        let command = COMMAND.load(Ordering::SeqCst);
+        if command > 0 {
+            // SAFETY: kill takes a process and a signal number, and is safe in a handler.
+            unsafe {
+                libc::kill(command, number);
+            }
+        }
+        command > 0
+    }
+
+    /// Waits a second at most for the command to end, with calls that are safe in a handler; one
+    /// that ended is forgotten at once, so that no signal goes to its number after.
+    fn wait_for_command_briefly() {
+        let command = COMMAND.load(Ordering::SeqCst);
+        for _ in 0..COMMAND_END_STEPS {
+            let mut status = 0;
+            // SAFETY: waitpid writes the status, which lives for the call; safe in a handler.
+            let ended = unsafe { libc::waitpid(command, &raw mut status, libc::WNOHANG) };
+            let interrupted = std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR);
+            if ended > 0 {
+                COMMAND.store(0, Ordering::SeqCst);
+                return;
+            }
+            if ended < 0 && !interrupted {
+                return;
+            }
+            // SAFETY: poll with no descriptor waits out its timeout; POSIX lists it as safe in a
+            // handler.
+            unsafe { libc::poll(std::ptr::null_mut(), 0, 10) };
+        }
+    }
+
+    /// Runs `work` and puts errno back as it was, as code in a signal handler must: the code it cut
+    /// short may be about to read it (secret-protection-core's way).
+    fn keeping_errno(work: impl FnOnce()) {
+        let place = errno_place();
+        // SAFETY: the C library's place of this thread's errno, valid for the thread's life.
+        let before = place.map(|place| unsafe { *place });
+        work();
+        if let (Some(place), Some(before)) = (place, before) {
+            // SAFETY: as above.
+            unsafe { *place = before };
+        }
+    }
+
+    /// Where the C library keeps this thread's errno.
+    #[cfg(target_os = "linux")]
+    fn errno_place() -> Option<*mut libc::c_int> {
+        // SAFETY: takes nothing and returns the calling thread's place.
+        Some(unsafe { libc::__errno_location() })
+    }
+
+    #[cfg(target_vendor = "apple")]
+    fn errno_place() -> Option<*mut libc::c_int> {
+        // SAFETY: takes nothing and returns the calling thread's place.
+        Some(unsafe { libc::__error() })
+    }
+
+    /// Other systems: errno stays as the work left it.
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+    const fn errno_place() -> Option<*mut libc::c_int> {
+        None
+    }
 
     /// Records the signal; an ending one also puts back the terminal that a key session hid, with
     /// secret-protection-core's handler-safe restore, so that the terminal shows what is typed
@@ -175,19 +278,22 @@ mod system {
     /// that restore makes `Interrupted`, and leaves the private screen. SIGTSTP keeps the terminal
     /// hidden: the session gives it back itself before it stops, and takes it again after.
     extern "C" fn on_signal(number: libc::c_int) {
-        let ending = match number {
-            libc::SIGINT => Signal::Interrupt,
-            libc::SIGQUIT => Signal::Quit,
-            libc::SIGTERM => Signal::Terminate,
-            libc::SIGHUP => Signal::Hangup,
-            libc::SIGTSTP => {
-                SUSPEND.store(true, Ordering::SeqCst);
-                return;
-            }
-            _ => return,
-        };
-        record(ending);
-        secret_protection_core::restore_terminal_on_signal();
+        keeping_errno(|| {
+            let ending = match number {
+                libc::SIGINT => Signal::Interrupt,
+                libc::SIGQUIT => Signal::Quit,
+                libc::SIGTERM => Signal::Terminate,
+                libc::SIGHUP => Signal::Hangup,
+                libc::SIGTSTP => {
+                    SUSPEND.store(true, Ordering::SeqCst);
+                    return;
+                }
+                _ => return,
+            };
+            record(ending);
+            secret_protection_core::restore_terminal_on_signal();
+            let _passed = pass_on(number);
+        });
     }
 
     /// SIGABRT, which an abort raises: a panic in a build that aborts, an allocation the memory cap
@@ -197,6 +303,13 @@ mod system {
     extern "C" fn on_abort(number: libc::c_int) {
         leave_private_screen_now();
         secret_protection_core::restore_terminal_on_signal();
+        // The command loses this process as it would lose its terminal: it ends too, and puts back
+        // the modes it found, with the echo that this process turned off; the echo comes back
+        // once it has ended.
+        if pass_on(libc::SIGHUP) {
+            wait_for_command_briefly();
+        }
+        super::super::console::system::give_echo_back_now();
         // SAFETY: raise takes a signal number; blocked while its handler runs, it waits for it.
         unsafe {
             libc::raise(number);
@@ -334,6 +447,9 @@ mod system {
         // SAFETY: the handler is a function of the program that lives for its whole run.
         unsafe { SetConsoleCtrlHandler(Some(on_event), 1) != 0 }
     }
+
+    /// Nothing: the console's events reach every process attached to it.
+    pub(super) const fn pass_signals_to(_command: Option<u32>) {}
 
     /// Windows has no stop signal.
     pub(super) fn stop() {}
