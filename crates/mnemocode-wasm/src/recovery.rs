@@ -443,6 +443,7 @@ pub fn check_backup(
             mode,
             codes,
             dates,
+            repair: None,
         });
         written_finding(&backup, &written_dates, |written| check.check(written))
     })

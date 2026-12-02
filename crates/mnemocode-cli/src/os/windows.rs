@@ -1,5 +1,7 @@
-//! What MnemoCode itself does on Windows at start (protections.md): a job memory limit, read back.
-//! Crash reports without the heap, the DLL search and the other policies are
+//! What MnemoCode itself does on Windows (protections.md): a job memory limit at start, read back;
+//! a low integrity label on each folder made for the outputs, where alone the isolated parent,
+//! lowered to low integrity, may make files; and the check that a path the worker names lies on a
+//! local drive. Crash reports without the heap, the DLL search and the other policies are
 //! secret-protection-core's, at its isolation.
 
 #![allow(
@@ -8,16 +10,33 @@
               functions (RUST-07: the CLI's os module only)"
 )]
 
+use std::ffi::OsStr;
+use std::io;
 use std::mem::size_of;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Component, Path, Prefix};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_INVALID_DATA, GetLastError, HANDLE, LocalFree,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1, SE_FILE_OBJECT,
+    SetNamedSecurityInfoW,
+};
+use windows_sys::Win32::Security::{
+    ACL, GetSecurityDescriptorSacl, LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+};
+use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     QueryInformationJobObject, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::WindowsProgramming::{
+    DRIVE_CDROM, DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE,
+};
 
 use super::protect::{MEMORY_CAP_BYTES, Protection};
 
@@ -31,6 +50,115 @@ pub(super) fn start(protection: &mut Protection) {
         ));
         Ok(())
     });
+}
+
+/// Labels the new folder `path` low integrity, inherited by what is made in it (`OICI`), with no
+/// writing up: the isolation lowers the parent to low integrity, which may make files only where
+/// such a label allows, as Landlock grants the new folders on Linux. A low process of the account
+/// may change what lies there.
+pub(super) fn label_low(path: &Path) -> io::Result<()> {
+    let label: Vec<u16> = "S:(ML;OICI;NW;;;LW)".encode_utf16().chain([0]).collect();
+    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    // SAFETY: the string is NUL-terminated and lives for the call, which writes a descriptor that
+    // LocalFree frees below.
+    let made = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            label.as_ptr(),
+            SDDL_REVISION_1,
+            &raw mut descriptor,
+            ptr::null_mut(),
+        )
+    };
+    if made == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let (mut present, mut defaulted) = (0, 0);
+    let mut sacl: *mut ACL = ptr::null_mut();
+    // SAFETY: the descriptor came from the call above; the outputs live for the call.
+    let found = unsafe {
+        GetSecurityDescriptorSacl(
+            descriptor,
+            &raw mut present,
+            &raw mut sacl,
+            &raw mut defaulted,
+        )
+    } != 0
+        && present != 0;
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let status = if found {
+        // SAFETY: the name is NUL-terminated; the SACL lies in the descriptor, freed only below.
+        unsafe {
+            SetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                LABEL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
+                sacl,
+            )
+        }
+    } else {
+        ERROR_INVALID_DATA
+    };
+    // SAFETY: frees the descriptor ConvertStringSecurityDescriptorToSecurityDescriptorW gave, once.
+    unsafe { LocalFree(descriptor) };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(
+            i32::try_from(status).unwrap_or(i32::MAX),
+        ))
+    }
+}
+
+/// Whether `path`, made absolute against the current folder, lies on a local drive: never a share,
+/// a device, a drive mapped to a share, or a name that Windows gives to a device.
+pub(super) fn on_local_drive(path: &Path) -> bool {
+    let Ok(full) = std::path::absolute(path) else {
+        return false;
+    };
+    let mut parts = full.components();
+    let letter = match parts.next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => letter,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    if parts.any(|part| matches!(part, Component::Normal(name) if device_name(name))) {
+        return false;
+    }
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: a NUL-terminated root path that lives for the call.
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    matches!(
+        kind,
+        DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_CDROM | DRIVE_RAMDISK
+    )
+}
+
+/// Whether `name` is a name Windows gives to a device, with or without an extension: CON, PRN,
+/// AUX, NUL, CONIN$, CONOUT$, COM and LPT with a digit or a superscript one, two or three.
+fn device_name(name: &OsStr) -> bool {
+    let text = name.to_string_lossy().to_uppercase();
+    let stem = text
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ');
+    let numbered = |port: &str| {
+        stem.strip_prefix(port).is_some_and(|rest| {
+            let mut characters = rest.chars();
+            matches!(
+                (characters.next(), characters.next()),
+                (Some('0'..='9' | '¹' | '²' | '³'), None)
+            )
+        })
+    };
+    matches!(stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || numbered("COM")
+        || numbered("LPT")
 }
 
 /// Puts this process into a new job whose process-memory limit is the cap, and reads it back.
@@ -108,4 +236,29 @@ unsafe fn read_job(job: HANDLE, cap: usize, size: u32) -> Result<(), String> {
 fn last_error() -> u32 {
     // SAFETY: GetLastError reads the thread's last error only.
     unsafe { GetLastError() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_worker_names_only_paths_on_local_drives() {
+        // The system drive of Windows' runners.
+        assert!(on_local_drive(Path::new(r"C:\Windows\a.txt")));
+        assert!(on_local_drive(Path::new("relative.txt")));
+        for remote in [
+            r"\\attacker.example\share\x",
+            r"\\?\UNC\attacker.example\share\x",
+            r"\\.\C:\x",
+            r"\\?\GLOBALROOT\Device\x",
+            r"C:\NUL",
+            r"C:\x\com1.txt",
+            r"C:\x\CONOUT$",
+            "C:\\x\\lpt\u{b9}",
+            r"C:\x\aux .txt",
+        ] {
+            assert!(!on_local_drive(Path::new(remote)), "{remote}");
+        }
+    }
 }

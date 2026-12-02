@@ -66,6 +66,8 @@ fn the_cases_of_the_file_hold() {
     damaged[13] = None;
     let repaired = read(&damaged, Mode::Direct, 12, Redundancy::Three).unwrap();
     assert_eq!((repaired.replaced, repaired.filled), (vec![2], vec![13]));
+    // The repair word that could not be read is rebuilt as the file has it.
+    assert_eq!(&*repaired.filled_codes, &[0x532]);
     assert_eq!(&*repaired.stored, stored.as_slice());
     let seedshift = indexes(&first["seedshift"]);
     let written: Vec<Option<u16>> = stored

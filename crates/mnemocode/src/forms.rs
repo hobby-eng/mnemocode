@@ -16,7 +16,7 @@ use crate::bip39::phrase::{
 use crate::bip39::sizes::{SizesError, check_word_count, check_word_indexes};
 use crate::bip39::table::{english, index_of_english, index_of_unicode, unicode_code};
 use crate::refusal::Refusal;
-use crate::secret::SecretText;
+use crate::secret::{SecretText, SecretVec};
 use crate::text::codes::{UNICODE_CODE_DIGITS, code_tokens, compact_code, elements_fit, hex_units};
 use crate::text::pieces::text_pieces;
 use colors::{
@@ -234,10 +234,22 @@ impl Form {
     }
 
     /// The codes of `indexes`, one a word, apart in this form: those of a backup with repair words,
-    /// which make no phrase. `None` for the forms in colours, whose codes are no words.
+    /// which make no phrase. `None` for the forms in colours, whose codes are no words, and for an
+    /// index the list does not have.
     pub fn word_codes(self, indexes: &[u16]) -> Option<SecretText> {
-        let word = |index: u16| english().get(usize::from(index)).copied().unwrap_or("?");
-        let codes: Vec<String> = match self {
+        if indexes
+            .iter()
+            .any(|index| usize::from(*index) >= english().len())
+        {
+            return None;
+        }
+        let word = |index: u16| {
+            english()
+                .get(usize::from(index))
+                .copied()
+                .unwrap_or_default()
+        };
+        let codes: zeroize::Zeroizing<Vec<String>> = zeroize::Zeroizing::new(match self {
             Self::English => indexes
                 .iter()
                 .map(|&index| word(index).to_owned())
@@ -251,42 +263,42 @@ impl Form {
                 .map(|&index| unicode_code(usize::from(index)))
                 .collect(),
             Self::ColorsUnicode | Self::Colors => return None,
-        };
-        Some(SecretText::copy_of("codes", &codes.join(" ")))
+        });
+        let joined = zeroize::Zeroizing::new(codes.join(" "));
+        Some(SecretText::copy_of("codes", &joined))
     }
 
     /// The codes of `text` place by place, one a word, `None` for a `?` written in place of a code
     /// that cannot be read: the codes of a backup with repair words. Unicode codes may be run
     /// together, a `?` standing for a whole code. Refused for the forms in colours and for a code
     /// that is no word, named by its place.
-    pub fn places(self, text: &str) -> Result<Vec<Option<u16>>, FormError> {
-        let tokens: Vec<String> = match self {
-            Self::English | Self::Indexes => text.split_whitespace().map(str::to_owned).collect(),
+    pub fn places(self, text: &str) -> Result<SecretVec<Option<u16>>, FormError> {
+        // Split as the form's other readers split it; the working copies are wiped.
+        let tokens: zeroize::Zeroizing<Vec<String>> = zeroize::Zeroizing::new(match self {
+            Self::English => english_tokens(text),
+            Self::Indexes => code_tokens(text),
             Self::Unicode => unicode_places(text)?,
             Self::ColorsUnicode | Self::Colors => return Err(FormError::Unsupported),
-        };
-        tokens
-            .iter()
-            .enumerate()
-            .map(|(place, token)| {
-                if token == "?" {
-                    return Ok(None);
-                }
+        });
+        let mut places = SecretVec::with_capacity(tokens.len());
+        for (place, token) in tokens.iter().enumerate() {
+            let index = if token == "?" {
+                None
+            } else {
                 let index = match self {
-                    Self::English => match english_tokens(token).as_slice() {
-                        [word] => index_of_english(word),
-                        _ => None,
+                    Self::English => {
+                        index_of_english(token).ok_or(PhraseError::UnknownWord(place + 1))
                     }
-                    .ok_or(PhraseError::UnknownWord(place + 1)),
                     Self::Indexes => word_index_of_number(token),
-                    _ => index_of_unicode(&token.to_uppercase())
-                        .ok_or(PhraseError::UnicodeNotWord(place + 1)),
-                };
-                index
-                    .map(|index| Some(u16::try_from(index).unwrap_or(u16::MAX)))
-                    .map_err(FormError::Phrase)
-            })
-            .collect()
+                    _ => index_of_unicode(token).ok_or(PhraseError::UnicodeNotWord(place + 1)),
+                }
+                .map_err(FormError::Phrase)?;
+                Some(u16::try_from(index).unwrap_or(u16::MAX))
+            };
+            // Room for every place was taken above.
+            let _kept = places.push(index);
+        }
+        Ok(places)
     }
 
     /// The form of one code a word that reads all of `text`, with `?` for codes that cannot be read:
@@ -447,8 +459,8 @@ impl Form {
 /// Unicode codes of four hexadecimal digits, apart or run together, and `?` for a whole code that
 /// cannot be read; white space between them is left out.
 fn unicode_places(text: &str) -> Result<Vec<String>, FormError> {
-    let mut tokens = Vec::new();
-    let mut code = String::new();
+    let mut tokens = zeroize::Zeroizing::new(Vec::new());
+    let mut code = zeroize::Zeroizing::new(String::new());
     for character in text.chars() {
         if character.is_whitespace() && code.is_empty() {
             continue;
@@ -456,16 +468,16 @@ fn unicode_places(text: &str) -> Result<Vec<String>, FormError> {
         if character == '?' && code.is_empty() {
             tokens.push("?".to_owned());
         } else if character.is_ascii_hexdigit() {
-            code.push(character);
+            code.push(character.to_ascii_uppercase());
             if code.len() == UNICODE_CODE_DIGITS {
-                tokens.push(std::mem::take(&mut code));
+                tokens.push(std::mem::take(&mut *code));
             }
         } else {
             return Err(FormError::Phrase(PhraseError::UnicodeCodes));
         }
     }
     if code.is_empty() {
-        Ok(tokens)
+        Ok(std::mem::take(&mut *tokens))
     } else {
         Err(FormError::Phrase(PhraseError::UnicodeCodes))
     }
@@ -487,9 +499,15 @@ mod tests {
         assert_eq!(Form::of_places("? ?"), None);
         assert_eq!(Form::of_places("#1EAB91"), None);
         assert_eq!(
-            Form::Unicode.places("7684?5728").unwrap(),
-            [Some(0), None, Some(3)]
+            &*Form::Unicode.places("7684?5728").unwrap(),
+            &[Some(0), None, Some(3)]
         );
+        // Lower-case codes, and an index the list does not have, which writes nothing.
+        assert_eq!(
+            &*Form::Unicode.places("7684 4e00").unwrap(),
+            &[Some(0), Some(1)]
+        );
+        assert_eq!(Form::English.word_codes(&[0, 2048]), None);
     }
 
     #[test]

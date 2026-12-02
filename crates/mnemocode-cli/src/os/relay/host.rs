@@ -13,16 +13,29 @@ use super::super::files::{self, FileError};
 use super::super::prepared::{self, Left};
 use super::super::protect::{self, Needs, Protection, View};
 use super::calls::{self, EXIT, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
+use super::screen::Screen;
 use super::wire::{In, Out, malformed};
 
 /// The largest call the parent takes from its worker: the largest file it saves, with room.
-const MOST_CALL: usize = 128 * 1024 * 1024;
+pub(super) const MOST_CALL: usize = 128 * 1024 * 1024;
+
+/// The most terminal modes the parent holds for its worker at once; the program nests two.
+const MOST_MODES: usize = 64;
+
+/// The kinds of file a worker may make: those MnemoCode writes, and names without an extension,
+/// so that a worker taken over cannot plant a script or a program where Windows would run it.
+const FILE_KINDS: [&str; 6] = ["txt", "pdf", "png", "jpg", "jpeg", "age"];
 
 /// How a command run in a worker ended.
 #[derive(Debug)]
 pub(crate) enum WorkerEnd {
-    /// The worker's exit status; it showed its own messages.
-    Exited(u8),
+    /// The worker's exit status; it showed its own messages. What stayed of what was made for the
+    /// command is removed here too, whatever the worker did, and named.
+    Exited {
+        status: u8,
+        left: Vec<PathBuf>,
+        unused: Vec<Left>,
+    },
     /// The worker could not be started as safely as it must: why, in the person's words.
     NotStarted(String),
     /// The worker stopped, or asked for something the relay never does: why, and what stayed of
@@ -40,6 +53,8 @@ pub(super) struct Relay<'a> {
     protection: &'a mut Protection,
     /// The terminal modes saved for the worker, by number; `None` once given back for good.
     modes: Vec<Option<console::system::Saved>>,
+    /// What the worker writes to the console, passed on as the program writes it.
+    screen: Screen,
 }
 
 /// How a run of calls ended.
@@ -66,13 +81,19 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
         worker,
         protection,
         modes: Vec::new(),
+        screen: Screen::default(),
     };
     let ended = relay.serve(Out::default().put(start), false);
     relay.give_back_modes();
     let reason = match ended {
         Ok(Served::Exit(status)) => {
             let _ended = relay.worker.end();
-            return WorkerEnd::Exited(status);
+            console::system::restore();
+            return WorkerEnd::Exited {
+                status,
+                left: files::remove_left(),
+                unused: prepared::remove_unused(),
+            };
         }
         Ok(Served::Written(_)) => malformed().to_string(),
         Err(error) => error.to_string(),
@@ -105,8 +126,9 @@ impl Relay<'_> {
                     input.end()?;
                     return Ok(Served::Written(written));
                 }
-                PUBLISH_FOLDER => self.publish_folder(&mut input)?,
-                EXIT | FOLDER_WRITTEN => return Err(malformed()),
+                // A folder is published whole: none begins inside another.
+                PUBLISH_FOLDER if !in_folder => self.publish_folder(&mut input)?,
+                EXIT | FOLDER_WRITTEN | PUBLISH_FOLDER => return Err(malformed()),
                 tag => calls::run(tag, &mut input, self)?,
             };
         }
@@ -118,7 +140,8 @@ impl Relay<'_> {
     fn publish_folder(&mut self, input: &mut In<'_>) -> io::Result<Out> {
         let (target, prefix, taken): (PathBuf, String, String) = input.get()?;
         input.end()?;
-        if !self.may_fill(&target) {
+        // The staging folder is made beside the target, named from the prefix: one plain name.
+        if !self.may_fill(&target) || !plain_name(&prefix) {
             let refused: Result<PathBuf, FileError> = Err(FileError::System(refused()));
             return Ok(Out::default().put(&refused));
         }
@@ -148,10 +171,20 @@ impl Relay<'_> {
         Ok(Out::default().put(&not_begun))
     }
 
-    /// Holds `saved` for the worker; its number.
-    pub(super) fn hold_mode(&mut self, saved: console::system::Saved) -> u32 {
+    /// Holds `saved` for the worker; its number, or none past the most held, the modes given back.
+    pub(super) fn hold_mode(&mut self, saved: console::system::Saved) -> Option<u32> {
+        if self.modes.len() >= MOST_MODES {
+            console::system::leave_raw(&saved);
+            return None;
+        }
         self.modes.push(Some(saved));
-        u32::try_from(self.modes.len() - 1).unwrap_or(u32::MAX)
+        u32::try_from(self.modes.len() - 1).ok()
+    }
+
+    /// Writes what the worker sends to `stream`, its sequences filtered (screen.rs).
+    pub(super) fn show(&mut self, stream: console::Stream, bytes: &[u8]) -> io::Result<()> {
+        let shown = self.screen.filter(stream, bytes);
+        console::system::write_all(stream, &shown)
     }
 
     /// Gives back the modes saved under `number`; `forget` lets them go after.
@@ -174,18 +207,25 @@ impl Relay<'_> {
         }
     }
 
-    /// Whether the worker may make an empty file or a new folder at `path`: anywhere before the
-    /// isolation, as the command does for its outputs; afterwards only beneath a folder made for
-    /// them, as Landlock allows.
+    /// Whether the worker may make an empty file or a new folder at `path`: anywhere local before
+    /// the isolation, as the command does for its outputs; afterwards only beneath a folder made
+    /// for them, as Landlock allows.
     pub(super) fn may_make(&self, path: &Path) -> bool {
-        !self.protection.entered() || (plain(path) && prepared::beneath_prepared(path))
+        may_make(self.protection.entered(), path)
     }
 
     /// Whether the worker may write what it made into `path`: once the isolation was entered, a
-    /// reserved file or a path beneath a folder made for the outputs.
+    /// reserved file or a path beneath a folder made for the outputs, of a kind MnemoCode writes.
     pub(super) fn may_fill(&self, path: &Path) -> bool {
-        self.protection.entered()
-            && (prepared::is_reserved(path) || (plain(path) && prepared::beneath_prepared(path)))
+        may_fill(self.protection.entered(), path)
+    }
+
+    /// Whether the worker may have the new folder of a task made in `chosen`: before the isolation;
+    /// afterwards the one made there is given back and no other is made.
+    pub(super) fn may_make_task(&self, chosen: &Path, name: &str) -> bool {
+        plain_name(name)
+            && local(chosen)
+            && (!self.protection.entered() || prepared::task_folder_in(chosen).is_some())
     }
 
     /// What protects this process now.
@@ -206,6 +246,50 @@ impl Relay<'_> {
     }
 }
 
+/// [`Relay::may_make`] where the isolation was `entered` or not.
+fn may_make(entered: bool, path: &Path) -> bool {
+    local(path) && (!entered || (plain(path) && prepared::beneath_prepared(path)))
+}
+
+/// [`Relay::may_fill`] where the isolation was `entered` or not.
+fn may_fill(entered: bool, path: &Path) -> bool {
+    entered
+        && local(path)
+        && file_kind(path)
+        && (prepared::is_reserved(path) || (plain(path) && prepared::beneath_prepared(path)))
+}
+
+/// Whether the parent opens `path` for its worker. On Windows only a path on a local drive: a share,
+/// a device or a drive mapped to a share would let this process's network carry what the worker
+/// names, as a host name or a share's request. Elsewhere any.
+pub(super) fn local(path: &Path) -> bool {
+    #[cfg(windows)]
+    return super::super::windows::on_local_drive(path);
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+/// Whether a file named `path` is of a kind the worker may make ([`FILE_KINDS`]).
+pub(super) fn file_kind(path: &Path) -> bool {
+    path.extension().is_none_or(|kind| {
+        FILE_KINDS
+            .iter()
+            .any(|known| kind.eq_ignore_ascii_case(known))
+    })
+}
+
+/// Whether `name` is one plain name: not empty, no separator, no `.` or `..`, nothing absolute.
+fn plain_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(_)), None)
+    ) && !name.contains(['/', '\\', ':'])
+}
+
 /// Whether `path` is absolute and names no `.` or `..`, so that the rules can judge where it is.
 fn plain(path: &Path) -> bool {
     path.is_absolute()
@@ -217,6 +301,15 @@ fn plain(path: &Path) -> bool {
 /// The refusal of a write that the rules do not allow, as the system's own.
 fn refused() -> io::Error {
     io::Error::from(io::ErrorKind::PermissionDenied)
+}
+
+/// The refusal of a file of another kind than MnemoCode writes.
+pub(super) fn refused_kind() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "MnemoCode's sandboxed process saves only .txt, .pdf, .png, .jpg, .jpeg and .age files, \
+         or files without an extension.",
+    )
 }
 
 /// What the worker's isolation must confirm: what this process's own does, with no folder to
@@ -274,17 +367,14 @@ fn not_started(error: &WorkerError) -> String {
 /// What helps when the system refused to start the worker.
 #[cfg(windows)]
 fn denied_start() -> String {
-    let folder = super::super::child::own_program()
-        .ok()
-        .and_then(|program| program.parent().map(Path::to_path_buf))
-        .map_or_else(
-            || "the folder of mnemocode.exe".to_owned(),
-            |folder| format!("\"{}\"", folder.display()),
-        );
+    // The program file alone: a grant on its folder would reach what is saved there later.
+    let program = super::super::child::own_program().map_or_else(
+        |_| "mnemocode.exe".to_owned(),
+        |program| format!("\"{}\"", program.display()),
+    );
     format!(
-        "Windows lets a sandboxed process run only a program in a folder it may read. Let it \
-         read the folder of MnemoCode: icacls {folder} /grant *S-1-15-2-2:(OI)(CI)RX, or move \
-         mnemocode.exe into Program Files."
+        "Windows lets a sandboxed process run only a program it may read. Let it read this one \
+         file: icacls {program} /grant *S-1-15-2-2:RX, or move mnemocode.exe into Program Files."
     )
 }
 
@@ -295,4 +385,76 @@ fn denied_start() -> String {
      any sandbox or container, or let programs watch only their own child processes: sudo sysctl \
      kernel.yama.ptrace_scope=1."
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "the test makes and removes a folder of its own for the rules to judge"
+    )]
+
+    use super::*;
+
+    #[test]
+    fn a_worker_makes_files_only_of_the_kinds_the_program_writes() {
+        for made in [
+            "codes.txt",
+            "cards.PDF",
+            "qr.png",
+            "a.jpg",
+            "b.jpeg",
+            "list.age",
+            "notes",
+        ] {
+            assert!(file_kind(Path::new(made)), "{made}");
+        }
+        for planted in [
+            "update.cmd",
+            "profile.ps1",
+            "a.exe",
+            "link.lnk",
+            "x.cmd.",
+            "x.cmd ",
+            "x.txt:stream",
+            "desktop.ini",
+        ] {
+            assert!(!file_kind(Path::new(planted)), "{planted}");
+        }
+    }
+
+    #[test]
+    fn a_staging_prefix_and_a_task_name_are_one_plain_name() {
+        for name in [".mnemocode-images-", "design-files"] {
+            assert!(plain_name(name), "{name}");
+        }
+        for name in ["", ".", "..", "a/b", r"a\b", "/abs", "C:x", "../up"] {
+            assert!(!plain_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn after_the_isolation_a_worker_writes_only_beneath_what_was_made() {
+        let root =
+            std::env::temp_dir().join(format!("mnemocode-relay-rules-{}", std::process::id()));
+        let _gone = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let made = root.join("outputs");
+        prepared::prepare_folder(&made, None).unwrap();
+        let elsewhere = root.join("elsewhere.txt");
+        // Before the isolation: made anywhere, filled nowhere.
+        assert!(may_make(false, &elsewhere));
+        assert!(!may_fill(false, &made.join("codes.txt")));
+        // After it: made and filled beneath the folder alone, in plain absolute paths, as the
+        // kinds the program writes.
+        assert!(may_make(true, &made.join("sub")));
+        assert!(!may_make(true, &elsewhere));
+        assert!(may_fill(true, &made.join("codes.txt")));
+        assert!(!may_fill(true, &made.join("update.cmd")));
+        assert!(!may_fill(true, &made.join("..").join("elsewhere.txt")));
+        assert!(!may_fill(true, Path::new("outputs/codes.txt")));
+        assert!(!may_fill(true, &elsewhere));
+        let _removed = prepared::remove_unused();
+        let _gone = std::fs::remove_dir_all(&root);
+    }
 }

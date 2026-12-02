@@ -246,6 +246,8 @@ pub struct Repaired {
     pub replaced: Vec<usize>,
     /// The places filled, from 0: their codes were unreadable.
     pub filled: Vec<usize>,
+    /// The codes rebuilt for the places filled, in their order, repair words included.
+    pub filled_codes: SecretVec<u16>,
     /// The places read, of the words and the repair words.
     pub read: usize,
     /// The places read beyond the words, less twice the places replaced: what was left to check the
@@ -347,6 +349,8 @@ pub fn read(
     let filled: Vec<usize> = (0..expected)
         .filter(|place| places[*place].is_none())
         .collect();
+    // Every place that could not be read is rebuilt, repair words included.
+    let mut filled_codes = SecretVec::with_capacity(filled.len());
     let mut stored = SecretVec::with_capacity(words);
     {
         let symbols = bytes
@@ -355,18 +359,20 @@ pub fn read(
             .iter()
             .map(|symbol| symbol.as_slice());
         let shards: Vec<(u16, &[u8])> = points.iter().copied().zip(symbols).collect();
-        let missing: Vec<u16> = (0..words)
-            .filter(|place| places[*place].is_none())
-            .map(|place| place as u16)
-            .collect();
+        let missing: Vec<u16> = filled.iter().map(|place| point(*place, words)).collect();
         let rebuilt = code.rebuild(&shards, &missing).map_err(code_failure)?;
-        let mut rebuilt = rebuilt.iter();
+        for symbol in &rebuilt {
+            // Room for every place filled was taken above.
+            let _kept = filled_codes.push(u16::from_be_bytes([symbol[0], symbol[1]]));
+        }
         for place in 0..words {
             let index = match readable.iter().position(|read| *read == place) {
                 Some(slot) => u16::from_be_bytes([bytes[2 * slot], bytes[2 * slot + 1]]),
-                None => rebuilt
-                    .next()
-                    .map_or(0, |symbol| u16::from_be_bytes([symbol[0], symbol[1]])),
+                None => filled
+                    .iter()
+                    .position(|missing| *missing == place)
+                    .and_then(|at| filled_codes.get(at).copied())
+                    .unwrap_or_default(),
             };
             // Room for every word was taken above.
             let _kept = stored.push(index);
@@ -378,6 +384,7 @@ pub fn read(
         stored,
         replaced,
         filled,
+        filled_codes,
         read,
         margin,
     })

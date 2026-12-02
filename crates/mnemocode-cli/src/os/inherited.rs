@@ -23,7 +23,8 @@ pub(super) fn close(protection: &mut Protection) {
     }
 }
 
-/// Windows gives a started program only the handles it was meant to have.
+/// Windows lists no handles here: those a launcher made inheritable stay open in the parent, which
+/// the worker inherits nothing from (SECURITY.md).
 #[cfg(not(unix))]
 pub(super) const fn close(_protection: &mut Protection) {}
 

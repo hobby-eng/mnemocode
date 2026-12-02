@@ -36,6 +36,15 @@ pub(crate) fn run_own_process(arguments: &[String]) -> io::Result<CommandEnd> {
     wait_for(child).map(command_end)
 }
 
+/// Runs this program again with its own arguments, as a child of this process: the command of the
+/// first program of a session on macOS, which a child can isolate from the terminal.
+pub(crate) fn run_own_command() -> io::Result<CommandEnd> {
+    let child = Command::new(own_program()?)
+        .args(super::env::arguments())
+        .spawn()?;
+    wait_for(child).map(command_end)
+}
+
 /// The end of `child`. An isolated command may signal only itself: when it stops for Ctrl+Z, the
 /// menu stops the rest of the job, so that the shell takes the terminal back, and waits again once
 /// continued.

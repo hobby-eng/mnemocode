@@ -210,7 +210,10 @@ pub(crate) fn read_secret_file(
     if regular_only && !metadata.is_file() {
         return Err(FileError::NotRegular(what));
     }
-    let capacity = usize::try_from(metadata.len()).unwrap_or(limit).min(limit) + 1;
+    let capacity = usize::try_from(metadata.len())
+        .unwrap_or(limit)
+        .min(limit)
+        .saturating_add(1);
     read_bounded(&mut file, capacity, limit, what)
 }
 
@@ -340,7 +343,7 @@ pub(crate) fn read_bounded(
     limit: usize,
     what: &'static str,
 ) -> Result<SecretBytes, FileError> {
-    let mut held = SecretBytes::zeroed(what, capacity.clamp(1, limit + 1));
+    let mut held = SecretBytes::zeroed(what, capacity.clamp(1, limit.saturating_add(1)));
     let mut length = 0;
     loop {
         // An ending signal stops the read, and the command ends with it (main): seen before each
@@ -352,7 +355,8 @@ pub(crate) fn read_bounded(
             if length > limit {
                 return Err(FileError::TooLarge(InputTooLarge::new(what, limit)));
             }
-            let mut larger = SecretBytes::zeroed(what, (length * 2).clamp(1, limit + 1));
+            let larger_length = length.saturating_mul(2).clamp(1, limit.saturating_add(1));
+            let mut larger = SecretBytes::zeroed(what, larger_length);
             if let (Some(target), Some(source)) = (larger.get_mut(..length), held.get(..length)) {
                 target.copy_from_slice(source);
             }

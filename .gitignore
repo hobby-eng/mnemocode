@@ -6,3 +6,8 @@
 docs/audits/*-evidence/
 /release-signing-*/
 /tmp/
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+/docs/audits/*-harnesses/target/

@@ -501,6 +501,7 @@ fn backup_check(tier: Tier) -> Result<(), CheckFailure> {
         mode: Mode::Seedshift,
         codes: Indexes::new(masked_indexes()),
         dates: Dates::new(&[date]),
+        repair: None,
     });
     let wrong_word = MASKED_ENGLISH.replacen("actual", "wool", 1);
     let right = (BackupVerdict::Restores, None, Vec::new());
