@@ -22,6 +22,7 @@
 - A terminal whose keys cannot be read, such as one whose input is set not to wait, ends the command with the reason and asks nothing again, where a list of choices said only "Cancelled.". On Windows a console that does not switch its echo off ends the question too, where its keys were read and shown.
 - On Linux and macOS a command started from a shell that stops on a defect, an allocation past its memory cap or another abort leaves its private screen first, with what it showed, and gives the terminal its settings back. On Windows a defect does the same and gives the console back. The menu, after a command that a signal ended, clears only that command's screen, so its last message stays.
 - On Windows the sandboxed process cannot have a file or folder made in a Startup folder, whose items the next logon opens, nor keep more files made for its results than any command makes; the lists it sends are bounded too.
+- An argument that is not Unicode text is refused by its place, and a start from a folder whose path is not Unicode text is refused too, where either became another name with U+FFFD in it. A home folder whose name is not Unicode text is no longer taken for `~`.
 
 ### Libraries
 
