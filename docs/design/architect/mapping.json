@@ -541,10 +541,10 @@
     },
     {
       "id": "CAP-CLI-SAFE-DISPLAY-TEXT",
-      "crate": "mnemocode",
-      "module": "text",
+      "crate": "mnemocode-cli",
+      "module": "terminal",
       "status": "port",
-      "reason": "The rule (which characters show, and how) is the library's, beside the cell widths, so the CLI needs no Unicode crate and only writes."
+      "reason": "secret-protection-core's displayable shows the same characters as U+FFFD (CORE-10); the CLI and the file names the embroidery finds call it."
     },
     {
       "id": "CAP-CLI-SANDBOX-REPORT",
