@@ -9,11 +9,15 @@
     reason = "the kernel32 calls are system calls that Rust offers only through unsafe foreign \
               functions (RUST-07: the CLI's os module only)"
 )]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the os module reads the environment and resolves the paths it checks (CORE-09)"
+)]
 
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Component, Path, Prefix};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, LocalFree};
@@ -180,6 +184,57 @@ pub(super) fn on_local_drive(path: &Path) -> bool {
     )
 }
 
+/// The Startup folders, whose items the shell opens at each logon: the user's beneath %APPDATA%
+/// and everyone's beneath %ProgramData%, where Windows keeps them unless an administrator moved
+/// them.
+const STARTUP_FOLDERS: [(&str, &str); 2] = [
+    ("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Startup"),
+    (
+        "ProgramData",
+        r"Microsoft\Windows\Start Menu\Programs\StartUp",
+    ),
+];
+
+/// Whether `path` lies in a Startup folder, so that a worker has nothing made where the next logon
+/// opens it (AUD-013). The environment is this process's, which a worker cannot change.
+pub(super) fn in_startup_folder(path: &Path) -> bool {
+    let folders: Vec<PathBuf> = STARTUP_FOLDERS
+        .iter()
+        .filter_map(|(variable, rest)| Some(Path::new(&std::env::var_os(variable)?).join(rest)))
+        .collect();
+    in_any_of(path, &folders)
+}
+
+/// Whether `path` lies in one of `folders`, each where it really is: links and short names
+/// resolved from the nearest folder of each that exists, letters compared without case. A folder
+/// that does not exist yet counts where it would be made.
+fn in_any_of(path: &Path, folders: &[PathBuf]) -> bool {
+    let Some(real) = real_location(path) else {
+        return false;
+    };
+    let real = PathBuf::from(real.to_string_lossy().to_lowercase());
+    // Whole names are compared, so that a separator at the end or a longer name decides nothing.
+    folders
+        .iter()
+        .filter_map(|folder| real_location(folder))
+        .any(|folder| real.starts_with(folder.to_string_lossy().to_lowercase()))
+}
+
+/// Where `path` really lies: its nearest folder that exists, resolved, and the rest of it after.
+fn real_location(path: &Path) -> Option<PathBuf> {
+    let full = std::path::absolute(path).ok()?;
+    full.ancestors().find_map(|folder| {
+        let real = std::fs::canonicalize(folder).ok()?;
+        let rest = full.strip_prefix(folder).ok()?;
+        // Joining an empty rest would end the path with a separator.
+        Some(if rest.as_os_str().is_empty() {
+            real
+        } else {
+            real.join(rest)
+        })
+    })
+}
+
 /// Whether `name` is a name Windows gives to a device, with or without an extension: CON, PRN,
 /// AUX, NUL, CONIN$, CONOUT$, COM and LPT with a digit or a superscript one, two or three.
 fn device_name(name: &OsStr) -> bool {
@@ -201,6 +256,58 @@ fn device_name(name: &OsStr) -> bool {
     matches!(stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || numbered("COM")
         || numbered("LPT")
+}
+
+/// The volume serial number and the 128-bit identifier of what `handle` holds (`FILE_ID_INFO`),
+/// as secret-protection-core tells its folders: no file made at its name since has them, as its
+/// creation time may (NTFS keeps that of a file removed for one made at its name soon after). None
+/// where the file system gives none: its cleanup then leaves it and names it (AUD-017-SEC006).
+pub(super) fn file_id(handle: std::os::windows::io::BorrowedHandle<'_>) -> Option<(u64, u128)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
+    };
+    let size = u32::try_from(size_of::<FILE_ID_INFO>()).ok()?;
+    // SAFETY: an all-zero FILE_ID_INFO is valid; the call fills it.
+    let mut information: FILE_ID_INFO = unsafe { std::mem::zeroed() };
+    // SAFETY: a live handle and a struct of the size given, which lives for the call.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            handle.as_raw_handle(),
+            FileIdInfo,
+            (&raw mut information).cast(),
+            size,
+        )
+    };
+    (read != 0).then(|| {
+        let id = u128::from_le_bytes(information.FileId.Identifier);
+        (information.VolumeSerialNumber, id)
+    })
+}
+
+/// Marks the file `handle` holds to be removed as its last handle closes: that file, whatever name
+/// it has now, never another that a program put at its name since, as a removal by name could
+/// (AUD-017-SEC006). The handle needs the DELETE right.
+pub(super) fn remove_on_close(handle: std::os::windows::io::BorrowedHandle<'_>) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+    let size = u32::try_from(size_of::<FILE_DISPOSITION_INFO>()).map_err(io::Error::other)?;
+    // SAFETY: a live handle and a struct of the size given, which lives for the call.
+    let set = unsafe {
+        SetFileInformationByHandle(
+            handle.as_raw_handle(),
+            FileDispositionInfo,
+            (&raw const disposition).cast(),
+            size,
+        )
+    };
+    if set == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -230,5 +337,34 @@ mod tests {
         ] {
             assert!(!on_local_drive(Path::new(remote)), "{remote}");
         }
+    }
+
+    #[test]
+    fn nothing_is_made_where_a_logon_opens_it() {
+        let root = std::env::temp_dir().join(format!("mnemocode-startup-{}", std::process::id()));
+        let startup = root.join("Startup");
+        std::fs::create_dir_all(&startup).unwrap();
+        std::fs::create_dir_all(root.join("Other")).unwrap();
+        let folders = [startup.clone()];
+        assert!(in_any_of(&startup.join("a.pdf"), &folders));
+        assert!(in_any_of(
+            &root.join("STARTUP").join("x").join("a.pdf"),
+            &folders
+        ));
+        assert!(in_any_of(
+            &root.join("Other").join("..").join("Startup").join("a.pdf"),
+            &folders
+        ));
+        assert!(!in_any_of(&root.join("Other").join("a.pdf"), &folders));
+        assert!(!in_any_of(
+            &root.join("Startup-old").join("a.pdf"),
+            &folders
+        ));
+        // A Startup folder that does not exist counts where it would be made.
+        let missing = root.join("Other").join("Startup");
+        let folders = std::slice::from_ref(&missing);
+        assert!(in_any_of(&missing, folders));
+        assert!(in_any_of(&missing.join("a.pdf"), folders));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

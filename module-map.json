@@ -447,6 +447,7 @@
     "cli.output-paths.writes-closed": "a new name once no folder is open to writing: outputs are made before the seed phrase (CORE-55)",
     "cli.protection.unprotected": "a secret refused: core dumps not off, a tracer, or the isolation of secret-protection-core not confirmed or something left open (CORE-55)",
     "cli.file-system.not-isolated": "a secret about to be read before the isolation held: a defect, refused (CORE-55)",
+    "cli.file-system.too-many-made": "more files and folders asked for the results than any command makes, as only a worker taken over asks: refused (AUD-013)",
     "not-utf8": "TS writes it outside its catalogs",
     "too-large": "TS writes it outside its catalogs",
     "ambiguous-marks": "TS writes it outside its catalogs",

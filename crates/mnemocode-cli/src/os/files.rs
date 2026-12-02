@@ -420,23 +420,35 @@ fn remove_made(folder: &Path, made: &[(PathBuf, Option<Identity>)]) -> io::Resul
     Ok(())
 }
 
-/// What tells a folder from another one made at its path since: its device and inode on Unix,
-/// its creation time on Windows.
+/// What tells a file or folder from another one made at its path since: its device and inode on
+/// Unix, its volume and file identifier on Windows (windows.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Identity(u64, u64);
+pub(super) struct Identity(u64, u128);
 
+/// The [`Identity`] of what lies at `path`, a link itself and not what it points to; none where it
+/// cannot be read, which no cleanup takes for the one made (AUD-017-SEC006).
 pub(super) fn identity_of(path: &Path) -> Option<Identity> {
-    let metadata = fs::symlink_metadata(path).ok()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Some(Identity(metadata.dev(), metadata.ino()))
+        let metadata = fs::symlink_metadata(path).ok()?;
+        Some(Identity(metadata.dev(), u128::from(metadata.ino())))
     }
     #[cfg(windows)]
     {
-        let created = metadata.created().ok()?;
-        let since = created.duration_since(std::time::UNIX_EPOCH).ok()?;
-        Some(Identity(since.as_secs(), u64::from(since.subsec_nanos())))
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        };
+        // Attributes only, a folder too, and a link itself.
+        let held = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+            .ok()?;
+        let (volume, id) = super::windows::file_id(held.as_handle())?;
+        Some(Identity(volume, id))
     }
 }
 
@@ -462,6 +474,8 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
     };
     let mut left = Vec::new();
     for (folder, made) in temporary.drain(..) {
+        // A folder is noted with the identity it was made with; only a staged file's name, noted
+        // before the save makes it, has none, and may hold a copy of the result.
         let still = made.is_none_or(|made| identity_of(&folder) == Some(made));
         if still && remove_any(&folder).is_err() && folder.exists() {
             left.push(folder);
@@ -480,13 +494,22 @@ fn make_staging(prefix: &Path) -> io::Result<PathBuf> {
         let folder = random_name(prefix)?;
         match private_folder(&folder) {
             Ok(()) => {
-                note(&folder, None);
+                note(&folder, Some(made_identity(&folder)?));
                 return Ok(folder);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
     }
+}
+
+/// The identity of the folder just made at `folder`, for its cleanup to tell it from another; one
+/// that cannot be read is removed while empty, and the making fails.
+fn made_identity(folder: &Path) -> io::Result<Identity> {
+    identity_of(folder).ok_or_else(|| {
+        let _removed = fs::remove_dir(folder);
+        io::Error::other("the folder just made could not be told from another one at its name")
+    })
 }
 
 /// Removes the staging `folder` with all it holds, or only when it is `empty`, or the staged file
@@ -578,6 +601,13 @@ pub(super) fn private_file(path: &Path) -> io::Result<File> {
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_WRITE};
+        // The right to remove a reserved file through its handle, not by its name (os::prepared).
+        options.access_mode(FILE_GENERIC_WRITE | DELETE);
     }
     let file = options.open(path)?;
     made_while_filling(path);
@@ -834,8 +864,8 @@ fn publish_folder_if<T>(
             }
             Err(error) => return Err(error.into()),
         }
-        let made = identity_of(target);
-        note(target, made);
+        let made = made_identity(target)?;
+        note(target, Some(made));
         reservation = Some(made);
         move_staged(&staging, target)?;
         forget(target);
@@ -849,7 +879,7 @@ fn publish_folder_if<T>(
         return Err(failure);
     };
     forget(target);
-    let still_own = made.is_none_or(|made| identity_of(target) == Some(made));
+    let still_own = identity_of(target) == Some(made);
     if !still_own || fs::remove_dir_all(target).is_ok() {
         return Err(failure);
     }
@@ -995,6 +1025,31 @@ fn fill_prepared_folder<T>(
 mod tests {
     use super::*;
     use mnemocode::refusal::Refusal;
+
+    /// On Windows a file or folder made again at the name of one removed is told from it, as its
+    /// creation time is not where NTFS gives a file made soon at a removed one's name its time
+    /// (AUD-017-SEC006); what is not there has no identity.
+    #[test]
+    #[cfg(windows)]
+    fn one_made_again_at_a_removed_ones_name_is_another() {
+        in_temporary_folder("mnemocode-identity-", |folder| {
+            let file = folder.join("reserved.txt");
+            drop(private_file(&file).unwrap());
+            let first = identity_of(&file).unwrap();
+            assert_eq!(identity_of(&file), Some(first));
+            fs::remove_file(&file).unwrap();
+            assert_eq!(identity_of(&file), None);
+            drop(private_file(&file).unwrap());
+            assert_ne!(identity_of(&file), Some(first));
+            let inner = folder.join("made");
+            private_folder(&inner).unwrap();
+            let made = made_identity(&inner).unwrap();
+            fs::remove_dir(&inner).unwrap();
+            private_folder(&inner).unwrap();
+            assert_ne!(identity_of(&inner), Some(made));
+        })
+        .unwrap();
+    }
 
     // AUD-012-FUN004: a save into a folder made for it that fails removes what it made there, and
     // leaves what another program put there.

@@ -21,6 +21,7 @@
 - On Linux and macOS the keys of every question come through secret-protection-core's hidden reading of the terminal: it reads the terminal's settings back after it switches them, drops what was typed before, and reads through checked copies of the standard streams. An ending signal puts the terminal back from its handler, before the program's own cleanup.
 - A terminal whose keys cannot be read, such as one whose input is set not to wait, ends the command with the reason and asks nothing again, where a list of choices said only "Cancelled.".
 - On Linux and macOS a command started from a shell that stops on a defect, an allocation past its memory cap or another abort leaves its private screen first, with what it showed, and gives the terminal its settings back. On Windows a defect does the same and gives the console back. The menu, after a command that a signal ended, clears only that command's screen, so its last message stays.
+- On Windows the sandboxed process cannot have a file or folder made in a Startup folder, whose items the next logon opens, nor keep more files made for its results than any command makes; the lists it sends are bounded too.
 
 ### Libraries
 
