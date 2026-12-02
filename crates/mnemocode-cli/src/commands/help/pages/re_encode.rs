@@ -101,7 +101,7 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
         },
         HelpGroup {
             heading: "The new backup (else --ask-secrets asks for it first):",
-            options: &[RUN_6],
+            options: &[RUN_6, &[&super::options::REPAIR]],
         },
         RESULT_GROUP,
         CARDS_GROUP,
@@ -117,6 +117,14 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
         },
     ],
     asks: Some(&[
+        (
+            "New backup",
+            "first: form, Seedshift, shares, where it goes, cards and heirs, unless options of the new backup give it",
+        ),
+        (
+            "New dates",
+            "right after where it goes, one line, such as 23-09-2026 08-08-1988; none in direct mode",
+        ),
         ("Old backup", "unless --input-file or --qr-file gives it"),
         (
             "Format",
@@ -134,14 +142,6 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
         (
             "Confirmation",
             "whether you recognise the seed phrase, or the wallet to compare it with, unless --recognised or a wallet option answers it",
-        ),
-        (
-            "New backup",
-            "form, Seedshift, shares, where it goes, cards and heirs, unless options of the new backup give it",
-        ),
-        (
-            "New dates",
-            "one line, such as 23-09-2026 08-08-1988; none in direct mode",
         ),
         (
             "Backup check",

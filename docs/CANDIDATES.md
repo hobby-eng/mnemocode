@@ -86,7 +86,7 @@ X25519 is not post-quantum: a file kept today could be opened by a large quantum
 
 With `--ask-secrets` and no key or passphrase file, MnemoCode asks for the candidate-list encryption passphrase twice before searching. Both prompts distinguish it from the BIP39 passphrase. Short or mismatching answers are explained and asked again; cancellation stops the operation.
 
-When `recover-word` offers a list after a long result, including a pattern read with `--mnemonic-file`, it asks for the chosen passphrase in the same way before rerunning the search for that list. If saving fails, you can retry, change the filename or skip saving; the candidates remain on screen.
+When `recover-word` offers a list after a long result, which it does where a list was allowed before the words, including for a pattern read with `--mnemonic-file`, it asks for the chosen passphrase in the same way before rerunning the search for that list. If saving fails, you can retry, change the filename or skip saving; the candidates remain on screen.
 
 The [library guide](LIBRARY.md#candidate-list-encryption) describes encryption initialization, session identities and protection selection. A plaintext file is written only on explicit request (`--plaintext-candidates`), with a warning; a reader decides whether to permit plaintext import.
 

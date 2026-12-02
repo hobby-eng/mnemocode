@@ -5,14 +5,16 @@ never enters GitHub Actions.
 
 ## Release notes
 
-Write `docs/releases/v<version>.md`. It becomes the text of the release; a tag without it stops the
-release workflow before anything is built. In `CHANGELOG.md`, the version's heading loses its
-`(unreleased)`.
+Write `docs/releases/v<version>.md`. It becomes the text of the release; a tag without it fails the
+canonical build at once, and no draft is made. In `CHANGELOG.md`, the `Unreleased` heading becomes
+the version, as `## 0.3.0`.
 
 ## Version
 
 Set the version in the workspace's `Cargo.toml` and run `cargo update --workspace`, so that
-`Cargo.lock` follows it.
+`Cargo.lock` follows it. Replace the previous version where the documents write it by hand: README.md,
+docs/CLI.md and the placeholders of `.github/ISSUE_TEMPLATE/bug_report.yml`. Add the new release
+notes to the table of docs/README.md.
 
 ## Checks before the tag
 

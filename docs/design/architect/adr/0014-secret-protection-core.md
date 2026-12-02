@@ -76,7 +76,8 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   person's, but after the isolation it can write only into the outputs made before it: those the
   person's answers name. A worker taken over before the isolation, through what it reads first (a
   picture's header, a folder's listing), decides when the isolation comes, can reserve files of those
-  kinds and make new folders anywhere local, and fills the files after the isolation: their names
+  kinds and make new folders on any local drive the account may write, except the Startup folders
+  under %APPDATA% and %ProgramData%, and no more than any command makes, and fills the files after the isolation: their names
   and contents can carry what it learned. The parent
   cannot tell an output the person named from one the worker chose. The worker can show any text on
   the console, a question of its own included.

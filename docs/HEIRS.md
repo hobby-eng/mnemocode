@@ -37,7 +37,7 @@ Then disconnect the computer from the internet: unplug the cable and turn off Wi
 
 After verifying the download, the first start may need another step because the file is not from an app store:
 
-- **Windows** may show "Windows protected your PC". Choose "More info", then "Run anyway".
+- **Windows** may show "Windows protected your PC". Choose "More info", then "Run anyway". Unless the file is in Program Files, Windows also needs it allowed once: in a Command Prompt, `icacls` followed by the file's path in quotes and `/grant *S-1-15-2-2:RX`. Until then every command that reads a secret stops and names this step. Allow the file, not its folder.
 - **macOS** may say that it cannot check the file. Open System Settings, then Privacy & Security, and choose "Open Anyway" next to MnemoCode.
 - **Linux** needs the file to be marked as a program first: in a terminal, `chmod +x` followed by the file name.
 
