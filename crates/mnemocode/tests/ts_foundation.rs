@@ -15,7 +15,7 @@ use mnemocode::text::codes::{
     apart_hex_units, code_tokens, compact_code, complete_hex_units, fits_pattern, hex_code_point,
     hex_units, joined_hex_units, unspaced_code, with_joined_marks_hint,
 };
-use mnemocode::text::display::is_unsafe;
+use mnemocode::text::displayable;
 use mnemocode::text::hex::{bytes_of_hex, hex_of_bytes};
 use mnemocode::text::limits::{InputTooLarge, MEBIBYTE, limit_name};
 use mnemocode::text::numbers::{WholeRange, integer_refusal, typed_whole_number, whole_number_of};
@@ -74,7 +74,10 @@ fn white_space_and_safe_display_match_over_every_scalar_value() {
     );
     let trimmed = points_where(|character| trim(&character.to_string()).is_empty());
     assert_eq!(trimmed, points(&recorded["whiteSpaceTrimmed"]));
-    assert_eq!(points_where(is_unsafe), points(&recorded["unsafeDisplay"]));
+    // What secret-protection-core shows as U+FFFD: the characters TS replaced, no more, no fewer.
+    let replaced =
+        points_where(|character| displayable(&character.to_string()) != character.to_string());
+    assert_eq!(replaced, points(&recorded["unsafeDisplay"]));
 }
 
 #[test]
