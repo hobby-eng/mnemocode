@@ -11,6 +11,8 @@ use crate::printed::find;
 
 /// The most bytes a page's private data inflates to.
 const MOST_PRIVATE: usize = 1 << 20;
+/// The most bytes of an application's dictionary: this writer's takes about seventy.
+const MOST_ENTRY: usize = 256;
 
 /// The private data of `application` in a page of `pdf`; none where no page has it or the file is
 /// not as this writer writes it.
@@ -62,8 +64,10 @@ fn private_references<'a>(pdf: &'a [u8], application: &'a str) -> impl Iterator<
             .get(after_key..)?
             .trim_ascii_start()
             .strip_prefix(b"<<")?;
-        let end = find(dictionary, b">>", 0)?;
-        let entry = &dictionary[..end];
+        // The writer's dictionary ends within MOST_ENTRY: a search to the end of the file from
+        // each entry left open took time in the square of the file's length (AUD-013).
+        let window = dictionary.get(..MOST_ENTRY).unwrap_or(dictionary);
+        let entry = &window[..find(window, b">>", 0)?];
         let private = find(entry, b"/Private", 0)? + b"/Private".len();
         if !entry.get(private).is_some_and(|byte| name_delimiter(*byte)) {
             return None;
@@ -163,5 +167,35 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test bounds the reader's time on a file made to make it slow"
+    )]
+    fn entries_left_open_cost_no_search_to_the_end_of_the_file() {
+        let font = UiFont::load();
+        let pages = [Page::new(210.0, 297.0)];
+        let line = b"28:1725 25:2163 57:3275";
+        let written = document_with_piece(&font, &pages, Some((0, "FlossKey", line))).unwrap();
+        // 100,000 entries without an end before the writer's file: a search from each one went
+        // through the rest of the 2.3 MB, about 10^11 comparisons; a bounded one, about 10^7.
+        let mut open = b"%PDF-1.7\n".to_vec();
+        for _ in 0..100_000 {
+            open.extend_from_slice(b"/PieceInfo<</FlossKey<<");
+        }
+        let started = std::time::Instant::now();
+        assert!(private_data(&open, "FlossKey").is_none());
+        let pdf = [open.as_slice(), &written].concat();
+        assert_eq!(&*private_data(&pdf, "FlossKey").unwrap(), line);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        // Entries with an end before the writer's: its data is still found.
+        let mut closed = b"%PDF-1.7\n".to_vec();
+        for _ in 0..1000 {
+            closed.extend_from_slice(b"/PieceInfo<</FlossKey<<>>");
+        }
+        closed.extend_from_slice(&written);
+        assert_eq!(&*private_data(&closed, "FlossKey").unwrap(), line);
     }
 }
