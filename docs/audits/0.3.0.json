@@ -1882,7 +1882,7 @@
           "fuzz/Cargo.lock": "1224d9072f3346a89345a7e00df71e4bcfd8012c104d5241594af998be3d9f4a"
         }
       },
-      "scope": "The difference from `ab36967`, the whole of the fixes: 102 files changed, 3278 insertions(+), 1843 deletions(-); of these, in the crates, `xtask` and `fuzz`: 85 files changed, 3216 insertions(+), 1737 deletions(-). The history from `fd61d48` (origin/main) was rewritten for them: each fix is folded into the commit it corrects, one commit is new (a test that ran a changed copy of the program before the system let it run), and by the owner's decision of 2026-12-02 the AppImage is gone from every commit, which closes AUD-013-BLD003 and BLD004; the signed tag `audits/0.3.0` keeps `ab36967`, every commit the earlier records name, and `564a2ed`, whose test run found AUD-014-FUN001. One independent reviewer read the fixes in three rounds against their findings, looked for the defects they bring and checked them against the coding rules and the documents (CORE-53), read-only; what each round found was fixed before this commit and is recorded in the working journal. The coordinator ran again every check of AUD-013 on this commit, with the dynamic analysis AUD-013 could not run: release-profile tests with the ignored ones, Miri on three models, AddressSanitizer, each fuzz target for 90 seconds, negative controls of the lockfile checks, and a probe that counts the blocks the library's readers free unwiped. The unchanged code keeps AUD-013's review.",
+      "scope": "The difference from `ab36967`, the whole of the fixes: 102 files changed, 3278 insertions(+), 1843 deletions(-); of these, in the crates, `xtask` and `fuzz`: 85 files changed, 3216 insertions(+), 1737 deletions(-). The history from `fd61d48` (origin/main) was rewritten for them: each fix is folded into the commit it corrects, one commit is new (a test that ran a changed copy of the program before the system let it run), and since 2026-12-02 the AppImage is gone from every commit, which closes AUD-013-BLD003 and BLD004; the signed tag `audits/0.3.0` keeps `ab36967`, every commit the earlier records name, and `564a2ed`, whose test run found AUD-014-FUN001. One independent reviewer read the fixes in three rounds against their findings, looked for the defects they bring and checked them against the coding rules and the documents (CORE-53), read-only; what each round found was fixed before this commit and is recorded in the working journal. The coordinator ran again every check of AUD-013 on this commit, with the dynamic analysis AUD-013 could not run: release-profile tests with the ignored ones, Miri on three models, AddressSanitizer, each fuzz target for 90 seconds, negative controls of the lockfile checks, and a probe that counts the blocks the library's readers free unwiped. The unchanged code keeps AUD-013's review.",
       "auditKind": "release",
       "releasePhase": "candidate",
       "verdict": "INCOMPLETE",
@@ -1994,8 +1994,8 @@
         {
           "checkId": "CHECK-SEC-002",
           "area": "Secret Vault, CSP, sandbox, and transport",
-          "outcome": "partial",
-          "evidence": "The relay refuses Startup folders and bounds prepared entries; the Windows worker's runs need CI."
+          "outcome": "blocked",
+          "evidence": "The relay refuses Startup folders and bounds prepared entries; the Windows worker's runs need CI. Recorded as partial; blocked since AUD-015-DOC001, as the native part waited for CI."
         },
         {
           "checkId": "CHECK-SEC-003",
@@ -2012,8 +2012,8 @@
         {
           "checkId": "CHECK-SEC-005",
           "area": "Secret lifecycle and exceptional paths",
-          "outcome": "partial",
-          "evidence": "Aborts and signals leave the private screen and give the terminal back on Linux (pty tests); macOS and Windows runs need CI."
+          "outcome": "blocked",
+          "evidence": "Aborts and signals leave the private screen and give the terminal back on Linux (pty tests); macOS and Windows runs need CI. Recorded as partial; blocked since AUD-015-DOC001, as the native part waited for CI."
         },
         {
           "checkId": "CHECK-SEC-006",
@@ -2066,8 +2066,8 @@
         {
           "checkId": "CHECK-FUN-006",
           "area": "Recovery and backup formats",
-          "outcome": "partial",
-          "evidence": "Records, repair words, cards, patterns and shares passed; the macOS menu as a session's first program needs CI (AUD-013-FUN001)."
+          "outcome": "blocked",
+          "evidence": "Records, repair words, cards, patterns and shares passed; the macOS menu as a session's first program needs CI (AUD-013-FUN001). Recorded as partial; blocked since AUD-015-DOC001, as the native part waited for CI."
         },
         {
           "checkId": "CHECK-FUN-007",
@@ -2102,8 +2102,8 @@
         {
           "checkId": "CHECK-API-005",
           "area": "Platform fallbacks and boundary inputs",
-          "outcome": "partial",
-          "evidence": "Arguments and a start folder that are no Unicode text refused; a home folder that is not, not taken for ~; the Windows console's modes need CI."
+          "outcome": "blocked",
+          "evidence": "Arguments and a start folder that are no Unicode text refused; a home folder that is not, not taken for ~; the Windows console's modes need CI. Recorded as partial; blocked since AUD-015-DOC001, as the native part waited for CI."
         },
         {
           "checkId": "CHECK-BLD-001",
@@ -2150,8 +2150,8 @@
         {
           "checkId": "CHECK-UI-003",
           "area": "Secret visibility, help, QR, and accessibility",
-          "outcome": "partial",
-          "evidence": "No secret stays after an abort on Linux; macOS's killed copy needs CI (AUD-013-SEC002)."
+          "outcome": "blocked",
+          "evidence": "No secret stays after an abort on Linux; macOS's killed copy needs CI (AUD-013-SEC002). Recorded as partial; blocked since AUD-015-DOC001, as the native part waited for CI."
         },
         {
           "checkId": "CHECK-ARC-001",
@@ -2210,8 +2210,8 @@
         {
           "checkId": "CHECK-SEC-010",
           "area": "Processes, IPC and the same-user attacker",
-          "outcome": "partial",
-          "evidence": "The worker as an attacker on Linux in test mode; the Windows runs need CI."
+          "outcome": "blocked",
+          "evidence": "The worker as an attacker on Linux in test mode; the Windows runs need CI. Recorded as partial; blocked since AUD-015-DOC001, as the native part waited for CI."
         },
         {
           "checkId": "CHECK-BLD-006",
@@ -2349,8 +2349,8 @@
         },
         {
           "package": "library crates",
-          "target": "x86_64 and i686 Linux",
-          "profile": "Miri; AddressSanitizer",
+          "target": "x86_64-unknown-linux-gnu",
+          "profile": "Miri, strict provenance",
           "features": "default",
           "environment": "nightly-2026-11-13",
           "required": true,
@@ -2359,8 +2359,53 @@
           "link": "passed",
           "run": "passed",
           "runner": "local",
-          "checks": "Miri: 12 of 19 tests per model, 7 unsupported, no undefined behaviour; AddressSanitizer: 515 passed, no report",
-          "evidence": "local evidence miri-x86_64, miri-tree-borrows, miri-i686, asan"
+          "checks": "12 of 19 tests, 7 unsupported, no undefined behaviour",
+          "evidence": "local evidence miri-x86_64"
+        },
+        {
+          "package": "library crates",
+          "target": "x86_64-unknown-linux-gnu",
+          "profile": "Miri, Tree Borrows",
+          "features": "default",
+          "environment": "nightly-2026-11-13",
+          "required": true,
+          "revision": "135b265",
+          "clippy": "passed",
+          "link": "passed",
+          "run": "passed",
+          "runner": "local",
+          "checks": "12 of 19 tests, 7 unsupported, no undefined behaviour",
+          "evidence": "local evidence miri-tree-borrows"
+        },
+        {
+          "package": "library crates",
+          "target": "i686-unknown-linux-gnu",
+          "profile": "Miri",
+          "features": "default",
+          "environment": "nightly-2026-11-13",
+          "required": true,
+          "revision": "135b265",
+          "clippy": "passed",
+          "link": "passed",
+          "run": "passed",
+          "runner": "local",
+          "checks": "12 of 19 tests, 7 unsupported, no undefined behaviour",
+          "evidence": "local evidence miri-i686"
+        },
+        {
+          "package": "library crates",
+          "target": "x86_64-unknown-linux-gnu",
+          "profile": "AddressSanitizer",
+          "features": "default",
+          "environment": "nightly-2026-11-13",
+          "required": true,
+          "revision": "135b265",
+          "clippy": "passed",
+          "link": "passed",
+          "run": "passed",
+          "runner": "local",
+          "checks": "515 passed, no report",
+          "evidence": "local evidence asan"
         },
         {
           "package": "fuzz (7 targets)",
@@ -2379,7 +2424,67 @@
         },
         {
           "package": "release files",
-          "target": "x86_64 and aarch64 Linux, Windows GNU, both macOS",
+          "target": "x86_64-unknown-linux-gnu",
+          "profile": "release",
+          "features": "default",
+          "environment": "release.yml on a tag",
+          "required": true,
+          "revision": "135b265",
+          "clippy": "passed",
+          "link": "not-run",
+          "run": "not-run",
+          "runner": null,
+          "checks": "built and run on their systems by the release workflow only",
+          "evidence": "gap: built and run on their systems by the release workflow only"
+        },
+        {
+          "package": "release files",
+          "target": "aarch64-unknown-linux-gnu",
+          "profile": "release",
+          "features": "default",
+          "environment": "release.yml on a tag",
+          "required": true,
+          "revision": "135b265",
+          "clippy": "passed",
+          "link": "not-run",
+          "run": "not-run",
+          "runner": null,
+          "checks": "built and run on their systems by the release workflow only",
+          "evidence": "gap: built and run on their systems by the release workflow only"
+        },
+        {
+          "package": "release files",
+          "target": "x86_64-pc-windows-gnu",
+          "profile": "release",
+          "features": "default",
+          "environment": "release.yml on a tag",
+          "required": true,
+          "revision": "135b265",
+          "clippy": "passed",
+          "link": "not-run",
+          "run": "not-run",
+          "runner": null,
+          "checks": "built and run on their systems by the release workflow only",
+          "evidence": "gap: built and run on their systems by the release workflow only"
+        },
+        {
+          "package": "release files",
+          "target": "x86_64-apple-darwin",
+          "profile": "release",
+          "features": "default",
+          "environment": "release.yml on a tag",
+          "required": true,
+          "revision": "135b265",
+          "clippy": "passed",
+          "link": "not-run",
+          "run": "not-run",
+          "runner": null,
+          "checks": "built and run on their systems by the release workflow only",
+          "evidence": "gap: built and run on their systems by the release workflow only"
+        },
+        {
+          "package": "release files",
+          "target": "aarch64-apple-darwin",
           "profile": "release",
           "features": "default",
           "environment": "release.yml on a tag",
@@ -2439,7 +2544,7 @@
           "status": "verified",
           "fixCommit": null,
           "verificationCommit": "135b265",
-          "evidence": "The AppImage is gone (owner, 2026-12-02): no job, xtask command or file of it is left, publish needs no such job, and a_draft_holds_exactly_the_files_of_a_release (eleven files) passed."
+          "evidence": "The AppImage is gone (2026-12-02): no job, xtask command or file of it is left, publish needs no such job, and a_draft_holds_exactly_the_files_of_a_release (eleven files) passed."
         },
         {
           "id": "AUD-013-BLD004",
@@ -2698,7 +2803,7 @@
           "status": "verified",
           "fixCommit": "971d78c",
           "verificationCommit": "135b265",
-          "evidence": "Read at ab36967; the AppImage was removed afterwards (owner, 2026-12-02), and at the AUD-014 commit the release guide names the eleven files a release has, the README no AppImage."
+          "evidence": "Read at ab36967; the AppImage was removed afterwards (2026-12-02), and at the AUD-014 commit the release guide names the eleven files a release has, the README no AppImage."
         },
         {
           "id": "AUD-011-DOC003",
@@ -3114,7 +3219,7 @@
           "findingId": null
         }
       ],
-      "limitations": "What the evidence shows: on Linux x86-64 the whole workspace passes its tests in debug and release, the ignored ones included, and the command line's again through the worker; Clippy passes on the five release targets; Miri finds no undefined behaviour in the tests it can run, AddressSanitizer no error, the fuzz targets no crash in 90 seconds each; the library's readers free no unwiped copy of what they read (the probe). What it does not show: native runs on Linux ARM64, Windows and macOS of this commit, which need CI on a pushed commit, and with them the Windows console, worker and Startup checks and the macOS menu as a session's first program; the release workflow's canonical and second builds, which run on a tag; a real Windows console under a person's hands."
+      "limitations": "What the evidence shows: on Linux x86-64 the whole workspace passes its tests in debug and release, the ignored ones included, and the command line's again through the worker; Clippy passes on the five release targets; Miri finds no undefined behaviour in the tests it can run, AddressSanitizer no error, the fuzz targets no crash in 90 seconds each; the library's readers free no unwiped copy of what they read (the probe). What it does not show: native runs on Linux ARM64, Windows and macOS of this commit, which need CI on a pushed commit, and with them the Windows console, worker and Startup checks and the macOS menu as a session's first program; the release workflow's canonical and second builds, which run on a tag; a real Windows console under a person's hands. Corrected on 2026-12-03 without a change to what ran or to its counts: six coverage outcomes recorded as partial are blocked, as the native part of each waited for CI, and the rows of Miri, AddressSanitizer and the release files are split by target and tool (AUD-015-DOC001); the record no longer names who made a decision (AUD-015-DOC002)."
     },
     {
       "auditId": "AUD-015",
@@ -8501,7 +8606,7 @@
         "971d78c"
       ],
       "verificationCommit": "135b265",
-      "evidence": "Read at ab36967; the AppImage was removed afterwards (owner, 2026-12-02), and at the AUD-014 commit the release guide names the eleven files a release has, the README no AppImage.",
+      "evidence": "Read at ab36967; the AppImage was removed afterwards (2026-12-02), and at the AUD-014 commit the release guide names the eleven files a release has, the README no AppImage.",
       "relatedIds": []
     },
     {
@@ -8923,7 +9028,7 @@
       },
       "fixCommits": [],
       "verificationCommit": "135b265",
-      "evidence": "The AppImage is gone (owner, 2026-12-02): no job, xtask command or file of it is left, publish needs no such job, and a_draft_holds_exactly_the_files_of_a_release (eleven files) passed.",
+      "evidence": "The AppImage is gone (2026-12-02): no job, xtask command or file of it is left, publish needs no such job, and a_draft_holds_exactly_the_files_of_a_release (eleven files) passed.",
       "relatedIds": []
     },
     {
@@ -9233,7 +9338,7 @@
       },
       "fixCommits": [],
       "verificationCommit": null,
-      "evidence": "Needs secret-protection-core 0.4.0 (the owner's rule of 2026-12-02: what needs a new release of that crate goes to the next version). The pty test waits for the question's keys before its Ctrl+C.",
+      "evidence": "Needs secret-protection-core 0.4.0 (the project's rule of 2026-12-02: what needs a new release of that crate goes to the next version). The pty test waits for the question's keys before its Ctrl+C.",
       "relatedIds": []
     },
     {
