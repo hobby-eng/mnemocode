@@ -9,11 +9,15 @@
     reason = "the kernel32 calls are system calls that Rust offers only through unsafe foreign \
               functions (RUST-07: the CLI's os module only)"
 )]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the os module reads the environment and resolves the paths it checks (CORE-09)"
+)]
 
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Component, Path, Prefix};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, LocalFree};
@@ -180,6 +184,54 @@ pub(super) fn on_local_drive(path: &Path) -> bool {
     )
 }
 
+/// The Startup folders, whose items the shell opens at each logon: the user's beneath %APPDATA%
+/// and everyone's beneath %ProgramData%, where Windows keeps them unless an administrator moved
+/// them.
+const STARTUP_FOLDERS: [(&str, &str); 2] = [
+    ("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Startup"),
+    (
+        "ProgramData",
+        r"Microsoft\Windows\Start Menu\Programs\StartUp",
+    ),
+];
+
+/// Whether `path` lies in a Startup folder, so that a worker has nothing made where the next logon
+/// opens it (AUD-013). The environment is this process's, which a worker cannot change.
+pub(super) fn in_startup_folder(path: &Path) -> bool {
+    let folders: Vec<PathBuf> = STARTUP_FOLDERS
+        .iter()
+        .filter_map(|(variable, rest)| Some(Path::new(&std::env::var_os(variable)?).join(rest)))
+        .collect();
+    in_any_of(path, &folders)
+}
+
+/// Whether `path` lies in one of `folders`, each where it really is: links and short names
+/// resolved from the nearest folder of each that exists, letters compared without case. A folder
+/// that does not exist yet counts where it would be made.
+fn in_any_of(path: &Path, folders: &[PathBuf]) -> bool {
+    let Some(real) = real_location(path) else {
+        return false;
+    };
+    let real = real.to_string_lossy().to_lowercase();
+    folders
+        .iter()
+        .filter_map(|folder| real_location(folder))
+        .any(|folder| {
+            let folder = folder.to_string_lossy().to_lowercase();
+            real.strip_prefix(&folder)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+        })
+}
+
+/// Where `path` really lies: its nearest folder that exists, resolved, and the rest of it after.
+fn real_location(path: &Path) -> Option<PathBuf> {
+    let full = std::path::absolute(path).ok()?;
+    full.ancestors().find_map(|folder| {
+        let real = std::fs::canonicalize(folder).ok()?;
+        Some(real.join(full.strip_prefix(folder).ok()?))
+    })
+}
+
 /// Whether `name` is a name Windows gives to a device, with or without an extension: CON, PRN,
 /// AUX, NUL, CONIN$, CONOUT$, COM and LPT with a digit or a superscript one, two or three.
 fn device_name(name: &OsStr) -> bool {
@@ -230,5 +282,34 @@ mod tests {
         ] {
             assert!(!on_local_drive(Path::new(remote)), "{remote}");
         }
+    }
+
+    #[test]
+    fn nothing_is_made_where_a_logon_opens_it() {
+        let root = std::env::temp_dir().join(format!("mnemocode-startup-{}", std::process::id()));
+        let startup = root.join("Startup");
+        std::fs::create_dir_all(&startup).unwrap();
+        std::fs::create_dir_all(root.join("Other")).unwrap();
+        let folders = [startup.clone()];
+        assert!(in_any_of(&startup.join("a.pdf"), &folders));
+        assert!(in_any_of(
+            &root.join("STARTUP").join("x").join("a.pdf"),
+            &folders
+        ));
+        assert!(in_any_of(
+            &root.join("Other").join("..").join("Startup").join("a.pdf"),
+            &folders
+        ));
+        assert!(!in_any_of(&root.join("Other").join("a.pdf"), &folders));
+        assert!(!in_any_of(
+            &root.join("Startup-old").join("a.pdf"),
+            &folders
+        ));
+        // A Startup folder that does not exist counts where it would be made.
+        let missing = root.join("Other").join("Startup");
+        let folders = std::slice::from_ref(&missing);
+        assert!(in_any_of(&missing, folders));
+        assert!(in_any_of(&missing.join("a.pdf"), folders));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
