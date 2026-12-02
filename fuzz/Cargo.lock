@@ -735,6 +735,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mnemocode-cli"
+version = "0.2.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
+ "mnemocode",
+ "mnemocode-cards",
+ "mnemocode-embroidery",
+ "secret-protection-core",
+ "windows-sys",
+ "zeroize",
+]
+
+[[package]]
 name = "mnemocode-embroidery"
 version = "0.2.0"
 dependencies = [
@@ -754,6 +768,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "mnemocode",
+ "mnemocode-cli",
  "mnemocode-embroidery",
 ]
 

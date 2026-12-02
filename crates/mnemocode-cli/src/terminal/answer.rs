@@ -610,6 +610,52 @@ pub(crate) fn answer_end_row(prompt_width: usize, answer: &str, columns: usize) 
         + placed_after(answer.as_bytes(), 0, answer.len(), start, columns) / columns
 }
 
+/// The edits a person may make, each by its key.
+#[cfg(any(test, fuzzing))]
+const EDITS: [EditKey; 9] = [
+    EditKey::Left,
+    EditKey::Right,
+    EditKey::WordLeft,
+    EditKey::WordRight,
+    EditKey::Home,
+    EditKey::End,
+    EditKey::Delete,
+    EditKey::Previous,
+    EditKey::Other,
+];
+
+/// Edits an answer with `data`: its first byte the limit, then an action and its byte each. The
+/// cursor and the length stay within the answer (the fuzz target `keys`, and the test below).
+#[cfg(any(test, fuzzing))]
+pub(super) fn edit_any(data: &[u8]) {
+    let Some((&limit, actions)) = data.split_first() else {
+        return;
+    };
+    let limit = usize::from(limit % 64) + 1;
+    let mut answer = TypedAnswer::new(limit, false, 0, None);
+    for action in actions.chunks(2) {
+        let kind = action.first().copied().unwrap_or(0);
+        let byte = action.get(1).copied().unwrap_or(0);
+        match kind % 4 {
+            0 => answer.edit(EDITS[usize::from(byte) % EDITS.len()]),
+            1 => {
+                let _handled = answer.control(byte % 32);
+            }
+            2 => {
+                let _handled = answer.control(key::DELETE);
+            }
+            _ => {
+                // Any byte: ASCII, and the bytes of characters of two, three and four.
+                let _inserted = answer.insert(byte);
+            }
+        }
+        assert!(
+            answer.cursor() <= answer.len() && answer.len() <= limit,
+            "an answer edited past its bounds"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,6 +671,28 @@ mod tests {
         assert_eq!(answer_end_row(3, "的", 5), 1);
         assert_eq!(answer_end_row(3, "a", 5), 0);
         assert_eq!(answer_end_row(5, "", 5), 1);
+    }
+
+    // The fuzz target `keys` edits the same way; random keys and bytes edit a hidden answer on
+    // every test run too: no panic, and the cursor and the length stay within the answer and its
+    // limit.
+    #[test]
+    fn any_keys_edit_an_answer_within_its_bounds() {
+        let mut state = 0xD1B5_4A32_D192_ED03_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut data = Vec::new();
+        for round in 0..2_000_u64 {
+            // Limits of 1 to 40 bytes, then 200 actions with their bytes.
+            data.clear();
+            data.push((round % 40) as u8);
+            data.extend((0..400).map(|_| next() as u8));
+            edit_any(&data);
+        }
     }
 
     #[test]

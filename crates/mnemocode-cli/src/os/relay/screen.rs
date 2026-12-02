@@ -211,9 +211,66 @@ fn allowed(body: &[u8], last: u8) -> bool {
             .all(|byte| byte.is_ascii_digit() || *byte == b';')
 }
 
+/// Filters `data` as a worker's writes, cut and sent to the two streams as its first byte says.
+/// What passes holds only what the program writes, so a new filter passes it unchanged, and a
+/// screen given back is down. Nothing may panic (the fuzz target `relay`, and the test below).
+#[cfg(any(test, fuzzing))]
+pub(super) fn filter_any(data: &[u8]) {
+    let Some((&first, rest)) = data.split_first() else {
+        return;
+    };
+    let mut screen = Screen::default();
+    let mut passed = [Vec::new(), Vec::new()];
+    for (index, write) in rest.chunks(usize::from(first % 32) + 1).enumerate() {
+        // Each write to the stream that a bit of the first byte picks; now and then one that failed.
+        let stream = if (first >> (index % 8)) & 1 == 0 {
+            Stream::Output
+        } else {
+            Stream::Error
+        };
+        let shown = screen.filter(stream, write);
+        screen.delivered(stream, &shown, index % 3 != 0);
+        if let Some(all) = passed.get_mut(slot(stream)) {
+            all.extend_from_slice(&shown);
+        }
+    }
+    for (stream, _leave) in screen.left_up() {
+        screen.given_back(stream);
+    }
+    assert!(screen.left_up().is_empty(), "a screen given back stays up");
+    for (stream, all) in [Stream::Output, Stream::Error].into_iter().zip(&passed) {
+        let again = Screen::default().filter(stream, all);
+        assert!(again == *all, "the filter let through what it drops");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The fuzz target `relay` filters the same way; random writes take it on every test run.
+    #[test]
+    fn what_passes_the_filter_passes_it_again() {
+        let mut state = 0x9FB2_1C65_1E98_DF25_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        // Sequences the program writes and those it drops, C1 controls and UTF-8.
+        let alphabet = b"\x1b[]P_\\?1049hlmHJK;0123456789\x07\x9b\x9d\xc2\xe7\x9a\x84a\n";
+        let mut data = Vec::new();
+        for _ in 0..5_000 {
+            data.clear();
+            let length = next() % 200;
+            data.extend((0..length).map(|_| match next() % 4 {
+                0 => next() as u8,
+                _ => alphabet[(next() % alphabet.len() as u64) as usize],
+            }));
+            filter_any(&data);
+        }
+    }
 
     fn shown(bytes: &[u8]) -> Vec<u8> {
         Screen::default().filter(Stream::Output, bytes)
