@@ -259,6 +259,8 @@
         "gate",
         "commands",
         "menu",
+        "fuzzing",
+        "lib",
         "main"
       ],
       "devDependencies": [

@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "=0.4.13"
 mnemocode = { path = "../crates/mnemocode" }
 mnemocode-embroidery = { path = "../crates/mnemocode-embroidery", features = ["sskr"] }
+mnemocode-cli = { path = "../crates/mnemocode-cli" }
 
 # Every reader of typed or pasted text: phrases, codes, records, shares, dates, legends.
 [[bin]]
@@ -48,6 +49,22 @@ bench = false
 [[bin]]
 name = "repair"
 path = "fuzz_targets/repair.rs"
+test = false
+doc = false
+bench = false
+
+# The command line's key reader and line editor: the bytes a terminal sends.
+[[bin]]
+name = "keys"
+path = "fuzz_targets/keys.rs"
+test = false
+doc = false
+bench = false
+
+# The command line's relay: every message a worker may send its parent, and the parent's answers.
+[[bin]]
+name = "relay"
+path = "fuzz_targets/relay.rs"
 test = false
 doc = false
 bench = false

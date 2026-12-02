@@ -192,3 +192,111 @@ fn edit(
     answer.move_to_end();
     Ok(Ok(None))
 }
+
+/// Reads `data` as a terminal sends keys, through every reader of keys: its first byte picks the
+/// readers in turn, the rest are bursts, each a length byte and that many bytes. Nothing may panic,
+/// and each reader takes a byte, so the reading ends (the fuzz target `keys`, and the test below).
+#[cfg(any(test, fuzzing))]
+pub(super) fn read_any(data: &[u8]) {
+    let Some((&first, mut rest)) = data.split_first() else {
+        return;
+    };
+    let mut bursts = Vec::new();
+    while let Some((&length, after)) = rest.split_first() {
+        let (burst, after) = after.split_at(usize::from(length).min(after.len()));
+        bursts.push(burst.to_vec());
+        rest = after;
+    }
+    let mut keys = Keys::of_bursts(bursts);
+    if first & 0x80 != 0 {
+        keys.only_escape_leaves();
+    }
+    let _ended = read_all(&mut keys, first);
+}
+
+/// Reads `keys` to their end, each time with the reader that the next `choice` picks.
+#[cfg(any(test, fuzzing))]
+fn read_all(keys: &mut Keys, mut choice: u8) -> Result<(), Interrupted> {
+    while keys.has_more() {
+        // Every value of a byte comes in turn, whichever it starts from.
+        choice = choice.wrapping_mul(5).wrapping_add(1);
+        match choice % 5 {
+            0 => {
+                let _key = super::keys::read_key(keys)?;
+            }
+            1 => {
+                let options = LineOptions {
+                    echo: false,
+                    limit: usize::from(choice >> 3) + 1,
+                    escape_goes_back: choice & 0x10 != 0,
+                    previous: choice & 0x20 != 0,
+                    prompt_width: 0,
+                    pasted_line_break: [None, Some(key::SPACE), Some(b';')]
+                        .get(usize::from(choice >> 6))
+                        .copied()
+                        .flatten(),
+                    hints: None,
+                };
+                let _line = read_line(keys, &options)?;
+            }
+            2 => {
+                // What follows an Escape, as a visible answer reads its editing keys.
+                if keys.next()?.is_some() {
+                    let _edit = edit_after_escape(keys)?;
+                }
+            }
+            3 => {
+                // A [ or O, or any byte, read as the start of a late sequence.
+                if let Some(introducer) = keys.next()?
+                    && let Err(mut again) = read_late_sequence(keys, introducer)?
+                {
+                    keys.give_back(&mut again);
+                }
+            }
+            _ => {
+                let _byte = keys.next()?;
+                let _cancelled = keys.drop_rest_of_paste();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The fuzz target `keys` reads the same way; random bursts take every reader on every test run.
+    #[test]
+    fn any_keys_end_every_reader_without_a_panic() {
+        let mut state = 0x2545_F491_4F6C_DD1D_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        // The bytes of keys' sequences and of the keys that end or edit a line.
+        let alphabet = b"\x1b[O0123456789;~ABCDFHZ\r\n\x03\x04\x08\x7fq a";
+        let mut data = Vec::new();
+        for _ in 0..3_000 {
+            data.clear();
+            data.push(next() as u8);
+            // Bursts of up to 11 bytes: whole or cut sequences, keys and short pastes.
+            for _ in 0..next() % 40 {
+                let length = (next() % 12) as u8;
+                data.push(length);
+                data.extend((0..length).map(|_| {
+                    // One byte in four is any byte; the others are keys' bytes.
+                    let byte = next() as u8;
+                    if byte.is_multiple_of(4) {
+                        byte
+                    } else {
+                        alphabet[usize::from(byte) % alphabet.len()]
+                    }
+                }));
+            }
+            read_any(&data);
+        }
+    }
+}
