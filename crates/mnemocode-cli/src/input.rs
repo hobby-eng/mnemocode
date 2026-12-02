@@ -435,7 +435,12 @@ pub(crate) fn dropped_path(answer: &str) -> PathBuf {
 }
 
 fn expanded_path(path: &str) -> PathBuf {
-    let home = terminal::environment().home.as_ref();
+    // A home folder whose name is no Unicode text is not taken: every answer is text, which a
+    // lossy copy of that name would turn into another folder; `~` then stays as typed.
+    let home = terminal::environment()
+        .home
+        .as_ref()
+        .filter(|home| home.to_str().is_some());
     match (path, home) {
         ("~", Some(home)) => home.clone(),
         (path, Some(home))
