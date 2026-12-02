@@ -1,6 +1,6 @@
-//! The phrase of a pattern as every front end handles it (ADR 0010): masked with MnemoCode
-//! Seedshift before it is hidden, since the format is public, unless the person chooses the phrase
-//! itself; and a legend line read back as the record that Decode turns into the phrase.
+//! The phrase of a pattern as every front end handles it (ADR 0010): masked with a Seedshift,
+//! MnemoCode's or the Original written with a last word that passes the checksum, before it is
+//! hidden, since the format is public, unless the person chooses the phrase itself; and a legend line read back as the record that Decode turns into the phrase.
 
 use std::fmt;
 
@@ -255,8 +255,9 @@ pub struct LineRecord {
 }
 
 impl LineRecord {
-    /// The record of the phrase: `MNC1:seedshift:indexes:…` for a masked one, which Decode turns
-    /// back into the phrase with the dates, or `MNC1:direct:indexes:…`.
+    /// The word numbers of the phrase the legend holds, with no header: the legend does not say
+    /// whether or how it was masked, so the host gives the mode and any dates when it decodes them
+    /// (AUD-023-DOC001).
     #[must_use]
     pub const fn record(&self) -> &SecretText {
         &self.record

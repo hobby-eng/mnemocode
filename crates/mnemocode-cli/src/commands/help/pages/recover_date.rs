@@ -23,7 +23,7 @@ const OWN_0_6: HelpOption = HelpOption {
     value: Some("MODE"),
     summary: "seedshift or seedshift-legacy",
     details: &[
-        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. Only a record saved by an earlier version, which starts with MNC1, names its mode; a --mode that contradicts it stops the command, and with --ask-secrets MnemoCode offers to read the record as it says or to give it again. See mnemocode help modes.",
+        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. A record names its mode: one that starts with MNC2, as the browser pages write codes with repair words, or with MNC1, as an earlier version saved them; a --mode that contradicts it stops the command, and with --ask-secrets MnemoCode offers to read the record as it says or to give it again. See mnemocode help modes.",
     ],
 };
 const OWN_2_1: HelpOption = HelpOption {

@@ -1,5 +1,10 @@
 # A fresh, protected process for every secret command
 
+Status: accepted, 2026-10-27. The fresh process stands; the operating-system layer and the refusal
+policy are replaced by [ADR 0014](0014-secret-protection-core.md) (2026-11-26): every protection the
+system can give is required before a secret, and writes are granted only beneath folders made new
+for the outputs.
+
 ## Context
 
 Landlock before ABI 8 binds only the calling thread, and no_new_privs, the seccomp filter, the Landlock domain, the Seatbelt profile and the job bind the process for good, so a menu that ran a command in a thread would stay bound by it; mhfe's menu commands run in threads

@@ -416,7 +416,7 @@ pub(super) const INPUT_FILE: HelpOption = HelpOption {
     details: &[
         "A text file of codes up to 64 KiB; a QR code image in PNG; a cross-stitch pattern's PDF, which keeps its legend; or the cards' PDF, PNG or JPEG, which keep a copy of the codes: up to 64 MiB.",
         "A folder is read with the folders inside it, up to 6 levels down, its files ending in .pdf, .png, .jpg or .jpeg, at most 1,024; links are not followed. Every backup and set of shares found is listed: with --ask-secrets you choose one; without it, a folder of several is refused with that list, one backup alone is taken at once, and shares are refused: sskr-combine reads them. Cards of one backup in several files, and shares of one set, are read together; a single file of a share finds the rest of its set in its folder.",
-        "The codes may be in any of the five forms, or a cross-stitch pattern's legend line. Only a record saved by an earlier version, which starts with MNC1, names its mode and form.",
+        "The codes may be in any of the five forms, or a cross-stitch pattern's legend line. A record names its mode and form: one that starts with MNC2, as the browser pages write codes with repair words, which names their words and repair words too, or with MNC1, as an earlier version saved them.",
     ],
 };
 
@@ -425,7 +425,7 @@ pub(super) const QR_FILE: HelpOption = HelpOption {
     value: Some("PNG"),
     summary: "Read the encoded record from a QR code in a PNG image",
     details: &[
-        "The image is read on this computer. It may be up to 16 MiB, 4096 pixels on a side and 2 megapixels, with up to 8 bits per sample. A QR code holds no header, so give --mode for a masked record; without it, --ask-secrets asks how it was masked.",
+        "The image is read on this computer. It may be up to 16 MiB, 4096 pixels on a side and 2 megapixels, with up to 8 bits per sample. A QR code that Encode saves holds the codes without a header, so give --mode for masked codes; without it, --ask-secrets asks how they were masked. A QR code of a record that starts with MNC1 or MNC2 names its mode itself.",
     ],
 };
 

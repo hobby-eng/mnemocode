@@ -21,7 +21,7 @@ const OWN_0_3: HelpOption = HelpOption {
 pub(in super::super) const PAGE: CommandHelp = CommandHelp {
     summary: "Find forgotten words of a phrase",
     about: &[
-        "Put ? in place of each forgotten word, ab* for a word that starts with ab, or rich|rice for one of a few words. MnemoCode tries every combination, up to 16,777,216, and lists those that pass the checksum test: for one forgotten word about 128 in a 12-word phrase, about 8 in 24 words. With one forgotten word each candidate shows the word, its number in the BIP39 list, the checksum bits and the whole phrase. A file or a pipe gets one row for each candidate, and a recovery check marks the matching rows. On a terminal each candidate is a part of its own: every candidate is shown when the list, one row for each, fits on the screen; a longer list shows only the candidates that match the wallet, and without a wallet or a candidate list says how to narrow it and offers to check them against the wallet or to save them as an encrypted list for the Discovery Scanner, also for words read with --mnemonic-file. More than 2,048 candidates are not shown: save them with --candidates-file, or check them against the wallet.",
+        "Put ? in place of each forgotten word, ab* for a word that starts with ab, or rich|rice for one of a few words. MnemoCode tries every combination, up to 16,777,216, and lists those that pass the checksum test: for one forgotten word about 128 in a 12-word phrase, about 8 in 24 words. With one forgotten word each candidate shows the word, its number in the BIP39 list, the checksum bits and the whole phrase. A file or a pipe gets one row for each candidate, and a recovery check marks the matching rows. On a terminal each candidate is a part of its own: every candidate is shown when the list, one row for each, fits on the screen; a longer list shows only the candidates that match the wallet, and without a wallet or a candidate list says how to narrow it and offers to check them against the wallet or, where a list was allowed before the words, to save them as an encrypted list for the Discovery Scanner, also for words read with --mnemonic-file. More than 2,048 candidates are not shown: save them with --candidates-file, or check them against the wallet.",
     ],
     usage: "[OPTIONS] (--ask-secrets | --mnemonic-file <PATH>)",
     groups: &[
@@ -39,6 +39,10 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
         },
     ],
     asks: Some(&[
+        (
+            "List folder",
+            "before the phrase: whether a list may be saved if too many candidates fit to show, and where; not with --candidates-file",
+        ),
         ("Phrase", "with ? in place of each forgotten word"),
         (
             "Wallet",
@@ -46,7 +50,7 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
         ),
         (
             "Candidate list",
-            "where it goes and how it is encrypted, after a search whose candidates do not fit, unless --candidates-file gives one",
+            "its name and how it is encrypted, after a search whose candidates do not fit, where a list was allowed, unless --candidates-file gives one",
         ),
         (
             "List passphrase",

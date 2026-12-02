@@ -23,7 +23,9 @@ intended owner can recover them; do not put them beside a disguised backup if
 that would defeat its purpose. Keep the BIP39 passphrase too, if the wallet uses
 one: dates and the BIP39 passphrase are different things.
 
-A record saved by an earlier version may start with `MNC1:MODE:FORMAT:`; the text
+A record may start with `MNC2:MODE:FORMAT:WORDS+REPAIR:`, as the browser pages write codes
+with repair words, where the text after the fourth colon is the codes of the words and
+then the repair words; or, saved by an earlier version, with `MNC1:MODE:FORMAT:`, where the text
 after the third colon is its payload. A file of codes saved now, a QR code or a
 share does not record the mode or the dates. A valid checksum cannot tell you which dates were used.
 

@@ -99,6 +99,6 @@ capabilities, the parent writing only into what was made for the outputs. Three 
   constant-time where it matters.
 - Printed cards and sheets once printed; the person's storage of shares.
 - Network providers: MnemoCode has no network code; the Discovery Scanner's are wallet-tools'.
-- Measures the platform report rejects, each with its reason in `protections.json` (guard pages,
-  mlockall, RLIMIT_AS, COOP/COEP and others); AppContainer and WIPEONFORK, rejected there, came
+- Measures the platform report rejects, each with its reason in `protections.json` (mlockall,
+  RLIMIT_AS, COOP/COEP and others); AppContainer, guard pages and WIPEONFORK, rejected there, came
   with secret-protection-core (ADR 0014).

@@ -111,7 +111,7 @@ refused as too long; an answer, file or standard input longer than its question'
 TS reads up to 1 MiB, is refused with that limit, a BIP39 passphrase over 4 KiB included, and the
 help names each limit; a missing parent folder of an output file is made before the secret, where
 TS refuses it (ARCHITECTURE.md §5); the Protection line and the self-test name no "no other programs"
-measure, since no program start is denied; the code `export.platform.checked-choice-refused` is not
+measure, since no program start is denied (superseded by ADR 0014: Linux and Windows require it); the code `export.platform.checked-choice-refused` is not
 ported: only a fake `Random` can give a choice past its bound, `SystemRandom` and `BrowserRandom` keep
 `below`'s contract, and CORE-54 leaves no check of it; the output paths are numbered and checked, and
 each missing parent folder made, before a command's own options are read, since the rules on writes
@@ -278,7 +278,7 @@ Decided on 2026-10-27:
   socket filter leaves open. No `execve` denial on Linux or macOS and no limit on child processes
   in the Windows job: filters, Landlock domains, the Seatbelt profile and the job pass to a started
   program, which gains nothing the process lacks; no secret goes to another program
-  (N-NO-SECRET-CHILD).
+  (N-NO-SECRET-CHILD). Superseded by ADR 0014: no other program may start on Linux and Windows.
 - Windows: `x86_64-pc-windows-gnu`, as mhfe, with the KnownDLL import gate (W-DLL-SEARCH): the
   stored list names the KnownDLLs the executable relies on, each confirmed in the \KnownDlls
   directory of the CI's Windows runners; an import outside it, such as std's
@@ -306,7 +306,8 @@ Decided on 2026-11-02:
   vectors of a repair and the codes of cards are wiped on free but not locked (RUST-13; card codes
   have used locked owners since AUD-006, 2026-11-09); the
   progress of a date search of shares counts over every set; the self-test's rows as they are; no
-  note of pdftocairo; recover-word keeps the right to write on its private screen; jpeg-encoder's
+  note of pdftocairo; recover-word keeps the right to write on its private screen (superseded: it asks for the list's
+  folder before the words, and the isolation grants only that folder); jpeg-encoder's
   license text as its upstream writes it; the messages of missing codes and the white space of
   tokens as TS 0.1.0 has them.
 
