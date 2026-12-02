@@ -30,6 +30,14 @@ macro_rules! in_parent {
 }
 pub(super) use in_parent;
 
+/// Reads `data` as every message a worker may send its parent, as the parent's answers and as
+/// what a worker writes to the console, for the fuzz target `relay`.
+#[cfg(fuzzing)]
+pub(crate) fn read_any_relayed(data: &[u8]) {
+    calls::read_any_message(data);
+    screen::filter_any(data);
+}
+
 /// Whether this process is a worker: every os call then goes to the parent.
 pub(crate) fn remote() -> bool {
     worker::active()
