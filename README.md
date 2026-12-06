@@ -1,10 +1,10 @@
 # MnemoCode
 
 [![CI](https://github.com/hobby-eng/mnemocode/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hobby-eng/mnemocode/actions/workflows/ci.yml)
-[![Release](https://github.com/hobby-eng/mnemocode/actions/workflows/release.yml/badge.svg)](https://github.com/hobby-eng/mnemocode/actions/workflows/release.yml)
 [![RustSec audit](https://github.com/hobby-eng/mnemocode/actions/workflows/audit.yml/badge.svg)](https://github.com/hobby-eng/mnemocode/actions/workflows/audit.yml)
 [![Build provenance: GitHub attestations](https://img.shields.io/badge/build%20provenance-GitHub%20attestations-2ea44f)](https://github.com/hobby-eng/mnemocode/attestations)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#provenance-and-license)
+[![Release](https://img.shields.io/github/v/release/hobby-eng/mnemocode)](https://github.com/hobby-eng/mnemocode/releases)
 
 This README describes MnemoCode 0.2.0, the Rust version; its executables are on the [releases page](https://github.com/hobby-eng/mnemocode/releases). Records and shares of earlier versions remain readable.
 
