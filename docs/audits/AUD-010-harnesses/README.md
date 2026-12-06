@@ -1,7 +1,7 @@
 # AUD-010 verification probes
 
 These probes verify MnemoCode's uncommitted remediation on base
-`19addd5583bb011dd34be53a7ce9b5253c346b04`. The [report](../AUD-010-2026-11-18.md)
+`19addd5583bb011dd34be53a7ce9b5253c346b04`. The [report](../0.2.0.md#aud-010)
 records the full source identity; HEAD alone is insufficient to reproduce it.
 All inputs are public: the BIP39 all-zero entropy phrase and fixed test randomness.
 No PDF matrix, full self-test or cloud operation is used.
@@ -70,6 +70,11 @@ CARGO_TARGET_DIR=target/aud008-probes cargo run --locked --offline \
   ../multi-chain-wallet-tools/docs/audit-report.schema.json \
   docs/audits/AUD-010-2026-11-18.json docs/audits/AUD-010-2026-11-18.md
 ```
+
+The report was filed as these two files; it now stands in
+[0.2.0.md](../0.2.0.md#aud-010). The tag `v0.2.0` holds them as filed:
+`git show v0.2.0:docs/audits/AUD-010-2026-11-18.json > docs/audits/AUD-010-2026-11-18.json`,
+and the same for the `.md`.
 
 The validator reuses the frozen duplicate-key reader from AUD-008. It validates
 the canonical schema vocabulary, IDs, references and accidental private paths;
