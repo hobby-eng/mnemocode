@@ -502,34 +502,37 @@ fn written_in_word_codes(text: &str) -> bool {
 /// The Bytewords of a share as written, in lower case: apart at the separators of elements or
 /// dashes, or run together four letters each where a ? stands for a word.
 pub fn byteword_units(text: &str) -> Vec<String> {
-    let lower = text.to_lowercase();
-    let apart: Vec<String> = lower
-        .split(|character: char| {
-            crate::text::space::is_ecmascript_space(character)
-                || matches!(character, ',' | ';' | '-')
-        })
-        .filter(|unit| !unit.is_empty())
-        .map(str::to_owned)
-        .collect();
+    // The share in lower case and run together, wiped; the units go to the caller.
+    let lower = Zeroizing::new(text.to_lowercase());
+    let mut apart: Zeroizing<Vec<String>> = Zeroizing::new(
+        lower
+            .split(|character: char| {
+                crate::text::space::is_ecmascript_space(character)
+                    || matches!(character, ',' | ';' | '-')
+            })
+            .filter(|unit| !unit.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    );
     let known = |unit: &str| unit == "?" || BYTEWORDS.contains(&unit);
     if apart.iter().all(|unit| known(unit)) {
-        return apart;
+        return std::mem::take(&mut *apart);
     }
-    let joined = apart.concat();
-    let mut units = Vec::new();
+    let joined = Zeroizing::new(apart.concat());
+    let mut units = Zeroizing::new(Vec::new());
     let mut rest = joined.as_str();
     while !rest.is_empty() {
         let width = if rest.starts_with('?') { 1 } else { 4 };
         let Some(unit) = rest.get(..width) else {
-            return apart;
+            return std::mem::take(&mut *apart);
         };
         if !known(unit) {
-            return apart;
+            return std::mem::take(&mut *apart);
         }
         units.push(unit.to_owned());
         rest = &rest[width..];
     }
-    units
+    std::mem::take(&mut *units)
 }
 
 /// Bytewords as a list typed words are hinted from: apart at the spacing of elements or dashes, or

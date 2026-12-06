@@ -98,6 +98,36 @@ fn the_menu_passes_an_ending_signal_on_to_its_command() {
     }
 }
 
+// Linux only: /proc names the menu's command the moment it exists.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_signal_as_the_menu_starts_its_command_ends_both_as_it_asks() {
+    // TERM to the menu as soon as its command exists, which sets its handlers only a few
+    // milliseconds later: the command is killed by the signal passed on, and both still end with
+    // its status, and nothing is called stopped.
+    for _ in 0..5 {
+        let mut session = Session::start(PROGRAM, &[]);
+        session.wait_for("Choose an action");
+        session.press("3");
+        session.wait_for("Where is the encoded seed phrase?");
+        session.press("2");
+        session.wait_for("How many words");
+        session.press("1");
+        session.wait_for("Was Seedshift used");
+        let menu = session.process();
+        let children = format!("/proc/{menu}/task/{menu}/children");
+        session.press("1");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while std::fs::read_to_string(&children).is_ok_and(|text| text.trim().is_empty()) {
+            assert!(std::time::Instant::now() < deadline, "no command");
+        }
+        session.signal("TERM");
+        let (status, written) = session.end();
+        assert_eq!(status, 143, "{written}");
+        assert!(!written.contains("stopped unexpectedly"), "{written}");
+    }
+}
+
 #[test]
 fn a_cancelling_signal_to_the_menu_cancels_its_command_and_the_menu_asks_again() {
     for signal in ["INT", "QUIT"] {

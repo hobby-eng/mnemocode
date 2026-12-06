@@ -40,7 +40,7 @@ Other target names and the canonical build are described in [Releasing](RELEASIN
 
 `mnemocode --help` lists commands. `mnemocode <command> --help` describes the options and examples; `-h` gives a short summary. In a source checkout, replace `mnemocode` with `target/release/mnemocode`.
 
-The Encode menu (including Embroidery) asks for the Seedshift version first and for its dates last, after the remaining settings and just before the seed phrase. Choosing no Seedshift skips dates. Dates stay on the private screen and are never added to the command preview. The equivalent `encode --configure --ask-secrets` (optionally `--format`, or `--sskr` as the menu's Split into shares runs it) or `stitch --configure --ask-secrets` asks the same settings. Plain `--ask-secrets` with explicit settings keeps its existing phrase-then-dates order. On Linux, the socket filter is active while paths are being selected; file writes stay open until output preflight, then are restricted to the new folder of the task's files before the dates and the seed phrase are typed. Available protections differ by platform and are reported on the private screen.
+The Encode menu (including Embroidery) asks for the Seedshift version first and for its dates last, after the remaining settings and just before the seed phrase. Choosing no Seedshift skips dates. Dates stay on the private screen and are never added to the command preview. The equivalent `encode --configure --ask-secrets` (optionally `--format`, or `--sskr` as the menu's Split into shares runs it) or `stitch --configure --ask-secrets` asks the same settings. Plain `--ask-secrets` with explicit settings keeps its existing phrase-then-dates order. On Linux and macOS the isolation is entered once, after the paths are chosen and before the dates and the seed phrase are typed: from then on the command has no network and writes only into the new folder of the task's files. Available protections differ by platform and are reported on the private screen.
 
 ## Input files and limits
 
@@ -50,15 +50,15 @@ Escape at a secret-input prompt cancels the current action. When started from th
 
 Control and text-direction characters in displayed paths are replaced with U+FFFD; the actual filesystem names are unchanged. A command preview containing such characters is omitted, with a warning.
 
-An argument that is not Unicode text is refused by its place, and so is a start from a folder whose name is not Unicode text, rather than read as another name.
+An argument that is not Unicode text is refused by its place, and so is a start from a folder whose path is not Unicode text, rather than read as another name. A home folder whose name is not Unicode text is not taken for `~`.
 
 Long private-screen results are paged before the next question. This includes share sets, missing-code candidates, word/date matches and the two phrases of Original Seedshift codes read without their last word. Move with Up/Down or PageUp/PageDown, use Home/End for the first or last page, and press Enter or Escape after copying. The end of the result then remains above the question. Ctrl+C cancels. Redirected output stays complete and has no page controls.
 
-For `recover-word`, a list that fits one candidate per screen row shows every candidate. A longer result shows wallet matches; without a wallet or candidate-list destination, it offers a wallet check or encrypted list for the Discovery Scanner. The offer also applies to patterns read with `--mnemonic-file`. MnemoCode asks for the destination and encryption method, with the passphrase entered privately.
+For `recover-word` at a terminal, MnemoCode first asks, before the words, whether a list of the candidates may be saved if too many fit to show, and in which folder. A list that fits one candidate per screen row shows every candidate. A longer result shows wallet matches; without a wallet or candidate-list destination, it offers a wallet check or, where a list was allowed, an encrypted list for the Discovery Scanner. The offer also applies to patterns read with `--mnemonic-file`. MnemoCode asks for the destination and encryption method, with the passphrase entered privately.
 
 `--mnemonic-file PATH` reads a phrase; `--input-file PATH` reads codes or a record: a text file, a QR image, a cross-stitch pattern's PDF, the files of printed cards, or a folder of them, as [Decode](#decode) describes. The path `-` reads standard input. Decode and date recovery can combine `--input-file` or `--qr-file` with `--ask-secrets`, reading the backup from the file and asking for the remaining private answers.
 
-Decode and Re-encode also accept Shamir shares in any supported form, pasted or read from a text file. Separate shares by newlines or `;`, and use `?` for unreadable codes or digits. Both commands keep every share and use Restore's repair questions.
+On the private screen (`--ask-secrets`), Decode and Re-encode also accept Shamir shares in any supported form, pasted or read from a text file. Separate shares by newlines or `;`, and use `?` for unreadable codes or digits. Both commands keep every share and use Restore's repair questions. Without `--ask-secrets` both refuse shares and point to Restore a seed phrase from Shamir shares, `sskr-combine` on the command line, which reads them.
 
 Re-encode asks about Seedshift and its dates before confirming the original wallet phrase. Forgotten date digits can be searched against an original-wallet fingerprint or address. If several candidates survive, select and confirm one before creating the replacement. A wallet reference cannot replace a share below the threshold or repair an incorrect unmarked code.
 
@@ -156,7 +156,7 @@ A fingerprint is a short filter, not proof of recovery. For real material, the p
 
 The pairs above read saved codes or QR images. Saved codes do not name their mode: give `--mode`, and `--format` when detection is ambiguous. For printed cards with decoys, `--words` limits the real backup to its original phrase length.
 
-A folder is read with the folders inside it. Decode lists every backup and set of shares it finds, with the kind of codes and the files: with `--ask-secrets` you choose one, and without it a folder of several is refused with that list, so give the file of one or narrow the search with `--find all|patterns|qr|cards`. One found alone is read at once. A single file of a share, such as one pattern's PDF, finds the rest of its set in its own folder. Where `--find` names a kind that the folder lacks, a script is refused; with `--ask-secrets` what the folder holds instead is listed, and nothing is read until you choose it. With the word count, the mode and the form given, nothing is asked:
+A folder is read with the folders inside it. Decode lists every backup and set of shares it finds, with the kind of codes and the files: with `--ask-secrets` you choose one, and without it a folder of several is refused with that list, so give the file of one or narrow the search with `--find all|patterns|qr|cards`. One backup found alone is read at once. A set of shares goes to the restore only with `--ask-secrets`; without it Decode refuses it, as one share, and `sskr-combine --share-file` reads it. A single file of a share, such as one pattern's PDF, finds the rest of its set in its own folder. Where `--find` names a kind that the folder lacks, a script is refused; with `--ask-secrets` what the folder holds instead is listed, and nothing is read until you choose it. With the word count, the mode and the form given, nothing is asked:
 
 ```bash
 # A folder searched for printed cards: a 12-word Seedshift backup in colors.
@@ -255,7 +255,7 @@ mnemocode recover-date --input-file output/public-shifted.txt \
   --dates-file output/public-date-patterns.txt --master-fingerprint 73c5da0a
 ```
 
-`recover-word` enumerates checksum-valid candidates and marks wallet matches. For an interactive search, `--ask-secrets` asks for the pattern privately; when a long unfiltered result does not fit, it offers a wallet check or encrypted [candidate list](CANDIDATES.md). Missing backup codes use `decode`, and missing share codes use `sskr-combine` or `sskr-export`; neither has a separate command name.
+`recover-word` enumerates checksum-valid candidates and marks wallet matches. For an interactive search, `--ask-secrets` asks for the pattern privately; when a long unfiltered result does not fit, it offers a wallet check or, if a list was allowed before the words, an encrypted [candidate list](CANDIDATES.md). Missing backup codes use `decode`, and missing share codes use `sskr-combine` or `sskr-export`; neither has a separate command name.
 
 See [date-search limits](#date-search-details) and [wallet-reference options](#wallet-check-examples-and-address-forms).
 
@@ -552,7 +552,7 @@ keep it, in this exact order, or the PDF that holds it", or each share's line be
 
 ## Automatic QR checks
 
-Every generated PNG QR image is decoded and compared with the exact backup or share before it is saved. MnemoCode reports a successful check as `QR code verified`; unreadable or mismatching output is not saved, and on the private screen you can try creating it again, choose another name or skip it. QR matrices are also decoded and compared before they are drawn into PDF or page images, including A4, A5 and A6. These checks cover the generated data and symbol; they do not certify a later printed copy or a camera.
+Every generated PNG QR image is decoded and compared with the exact backup or share before it is saved. MnemoCode reports a successful check as `QR code verified`; unreadable or mismatching output is not saved, and on the private screen you can try creating it again or skip it; a file that was not made before the seed phrase can also take another name. QR matrices are also decoded and compared before they are drawn into PDF or page images, including A4, A5 and A6. These checks cover the generated data and symbol; they do not certify a later printed copy or a camera.
 
 For Shamir shares, `--qr-dir NEW_FOLDER` saves one complete share per PNG, named `share-1-qr.png`, `share-2-qr.png` and so on. It works in every share format without printable cards. All shares are in that folder: separate them for storage. A taken folder name is numbered instead of replaced. `sskr-combine --share-qr PATH` reads the images.
 

@@ -1,14 +1,14 @@
 //! What MnemoCode itself does on macOS at start (protections.md): it gives up its controlling
 //! terminal, through which code in the process could type commands into the terminal (TIOCSTI),
 //! which the sandbox does not refuse. The first program of a session cannot give it up: there each
-//! command runs in a copy of the program, which can (main.rs). Core dumps, the
-//! debugger and the sandbox are secret-protection-core's, at its isolation. It also tells a volume
-//! that ignores owners, for the warning about an output file there.
+//! command runs in a copy of the program, which can (main.rs). A copy signed without the hardened
+//! runtime asks for no secret. Core dumps, the debugger and the sandbox are secret-protection-core's,
+//! at its isolation. It also tells a volume that ignores owners, for an output file's warning.
 
 #![allow(
     unsafe_code,
-    reason = "open, ioctl, close and fstatfs are system calls that Rust offers only through unsafe \
-              foreign functions (RUST-07: the CLI's os module only)"
+    reason = "open, ioctl, close, fstatfs and csops are system calls that Rust offers only through \
+              unsafe foreign functions (RUST-07: the CLI's os module only)"
 )]
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +17,35 @@ use super::protect::Protection;
 
 /// Whether this process leads its session, which keeps its controlling terminal.
 static LEADS_SESSION: AtomicBool = AtomicBool::new(false);
+
+/// CS_OPS_STATUS of sys/codesign.h, and two of the flags it reports: the hardened runtime, and
+/// get-task-allow, which lets a debugger in anyway.
+const CS_OPS_STATUS: u32 = 0;
+const CS_RUNTIME: u32 = 0x0001_0000;
+const CS_GET_TASK_ALLOW: u32 = 0x0000_0004;
+
+unsafe extern "C" {
+    /// The code signing state of process `pid` (sys/codesign.h).
+    fn csops(pid: libc::pid_t, ops: u32, data: *mut libc::c_void, size: usize) -> libc::c_int;
+}
+
+/// Whether the signature keeps the user's other programs out of the memory: the hardened runtime
+/// without get-task-allow, which the isolation requires. Asked at start, so that a copy without it
+/// refuses before its first question, not after it made its outputs.
+fn hardened() -> bool {
+    let mut flags = 0_u32;
+    // SAFETY: csops writes at most the four bytes of status into `flags`, which lives for the
+    // call; getpid takes nothing.
+    let read = unsafe {
+        csops(
+            libc::getpid(),
+            CS_OPS_STATUS,
+            (&raw mut flags).cast(),
+            size_of::<u32>(),
+        )
+    } == 0;
+    read && flags & CS_RUNTIME != 0 && flags & CS_GET_TASK_ALLOW == 0
+}
 
 /// Why the controlling terminal stayed.
 enum Kept {
@@ -43,6 +72,12 @@ pub(super) fn start(protection: &mut Protection) {
              ({reason}), through which code in it could type commands into the terminal. Start it \
              from a shell prompt."
         )),
+    }
+    if !hardened() {
+        protection.refuse(format!(
+            "MnemoCode stops before any secret: {}",
+            super::protect::memory_open(false)
+        ));
     }
 }
 

@@ -1,5 +1,6 @@
-//! The command line's key reader and line editor: any bytes as key sequences, and as edits of an
-//! answer whose cursor and length must stay within it.
+//! The command line's key reader and line editor: any bytes as key sequences, as edits of an
+//! answer whose cursor and length must stay within it, and as a terminal's bytes in bursts, read
+//! by the key reader, the line reader of hidden answers and the readers of escape sequences.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

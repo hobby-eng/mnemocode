@@ -56,7 +56,7 @@
       "run": "passed",
       "runner": "native",
       "checks": "cargo xtask check: 954 tests passed, 0 failed (the CLI suite twice, once through the worker); RustSec step failed (AUD-011-BLD003)",
-      "evidence": "local xtask-check-9230835.log missing"
+      "evidence": "local xtask-check-c15c964.log 65afe655b731659e"
     },
     {
       "revision": "571fd0b0428abe9036852c374d73bce39cac8998",
@@ -161,7 +161,7 @@
       "run": "passed",
       "runner": "wasmi 2.0.0 (yanked, AUD-011-BLD003)",
       "checks": "804 entry returns searched for 179 secrets; 29 self-test rows",
-      "evidence": "local xtask-check-9230835.log missing"
+      "evidence": "local xtask-check-c15c964.log 65afe655b731659e"
     },
     {
       "revision": "c15c9645d0025bbac050272841af8456ddb10a66",
@@ -1858,5 +1858,13 @@
   ],
   "limitations": "What the evidence shows: on Linux x86-64 the whole test suite passes in one process and through the worker, the WebAssembly files pass their memory probe with every secret entry, the fuzz targets ran without a crash, Miri found no undefined behavior where it runs, and Clippy passes for every target of the matrix. What it does not show: any run on Windows, macOS or Linux ARM64, so the Windows relay rules, the low integrity labels, the file-only icacls grant and the macOS session-leader path are verified by reading and by the Linux worker mode only; a release build of the command line and the AppImages; the canonical container; cargo xtask features. Unchanged code was not reread line by line and rests on AUD-007 to AUD-010 and the gates. secret-protection-core and reed-solomon-core were read where MnemoCode calls them, not audited. Residual risks the program cannot close are in SECURITY.md: on Windows a worker taken over before the isolation can name files and folders it makes and decides when the isolation comes; low integrity programs may change the outputs; a link on a local drive to a share is followed; on macOS and Linux reads by name can reach network mounts; a hung worker ends with its window. This is a tested-coverage statement, not a certification.",
   "observationsText": "- Secret bytes cross the Windows relay in ordinary vectors (keystrokes, outputs, screen text); the zeroing allocator wipes each when it is freed, but they are not locked and may reach swap, which the program warns about. A future change could hold relay messages in locked buffers.\n- Typed secret vectors (`SecretVec`) keep MnemoCode's own page locks (secret/pages.rs), as secret-protection-core offers only byte secrets; ADR 0014 says so.\n- Miri cannot run the repair-word tests, because their buffers lock pages through system calls; a Miri-only path is not added, by the workspace's rule.\n- The fuzz target `file` reaches little code in 30 seconds (coverage 177), as random bytes stop at the file signatures; a seed corpus of a card PDF, a pattern PDF and a QR image would take it into the readers.\n- The nine CORE-53 reviews (of the baseline and of each fix commit) were checked against the source before their points became findings or follow-ups here; none was withdrawn. The fourth found no high or medium point; its lows are AUD-011-API004 and AUD-011-DOC005, fixed in `1ae2552da4f8`, and the narrowed AUD-011-SEC010. The fifth, of the crates.io switch and that fix, found 2 low and 2 nits, none brought in by these commits: its lows are AUD-011-SEC011 and AUD-011-FUN006, fixed in `923083507f80` with its nits. The sixth, of that commit, found 1 low and 5 nits, none brought in by that commit: its low is AUD-011-FUN007, fixed in `8f67ce19d0c6` with four of its nits; the fifth nit, a folder given up in Re-encode after a refused answer that the warning can still name, is left (a warning too many, never one too few). The seventh, of that commit, found 1 low and 4 nits; two older notes on the CHANGELOG and CLI.md: its low, a file on a macOS volume that ignores owners, completes AUD-011-FUN007 in `7c2dada1c15f`, with its nits. The eighth, of that commit, found 1 low and 5 nits: its low, a CHANGELOG clause that said the warning had covered folders before, and its nits are closed in `b7919ae8fdf6`. The ninth, of that commit, found 3 nits, no high, medium or low; they are closed in `c15c9645d002`, which changes only comments and documents and had no review of its own.\n- Left to the next round: a secret question would be read with the console's echo on if raw mode were refused, which only a worker taken over can bring about now that held modes reuse their slots (keys.rs).",
-  "startedUtc": "2026-11-26T06:21:19Z"
+  "startedUtc": "2026-11-26T06:21:19Z",
+  "documentationEdits": [
+    {
+      "date": "2026-12-02",
+      "findingId": "AUD-012-DOC001",
+      "change": "The host and WebAssembly target-matrix rows name the retained c15c964 gate log instead of a missing 9230835 log; a note says that section 17.5 would make the failed RustSec step a FAIL, while the recorded verdict stays.",
+      "newExecution": false
+    }
+  ]
 }

@@ -24,7 +24,7 @@ MnemoCode helps a person keep a BIP39 seed phrase so that it survives and does n
 
 ## Principles
 
-- **Everything offline, every secret protected.** Before any secret is read, the program closes its own network access where the system allows it (Linux and macOS; on Windows the computer itself must be offline), a secret typed in is read on the private screen, and its memory is wiped when its work ends (`SECURITY.md`).
+- **Everything offline, every secret protected.** Before any secret is read, the program closes its own network access where the system allows it (on Linux and macOS in the process itself; on Windows the work on the secret runs in a sandboxed process without network access), a secret typed in is read on the private screen, and its memory is wiped when its work ends (`SECURITY.md`).
 - **Whatever it saves, it reads back.** A new form of backup ships with its reading in Decode or Restore.
 - **The same in the browser.** A feature is finished only when the browser tools offer it as the command line does.
 - **The person decides, the program explains.** Each screen says only what helps at that step, in plain words; every screen offers a step back and a way out; every kind of text looks the same on every screen.

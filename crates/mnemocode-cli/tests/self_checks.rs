@@ -4,14 +4,12 @@
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
 #![expect(
-    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "the test changes a copy of the program and starts it"
 )]
 
 mod common;
 
-use std::fs;
 use std::process::Command;
 
 use common::{SHARES, folder};
@@ -22,16 +20,9 @@ const ENGINE_ANSWER: &[u8] = b"7daa851251002874e1a1995f0897e6b1";
 #[test]
 fn a_changed_answer_of_the_share_engine_stops_a_share_command_before_it_reads_a_share() {
     let folder = folder("changed-engine-answer");
-    let program = env!("CARGO_BIN_EXE_mnemocode");
-    let mut build = fs::read(program).expect("the program");
-    let at = build
-        .windows(ENGINE_ANSWER.len())
-        .position(|bytes| bytes == ENGINE_ANSWER)
-        .expect("the answer in the program");
-    build[at] = b'8';
+    let program = std::path::Path::new(env!("CARGO_BIN_EXE_mnemocode"));
     let changed = folder.join("changed-mnemocode");
-    fs::copy(program, &changed).expect("a copy");
-    fs::write(&changed, build).expect("the change");
+    common::changed::changed_copy(program, ENGINE_ANSWER, b'8', &changed);
     let (_, written) = common::colour::refused(
         Command::new(&changed)
             .args(["sskr-combine", "--share-file", SHARES])

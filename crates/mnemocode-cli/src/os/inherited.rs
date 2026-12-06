@@ -1,9 +1,7 @@
-//! Descriptors inherited from the program that started MnemoCode, closed at start by
-//! secret-protection-core's `close_inherited` (CORE-55, L5): a socket or a file open for writing
-//! that a launcher leaks would carry anything written to it past the isolation, and the strict
-//! check after it would refuse the secret. Only the standard streams stay. The table is read back
-//! after the closing: a descriptor still open, or one whose state cannot be read, refuses the
-//! secret.
+//! Descriptors inherited from the program that started MnemoCode, all but the standard streams
+//! closed at start by secret-protection-core's `close_inherited` (CORE-55, L5): one a launcher
+//! leaks would carry what is written to it past the isolation. The table is read back after: a
+//! descriptor still open, or one whose state cannot be read, refuses the secret.
 
 #![allow(
     unsafe_code,

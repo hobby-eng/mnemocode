@@ -5,14 +5,16 @@ never enters GitHub Actions.
 
 ## Release notes
 
-Write `docs/releases/v<version>.md`. It becomes the text of the release; a tag without it stops the
-release workflow before anything is built. In `CHANGELOG.md`, the version's heading loses its
-`(unreleased)`.
+Write `docs/releases/v<version>.md`. It becomes the text of the release; a tag without it fails the
+canonical build at once, and no draft is made. In `CHANGELOG.md`, the `Unreleased` heading becomes
+the version, as `## 0.3.0`.
 
 ## Version
 
 Set the version in the workspace's `Cargo.toml` and run `cargo update --workspace`, so that
-`Cargo.lock` follows it.
+`Cargo.lock` follows it. Replace the previous version where the documents write it by hand: README.md,
+docs/CLI.md and the placeholders of `.github/ISSUE_TEMPLATE/bug_report.yml`. Add the new release
+notes to the table of docs/README.md.
 
 ## Checks before the tag
 
@@ -73,8 +75,8 @@ cargo xtask sign v<version> --publish
 
 `cargo xtask sign` needs the tag in this clone and a `gh` whose `attestation verify` takes
 `--source-digest` (2.104.0 does). It refuses a draft of more than 32 files or with a file over 512
-MiB and downloads it into `release-signing-v<version>/`. `SHA256SUMS` must list exactly the
-eleven files of a release, each once: the five executables, their five licence files and
+MiB and downloads it into `release-signing-v<version>/`. `SHA256SUMS` must list exactly the eleven
+files of a release, each once: the five executables, their five licence files and
 `mnemocode-<version>-wasm.tar`; the draft may hold nothing else but an earlier run's signature and
 key. Every file must match `SHA256SUMS`. The tag here must name the same commit as GitHub's tag, and
 every file and `SHA256SUMS` must have a build attestation of the release workflow for that tag and

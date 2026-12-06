@@ -16,8 +16,8 @@ The library has one port, `random::Random` (fill bytes, fallible), with adapters
 is linked (the bip39 crate with its PBKDF2, hmac, the vendored engine, qrcodegen, rqrr, png, fonts) or stays with the host:
 the clock (the host times each search's public pace sample and its steps, ADR 0005), files and
 terminal (the CLI). The wallet check is the library's own; the host gives wallet evidence as data
-and gets a typed `WalletMatch`. Secret page locks and the allocator are `cfg` adapters per target,
-not traits.
+and gets a typed `WalletMatch`. Secret pages, their locks and the zeroing allocator are secret-protection-core's
+(ADR 0014), not traits.
 
 ## Rejected alternatives
 

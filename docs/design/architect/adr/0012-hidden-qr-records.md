@@ -10,8 +10,9 @@ in workspace `tmp/colour-qr/`. Colour and microtext are outside this implementat
 ## Decision
 
 Keep the implementation in the existing QR module: `qr::hidden` owns the envelope, public mask,
-capacity, generation, checked reading, QR placement and Reed–Solomon correction. It uses existing
-qrcodegen, rqrr and sha2 dependencies. Existing ordinary QR reading still returns public text.
+capacity, generation, checked reading and QR placement; each block's Reed–Solomon correction is
+reed-solomon-core's cyclic code in QR's parameters (since 0.3.0). It uses qrcodegen, rqrr, sha2 and
+reed-solomon-core. Existing ordinary QR reading still returns public text.
 The hidden reader extracts the complete interleaved stream itself, using rqrr for detection and
 format information. Correction is tested across all 40 level-M block layouts at their correction
 bound against the independent qrcodegen encoder.

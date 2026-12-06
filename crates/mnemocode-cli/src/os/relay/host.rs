@@ -541,4 +541,26 @@ mod tests {
         assert!(!may_make_task(false, &startup, "design-files"));
         assert!(!may_make_task(false, &startup.join(".."), "Startup"));
     }
+
+    // NAT-08 after the isolation: nothing is filled in a Startup folder, even beneath a folder made
+    // for the outputs. It makes folders in APPDATA's Startup folder, so it runs on request alone,
+    // APPDATA set to a folder inside the temporary one (AUD-014 P-5).
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "makes folders in APPDATA's Startup folder: run alone, APPDATA set inside %TEMP%"]
+    fn nothing_is_filled_for_a_worker_where_a_logon_opens_it() {
+        let appdata = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap());
+        assert!(
+            appdata.starts_with(std::env::temp_dir()),
+            "APPDATA is not redirected"
+        );
+        let startup = appdata.join(r"Microsoft\Windows\Start Menu\Programs\Startup");
+        let elsewhere = appdata.join("elsewhere");
+        std::fs::create_dir_all(&startup).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        prepared::prepare_folder(&startup.join("out"), None).unwrap();
+        prepared::prepare_folder(&elsewhere.join("out"), None).unwrap();
+        assert!(may_fill(true, &elsewhere.join("out").join("a.pdf")));
+        assert!(!may_fill(true, &startup.join("out").join("a.pdf")));
+    }
 }

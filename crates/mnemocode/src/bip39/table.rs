@@ -223,7 +223,7 @@ pub fn index_of_unicode(code: &str) -> Option<usize> {
     let character = char::from_u32(point)?;
     // The code as the list writes it, compared on the stack: a copy on the heap would stay there
     // unwiped where the zeroing allocator is not in use (CORE-24).
-    let mut canonical = [0_u8; 8];
+    let mut canonical = zeroize::Zeroizing::new([0_u8; 8]);
     let mut rest = &mut canonical[..];
     write!(rest, "{point:04X}").ok()?;
     let written = 8 - rest.len();

@@ -132,9 +132,10 @@ pub(crate) struct UnitModel {
     pub(crate) structures: Vec<Structure>,
 }
 
-/// `units`, or none when there are more than any repairable share has.
+/// `units`, or none when there are more than any repairable share has, those wiped.
 fn within_repair(units: Option<Vec<String>>) -> Option<Vec<String>> {
-    units.filter(|units| units.len() <= MAX_REPAIR_UNITS)
+    let mut units = Zeroizing::new(units?);
+    (units.len() <= MAX_REPAIR_UNITS).then(|| std::mem::take(&mut *units))
 }
 
 /// Hexadecimal codes of `digits` digits as a repair reads them.
@@ -248,8 +249,10 @@ fn add_model(models: &mut Vec<UnitModel>, format: ShareFormat, units: Option<Vec
 
 /// The pairs of letters of a UR's body, with ? for an unreadable pair; none otherwise.
 fn ur_pairs(body: &str) -> Option<Vec<String>> {
-    let characters: Vec<char> = body.chars().collect();
-    let mut units = Vec::new();
+    // The share's letters, at their room and wiped, as every pair read before a refusal.
+    let mut characters = Zeroizing::new(Vec::with_capacity(body.len()));
+    characters.extend(body.chars());
+    let mut units = Zeroizing::new(Vec::new());
     let mut at = 0;
     while at < characters.len() {
         if characters[at] == '?' {
@@ -265,7 +268,7 @@ fn ur_pairs(body: &str) -> Option<Vec<String>> {
             return None;
         }
     }
-    within_repair(Some(units))
+    within_repair(Some(std::mem::take(&mut *units)))
 }
 
 /// A UR after its prefix: its pairs of letters, each a lone ? where it cannot be read.
@@ -274,7 +277,7 @@ fn add_ur_model(models: &mut Vec<UnitModel>, text: &str) {
         add_model(
             models,
             ShareFormat::Ur,
-            ur_pairs(&text[end..].to_lowercase()),
+            ur_pairs(&Zeroizing::new(text[end..].to_lowercase())),
         );
     }
 }
@@ -282,7 +285,7 @@ fn add_ur_model(models: &mut Vec<UnitModel>, text: &str) {
 /// Unicode codes of words, apart or run together; a code read in part is unknown as a whole, and
 /// the words whose code fits it are its candidates.
 fn add_unicode_model(models: &mut Vec<UnitModel>, text: &str) {
-    let Some(codes) = marked_codes(text, UNICODE_CODE_DIGITS) else {
+    let Some(codes) = marked_codes(text, UNICODE_CODE_DIGITS).map(Zeroizing::new) else {
         return;
     };
     let Some(values) = unit_values(ShareFormat::Unicode, &codes, is_marked) else {
@@ -316,7 +319,7 @@ fn add_unicode_model(models: &mut Vec<UnitModel>, text: &str) {
 /// Colors apart, each a lone ? or with a ? for each digit not read, whose digits read are bits; or
 /// run together, a ? standing for a whole color.
 fn add_color_model(models: &mut Vec<UnitModel>, text: &str) {
-    let Some(colors) = marked_codes(text, RGB_HEX_DIGITS) else {
+    let Some(colors) = marked_codes(text, RGB_HEX_DIGITS).map(Zeroizing::new) else {
         return;
     };
     let Some(values) = unit_values(ShareFormat::Colors, &colors, is_marked) else {
@@ -627,6 +630,7 @@ fn color_unicode_pairings(scalars: &[String]) -> Result<Vec<Pairing>, AmbiguousM
 fn add_color_unicode_models(models: &mut Vec<UnitModel>, text: &str) -> Result<(), AmbiguousMarks> {
     let Some(scalars) = marked_color_symbols(text)
         .or_else(|| within_repair(joined_hex_units(text, UNICODE_CODE_DIGITS)))
+        .map(Zeroizing::new)
     else {
         return Ok(());
     };
@@ -637,7 +641,8 @@ fn add_color_unicode_models(models: &mut Vec<UnitModel>, text: &str) -> Result<(
         return Ok(());
     }
     for (pairs, decoys) in color_unicode_pairings(&scalars)? {
-        let joined: Vec<String> = pairs.iter().map(|pair| pair.concat()).collect();
+        let joined: Zeroizing<Vec<String>> =
+            Zeroizing::new(pairs.iter().map(|pair| pair.concat()).collect());
         let Some(values) = unit_values(ShareFormat::ColorsUnicode, &joined, is_marked) else {
             continue;
         };
@@ -688,7 +693,8 @@ fn colors_fitting(pair: &[String]) -> Option<Vec<u32>> {
 /// color with a code read in part is unknown as a whole, the small sets of colors whose codes fit
 /// its candidates.
 fn add_color_unicode_digit_model(models: &mut Vec<UnitModel>, text: &str) {
-    let Some(codes) = within_repair(apart_hex_units(text, UNICODE_CODE_DIGITS)) else {
+    let Some(codes) = within_repair(apart_hex_units(text, UNICODE_CODE_DIGITS)).map(Zeroizing::new)
+    else {
         return;
     };
     if !codes.iter().any(|code| read_in_part(code))

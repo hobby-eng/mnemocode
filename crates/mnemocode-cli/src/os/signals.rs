@@ -179,7 +179,8 @@ mod system {
     /// The command this process waits for, which its ending signals are passed to; 0 for none.
     static COMMAND: AtomicI32 = AtomicI32::new(0);
     /// How long an abort waits for the command it hung up, in steps of 10 ms: a command's cleanup
-    /// is short, and one still busy, such as with Argon2, ends on its own a little later.
+    /// is short. One still busy, such as with Argon2, ends on its own later, and where its group
+    /// still has the terminal it may then put back the modes it found, without echo.
     const COMMAND_END_STEPS: u32 = 100;
 
     /// Records the command; a signal that came between its start and now, which its handler could
@@ -217,23 +218,25 @@ mod system {
         command > 0
     }
 
-    /// Waits a second at most for the command to end, with calls that are safe in a handler.
+    /// Waits a second at most for the command to end, with calls that are safe in a handler; one
+    /// that ended is forgotten at once, so that no signal goes to its number after.
     fn wait_for_command_briefly() {
         let command = COMMAND.load(Ordering::SeqCst);
-        let step = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 10_000_000,
-        };
         for _ in 0..COMMAND_END_STEPS {
             let mut status = 0;
             // SAFETY: waitpid writes the status, which lives for the call; safe in a handler.
             let ended = unsafe { libc::waitpid(command, &raw mut status, libc::WNOHANG) };
             let interrupted = std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR);
-            if ended > 0 || (ended < 0 && !interrupted) {
+            if ended > 0 {
+                COMMAND.store(0, Ordering::SeqCst);
                 return;
             }
-            // SAFETY: nanosleep reads the step, which lives for the call; safe in a handler.
-            unsafe { libc::nanosleep(&raw const step, std::ptr::null_mut()) };
+            if ended < 0 && !interrupted {
+                return;
+            }
+            // SAFETY: poll with no descriptor waits out its timeout; POSIX lists it as safe in a
+            // handler.
+            unsafe { libc::poll(std::ptr::null_mut(), 0, 10) };
         }
     }
 

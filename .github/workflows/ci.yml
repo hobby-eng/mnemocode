@@ -87,9 +87,15 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
       # macOS confirms that no other program reads the memory only under the hardened runtime.
+      # `cargo test` links target/debug/mnemocode again from its build in target/debug/deps, and
+      # codesign writes a new file, which that link replaces: the build is signed too.
       - name: Sign the program with the hardened runtime
         if: runner.os == 'macOS'
-        run: codesign --sign - --force --options runtime target/debug/mnemocode
+        run: |
+          for program in target/debug/mnemocode target/debug/deps/mnemocode-*; do
+            case "$program" in *.*) continue ;; esac
+            codesign --sign - --force --options runtime "$program"
+          done
       - name: Run the fast tests
         run: cargo test --locked --workspace ${TARGET:+--target "$TARGET"}
 

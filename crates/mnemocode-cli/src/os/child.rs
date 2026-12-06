@@ -137,6 +137,31 @@ impl CommandEnd {
         self.killed || (self.code > SIGNAL_EXIT_BASE && self.code != CANCELLED)
     }
 
+    /// The ending signal that killed it, where one did: its handlers turn these into a clean end,
+    /// so such a command was killed before it set them, as by a signal passed on just after its
+    /// start, and ended as the signal asked.
+    #[cfg(unix)]
+    pub(crate) const fn ending_signal(self) -> Option<super::signals::Signal> {
+        use super::signals::Signal;
+        if !self.killed {
+            return None;
+        }
+        match self.code - SIGNAL_EXIT_BASE {
+            libc::SIGINT => Some(Signal::Interrupt),
+            libc::SIGQUIT => Some(Signal::Quit),
+            libc::SIGTERM => Some(Signal::Terminate),
+            libc::SIGHUP => Some(Signal::Hangup),
+            _ => None,
+        }
+    }
+
+    /// None on Windows: a command killed outright is a crash there.
+    #[cfg(windows)]
+    pub(crate) const fn ending_signal(self) -> Option<super::signals::Signal> {
+        let _ = self;
+        None
+    }
+
     /// The signal or status that ended it, by the name a person may look up.
     pub(crate) fn reason(self) -> String {
         let number = self.code - SIGNAL_EXIT_BASE;

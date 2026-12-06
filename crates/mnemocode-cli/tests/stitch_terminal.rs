@@ -490,6 +490,38 @@ fn decode_reads_a_folder_of_share_patterns() {
     session.press("23-09-2026\r");
     session.wait_for(PHRASE);
     cleared_and_quit(session);
+    // Without --ask-secrets no restore follows: the folder, one pattern's PDF and a text of shares
+    // are refused as one share is, rather than read as the words of a phrase.
+    let shares = folder.join("shares.txt");
+    fs::write(
+        &shares,
+        mnemocode::self_check::vectors::OFFICIAL_SHARES.join("\n"),
+    )
+    .expect("the shares");
+    let patterns = folder.join("patterns");
+    for input in [
+        patterns.clone(),
+        patterns.join("share-2-pattern.pdf"),
+        shares,
+    ] {
+        let output = std::process::Command::new(PROGRAM)
+            .args(["decode", "--input-file"])
+            .arg(&input)
+            .output()
+            .expect("decode");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{}: {errors}",
+            input.display()
+        );
+        assert!(
+            errors.contains("Shamir share, not an encoded seed phrase: Restore a seed phrase from Shamir shares reads it."),
+            "{}: {errors}",
+            input.display()
+        );
+    }
 }
 
 // Restore from shares takes a folder of the QR code images of standard shares as well.

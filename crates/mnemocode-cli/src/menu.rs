@@ -746,6 +746,19 @@ fn run_command(run: &[String]) -> Result<Option<i32>, Stop> {
         let failure = match run_quietly(run) {
             Ok(end) if !end.stopped() => return Ok(Some(end.code)),
             Ok(end) => {
+                // A command that an ending signal killed before it set its handlers ended as the
+                // signal asked: a cancel brings the list back, and a signal the menu got ends it.
+                match end.ending_signal() {
+                    Some(signal) if signal.is_cancel() => {
+                        return Ok(Some(i32::from(signal.exit_status())));
+                    }
+                    Some(_) => {
+                        if let Some(signal) = os::pending_signal() {
+                            return Err(Stop::Signal(signal));
+                        }
+                    }
+                    None => {}
+                }
                 // A signal that ends the menu went on to its command, which cleaned up: both end.
                 if let Some(signal) = os::pending_signal().filter(|_| !end.killed) {
                     return Err(Stop::Signal(signal));

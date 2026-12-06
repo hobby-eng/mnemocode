@@ -1,6 +1,6 @@
-//! The phrase of a pattern as every front end handles it (ADR 0010): masked with MnemoCode
-//! Seedshift before it is hidden, since the format is public, unless the person chooses the phrase
-//! itself; and a legend line read back as the record that Decode turns into the phrase.
+//! The phrase of a pattern as every front end handles it (ADR 0010): masked with a Seedshift,
+//! MnemoCode's or the Original written with a last word that passes the checksum, before it is
+//! hidden, since the format is public, unless the person chooses the phrase itself; and a legend line read back as the record that Decode turns into the phrase.
 
 use std::fmt;
 

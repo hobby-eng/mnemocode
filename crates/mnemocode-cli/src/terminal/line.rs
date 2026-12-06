@@ -286,9 +286,14 @@ mod tests {
             for _ in 0..next() % 40 {
                 let length = (next() % 12) as u8;
                 data.push(length);
-                data.extend((0..length).map(|_| match next() % 4 {
-                    0 => next() as u8,
-                    _ => alphabet[(next() % alphabet.len() as u64) as usize],
+                data.extend((0..length).map(|_| {
+                    // One byte in four is any byte; the others are keys' bytes.
+                    let byte = next() as u8;
+                    if byte.is_multiple_of(4) {
+                        byte
+                    } else {
+                        alphabet[usize::from(byte) % alphabet.len()]
+                    }
                 }));
             }
             read_any(&data);

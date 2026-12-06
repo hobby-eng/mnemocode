@@ -264,10 +264,12 @@ fn in_own_process(argv: &[String]) -> u8 {
     });
     match ended {
         Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),
-        // A signal that ends this process went on to the copy, which cleaned up and ended.
+        // A signal that ends this process went on to the copy, which cleaned up and ended, or
+        // killed it before it set its handlers, which ends it as the signal asked.
         Ok(end) if !end.killed && os::pending_signal().is_some() => {
             u8::try_from(end.code).unwrap_or(1)
         }
+        Ok(end) if end.ending_signal().is_some() => u8::try_from(end.code).unwrap_or(1),
         Ok(end) => {
             if end.killed && reads_secret(argv) && terminal::terminal_available() {
                 terminal::error_raw(terminal::LEAVE_COMMAND_SCREEN);
@@ -301,12 +303,12 @@ fn worker_main() -> u8 {
     }
 }
 
-/// Refused where the folder MnemoCode started in has a name that is no Unicode text: every answer
-/// and path below it is text, which a lossy copy of that name would turn into another folder.
+/// Refused where the path of the folder MnemoCode started in is no Unicode text: every answer and
+/// path below it is text, which a lossy copy of that path would turn into another folder.
 fn start_folder_is_text() -> Result<(), String> {
     let folder = terminal::environment().current.as_deref();
     if folder.is_some_and(|folder| folder.to_str().is_none()) {
-        return Err("The folder MnemoCode was started in has a name that is not Unicode text: start it from another folder.".to_owned());
+        return Err("The path of the folder MnemoCode was started in is not Unicode text: start it from another folder.".to_owned());
     }
     Ok(())
 }
