@@ -1,6 +1,6 @@
 # AUD-009 follow-up harnesses
 
-These checks verify remediation of [AUD-008](../AUD-008-2026-11-17.md) and exercise nearby cases on the working tree based on `19addd5583bb011dd34be53a7ce9b5253c346b04`. The reviewed production diff SHA-256 is `89b75c357410f75d67b489946b70ccdc12a9d7dd44355753390adb9d12e5804c`. The audit report records the additional new-file hashes.
+These checks verify remediation of [AUD-008](../0.2.0.md#aud-008) and exercise nearby cases on the working tree based on `19addd5583bb011dd34be53a7ce9b5253c346b04`. The reviewed production diff SHA-256 is `89b75c357410f75d67b489946b70ccdc12a9d7dd44355753390adb9d12e5804c`. The audit report records the additional new-file hashes.
 
 The inputs are all synthetic: zero entropy, one small entropy variation, public dates, fixed test randomness, and a public BIP39 phrase. Fixed randomness is confined to the tests. The collector tests construct metadata; the card test draws two small vector scenes and round-trips their XMP. They do not produce PDFs, PNGs or a template matrix.
 
@@ -21,6 +21,8 @@ The report validator checks the canonical schema subset, rejects unknown schema 
 ```sh
 CARGO_TARGET_DIR=target/aud008-probes cargo run --offline --manifest-path docs/audits/AUD-009-harnesses/Cargo.toml --bin validate -- ../multi-chain-wallet-tools/docs/audit-report.schema.json docs/audits/AUD-009-2026-11-17.json docs/audits/AUD-009-2026-11-17.md
 ```
+
+The report was filed as these two files; it now stands in [0.2.0.md](../0.2.0.md#aud-009). The tag `v0.2.0` holds them as filed: `git show v0.2.0:docs/audits/AUD-009-2026-11-17.json > docs/audits/AUD-009-2026-11-17.json`, and the same for the `.md`.
 
 Successful validation exits zero. It validates the report structure; it does not certify the implementation or replace the recorded regression checks.
 

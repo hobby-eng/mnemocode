@@ -8,7 +8,7 @@ The fixed random sources are test fixtures, not generators for real backups.
 The reviewed HEAD is `19addd5583bb011dd34be53a7ce9b5253c346b04`, with uncommitted
 changes. The closing production-diff SHA-256 is
 `d00815cf93983bf54d99af567e6f010af114a7d6b838173fd9f3dad760329e14`.
-See the [report](../AUD-008-2026-11-17.md) for source manifests and intermediate
+See the [report](../0.2.0.md#aud-008) for source manifests and intermediate
 snapshots: HEAD alone does not reproduce the audited state.
 
 ## Run the small API checks
@@ -71,6 +71,11 @@ CARGO_TARGET_DIR=target/aud008-probes cargo run --locked \
   ../multi-chain-wallet-tools/docs/audit-report.schema.json \
   docs/audits/AUD-008-2026-11-17.json docs/audits/AUD-008-2026-11-17.md
 ```
+
+The report was filed as these two files; it now stands in
+[0.2.0.md](../0.2.0.md#aud-008). The tag `v0.2.0` holds them as filed:
+`git show v0.2.0:docs/audits/AUD-008-2026-11-17.json > docs/audits/AUD-008-2026-11-17.json`,
+and the same for the `.md`.
 
 Expected success is exit 0 and a single summary line. A missing schema, duplicate
 key, invalid report field, mismatched ID or missing evidence-source file exits
