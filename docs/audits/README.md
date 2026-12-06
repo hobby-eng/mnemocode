@@ -7,22 +7,22 @@ One record per version holds every audit of that version: the audits in order, t
 
 Reports keep the paths of the day they were written: an `AUD-NNN-<date>.md` report and its JSON are now a section of its version's record and a round of its JSON, `<version>.json` is now `json/<version>.json`, and `AUD-NNN-harnesses/` is now `harnesses/<version>/AUD-NNN/`.
 
-| Audit | Version | Completed (UTC) | Reviewed commit | Verdict |
-| --- | --- | --- | --- | --- |
-| [AUD-001](0.2.0.md#aud-001) | [0.2.0](0.2.0.md) | 2026-11-02 | `b677647` | NOT RECORDED |
-| [AUD-002](0.2.0.md#aud-002) | [0.2.0](0.2.0.md) | 2026-11-06 | `b22affc` | NOT RECORDED |
-| [AUD-003](0.2.0.md#aud-003) | [0.2.0](0.2.0.md) | 2026-11-06 | `b22affc` | NOT RECORDED |
-| [AUD-004](0.2.0.md#aud-004) | [0.2.0](0.2.0.md) | 2026-11-07 | `b22affc` | NOT RECORDED |
-| [AUD-005](0.2.0.md#aud-005) | [0.2.0](0.2.0.md) | 2026-11-09 | `b22affc` | NOT RECORDED |
-| [AUD-006](0.2.0.md#aud-006) | [0.2.0](0.2.0.md) | 2026-11-09 | `b22affc` | NOT RECORDED |
-| [AUD-007](0.2.0.md#aud-007) | [0.2.0](0.2.0.md) | 2026-11-16 | `4760919` | HOLD |
-| [AUD-008](0.2.0.md#aud-008) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD |
-| [AUD-009](0.2.0.md#aud-009) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD |
-| [AUD-010](0.2.0.md#aud-010) | [0.2.0](0.2.0.md) | 2026-11-18 | `19addd5` | HOLD |
-| [AUD-011](0.3.0.md#aud-011) | [0.3.0](0.3.0.md) | 2026-11-26 | `10d1e31` | INCOMPLETE |
-| [AUD-012](0.3.0.md#aud-012) | [0.3.0](0.3.0.md) | 2026-11-26 | `c15c964` | FAIL |
-| [AUD-013](0.3.0.md#aud-013) | [0.3.0](0.3.0.md) | 2026-12-02 | `ab36967` | FAIL |
-| [AUD-014](0.3.0.md#aud-014) | [0.3.0](0.3.0.md) | 2026-12-02 | `135b265` | INCOMPLETE |
-| [AUD-015](0.3.0.md#aud-015) | [0.3.0](0.3.0.md) | 2026-12-02 | `55e8e8e` | FAIL |
+| Audit | Version | Completed (UTC) | Reviewed commit | Audit verdict | Findings now |
+| --- | --- | --- | --- | --- | --- |
+| [AUD-001](0.2.0.md#aud-001) | [0.2.0](0.2.0.md) | 2026-11-02 | `b677647` | NOT RECORDED | 14 fixed and verified, 1 deferred |
+| [AUD-002](0.2.0.md#aud-002) | [0.2.0](0.2.0.md) | 2026-11-06 | `b22affc` | NOT RECORDED | All 5 fixed, by its own report |
+| [AUD-003](0.2.0.md#aud-003) | [0.2.0](0.2.0.md) | 2026-11-06 | `b22affc` | NOT RECORDED | All 7 fixed, by its own report |
+| [AUD-004](0.2.0.md#aud-004) | [0.2.0](0.2.0.md) | 2026-11-07 | `b22affc` | NOT RECORDED | All 3 fixed, by its own report |
+| [AUD-005](0.2.0.md#aud-005) | [0.2.0](0.2.0.md) | 2026-11-09 | `b22affc` | NOT RECORDED | 24 of 25 verified, 1 fixed, by its own report |
+| [AUD-006](0.2.0.md#aud-006) | [0.2.0](0.2.0.md) | 2026-11-09 | `b22affc` | NOT RECORDED | All 11 verified, by its own report |
+| [AUD-007](0.2.0.md#aud-007) | [0.2.0](0.2.0.md) | 2026-11-16 | `4760919` | HOLD | 19 fixed (17 verified), 1 accepted |
+| [AUD-008](0.2.0.md#aud-008) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD | All 34 fixed; 32 verified |
+| [AUD-009](0.2.0.md#aud-009) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD | All 4 fixed; 3 verified |
+| [AUD-010](0.2.0.md#aud-010) | [0.2.0](0.2.0.md) | 2026-11-18 | `19addd5` | HOLD | No findings |
+| [AUD-011](0.3.0.md#aud-011) | [0.3.0](0.3.0.md) | 2026-11-26 | `10d1e31` | INCOMPLETE | 30 fixed (20 verified), 1 deferred |
+| [AUD-012](0.3.0.md#aud-012) | [0.3.0](0.3.0.md) | 2026-11-26 | `c15c964` | FAIL | All 20 fixed; 7 verified |
+| [AUD-013](0.3.0.md#aud-013) | [0.3.0](0.3.0.md) | 2026-12-02 | `ab36967` | FAIL | All 20 fixed; 14 verified |
+| [AUD-014](0.3.0.md#aud-014) | [0.3.0](0.3.0.md) | 2026-12-02 | `135b265` | INCOMPLETE | 1 deferred |
+| [AUD-015](0.3.0.md#aud-015) | [0.3.0](0.3.0.md) | 2026-12-02 | `55e8e8e` | FAIL | 7 open |
 
 A report's own verdict describes the snapshot it reviewed; each record's register gives every finding's last disposition. 0.2.0 was released from `02c903c`; 0.3.0 is not released.
