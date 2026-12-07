@@ -18,8 +18,10 @@ CARGO_TARGET_DIR=../tmp/mnemocode-aud015-target cargo build --locked --offline -
 ../tmp/mnemocode-aud015-target/debug/aud015-evidence report
 ```
 
-`capture` refuses another HEAD and freezes tracked hashes, exact Git tree
-fingerprints, V2 procedure identities and all 40 check assignments. `run` refuses
+`capture` refuses another HEAD, and a tracked file that differs from the commit in the
+index or on disk, before and after it reads them, and freezes tracked hashes, exact Git tree
+fingerprints, V2 procedure identities and all 40 check assignments; the report names the
+untracked paths it found, where it said a clean tree until 2026-12-07 (AUD-016-BLD003). `run` refuses
 existing evidence labels, captures original stdout/stderr and the actual exit
 status, and samples whole-machine memory and relevant temperatures every two
 seconds. Heavy commands additionally use the existing `run-capped`, with per-command

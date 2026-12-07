@@ -109,19 +109,56 @@ fn source_tree(revision: &str) -> Result<Vec<u8>> {
     Ok(selected)
 }
 
+/// The working tree as `git status --porcelain=v1` says it: refused where a tracked file differs
+/// from the commit, in the index or on disk, as the hashes would then not be the commit's;
+/// otherwise the untracked paths beside it, which the report names (AUD-016-BLD003).
+fn untracked_only(status: &str) -> Result<Vec<String>> {
+    let mut untracked = Vec::new();
+    for line in status.lines().filter(|line| !line.is_empty()) {
+        match line.split_at_checked(3) {
+            Some(("?? ", path)) => untracked.push(path.to_owned()),
+            _ => return Err(format!("A tracked file differs from the commit: {line}").into()),
+        }
+    }
+    Ok(untracked)
+}
+
+/// What the report says of the working tree, from the state the capture recorded.
+fn working_tree(snapshot: &Value) -> Result<String> {
+    let status = snapshot["workingTreeBefore"]
+        .as_str()
+        .ok_or("snapshot workingTreeBefore")?;
+    let untracked = untracked_only(status)?;
+    Ok(if untracked.is_empty() {
+        "Clean baseline; only this audit's report and harness additions afterwards.".to_owned()
+    } else {
+        format!(
+            "The commit's tracked files, with {} untracked paths beside them: {}.",
+            untracked.len(),
+            untracked.join(", ")
+        )
+    })
+}
+
 fn capture() -> Result<()> {
     fs::create_dir_all(E)?;
     if text("git", &["rev-parse", "HEAD"])? != BASE {
         return Err("The checkout is not the assigned candidate.".into());
     }
+    let before = text("git", &["status", "--porcelain=v1"])?;
+    untracked_only(&before)?;
     let files = tracked()?;
+    // A change while the files were read leaves hashes of no one state.
+    if text("git", &["status", "--porcelain=v1"])? != before {
+        return Err("The working tree changed while its files were read.".into());
+    }
     if source_tree(BASE)? != source_tree(PREVIOUS)? {
         return Err(
             "Prior implementation inputs changed; retained evidence needs reassessment.".into(),
         );
     }
     let record = json!({"auditId":"AUD-015","utc":time()?,"commit":BASE,
-        "workingTreeBefore":text("git",&["status","--porcelain=v1"])?,
+        "workingTreeBefore":before,
         "fullGitTreeFingerprint":digest(&output("git",&["ls-tree","-rz",BASE])?),
         "nonAuditGitTreeFingerprint":digest(&source_tree(BASE)?),
         "identicalImplementationRevision":PREVIOUS,"files":files,
@@ -589,7 +626,7 @@ fn report() -> Result<()> {
             "phases":[{"phase":"initial preflight","model":"gpt-6.1-sol","reasoningEffort":null},
                 {"phase":"continuation","model":null,"clientLabel":"GPT6.2","reasoningEffort":null}],
             "phaseNote":"Client model change toGPT6.2 was stated during this run; exact replacement service model/effort was not exposed to the recorder. Tool results and phases remain individually dated."},
-        "snapshot":{"commit":BASE,"workingTree":"Clean baseline; only this audit's report and harness additions afterwards.",
+        "snapshot":{"commit":BASE,"workingTree":working_tree(&snapshot)?,
             "sourceFingerprint":snapshot["fullGitTreeFingerprint"],"nonAuditGitTreeFingerprint":snapshot["nonAuditGitTreeFingerprint"],
             "inventoryMethod":"SHA256 of git ls-tree -rz at exact commit; separately bound working-file hashes."},
         "scope":assessment["scope"],"auditKind":"ordinary","releasePhase":null,"verdict":"FAIL",
@@ -698,5 +735,41 @@ fn main() -> Result<()> {
         [task, label, command @ ..] if task == "run" => run(label, command),
         [task] if task == "report" => report(),
         _ => Err("Use capture, run LABEL COMMAND..., or report.".into()),
+    }
+}
+
+/// The states of a working tree that a capture meets.
+#[cfg(test)]
+mod tests {
+    use super::{json, untracked_only, working_tree};
+
+    /// A clean tree and one with untracked paths are taken, the latter named in the report; a
+    /// tracked file changed on disk, staged, or both is refused, and so is a recorded state of one.
+    #[test]
+    fn a_capture_takes_only_the_commits_own_tracked_files() {
+        assert!(untracked_only("").is_ok_and(|untracked| untracked.is_empty()));
+        assert!(
+            untracked_only("?? notes.txt\n?? tmp/a b\n")
+                .is_ok_and(|untracked| untracked == ["notes.txt", "tmp/a b"])
+        );
+        for changed in [
+            " M Cargo.toml\n",
+            "M  Cargo.toml\n",
+            "MM Cargo.toml\n",
+            "A  new.rs\n",
+            " D gone.rs\n",
+        ] {
+            assert!(untracked_only(changed).is_err(), "{changed}");
+        }
+        assert!(
+            working_tree(&json!({"workingTreeBefore": ""}))
+                .is_ok_and(|said| said.starts_with("Clean baseline"))
+        );
+        assert!(
+            working_tree(&json!({"workingTreeBefore": "?? notes.txt\n"}))
+                .is_ok_and(|said| said.contains("1 untracked paths beside them: notes.txt"))
+        );
+        assert!(working_tree(&json!({"workingTreeBefore": " M Cargo.toml\n"})).is_err());
+        assert!(working_tree(&json!({})).is_err());
     }
 }

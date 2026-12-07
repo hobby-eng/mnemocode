@@ -240,6 +240,13 @@ fn files_in<'a>(
         .collect()
 }
 
+/// Whether `lock` takes bc-crypto as the workspace's stand-in, without a registry source.
+fn takes_the_stand_in(lock: &str) -> bool {
+    lock.split("[[package]]\n")
+        .find(|entry| entry.starts_with("name = \"bc-crypto\"\n"))
+        .is_some_and(|entry| !entry.lines().any(|line| line.starts_with("source = ")))
+}
+
 fn check_lock_vendor_vectors(
     problems: &mut Problems,
     root: &Path,
@@ -247,11 +254,7 @@ fn check_lock_vendor_vectors(
 ) -> Result<(), Failure> {
     // The fuzz workspace builds the same engine, so its lockfile takes the stand-in too.
     for path in ["Cargo.lock", "fuzz/Cargo.lock"] {
-        let lock = read(root, path)?;
-        let stand_in = lock
-            .split("[[package]]\n")
-            .find(|entry| entry.starts_with("name = \"bc-crypto\"\n"));
-        if stand_in.is_none_or(|entry| entry.lines().any(|line| line.starts_with("source = "))) {
+        if !takes_the_stand_in(&read(root, path)?) {
             let message = "bc-crypto must be the workspace stand-in, without a registry source";
             problems.report(path, 1, "CORE-47", message);
         }
@@ -397,6 +400,25 @@ mod tests {
     use std::process::Command;
 
     use super::*;
+
+    /// The rule refuses a lockfile whose bc-crypto comes from crates.io, or that has none, on
+    /// lockfiles made here, and takes the repository's two (AUD-015-BLD003: the negative control
+    /// reads no tracked lockfile it changed).
+    #[test]
+    fn a_lockfile_takes_bc_crypto_only_as_the_stand_in() {
+        let stand_in = "[[package]]\nname = \"bc-crypto\"\nversion = \"0.14.0\"\n\n";
+        let registry = "[[package]]\nname = \"bc-crypto\"\nversion = \"0.14.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n\n";
+        assert!(takes_the_stand_in(stand_in));
+        assert!(!takes_the_stand_in(registry));
+        assert!(!takes_the_stand_in("[[package]]\nname = \"other\"\n"));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        for path in ["Cargo.lock", "fuzz/Cargo.lock"] {
+            assert!(
+                takes_the_stand_in(&fs::read_to_string(root.join(path)).unwrap()),
+                "{path}"
+            );
+        }
+    }
 
     /// `git init` in `folder`.
     fn repository(folder: &Path) {
