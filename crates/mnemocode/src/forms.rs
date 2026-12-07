@@ -476,31 +476,21 @@ impl Form {
 }
 
 /// `pieces` as owned strings.
-/// Unicode codes of four hexadecimal digits, apart or run together, and `?` for a whole code that
-/// cannot be read; white space between them is left out.
+/// Unicode codes of four hexadecimal digits, apart or run together, split by the separators of
+/// every reader of codes, and `?` for a whole code that cannot be read; a code with ? among its
+/// digits is refused. No codes at all are none.
 fn unicode_places(text: &str) -> Result<Vec<String>, FormError> {
-    let mut tokens = zeroize::Zeroizing::new(Vec::new());
-    let mut code = zeroize::Zeroizing::new(String::new());
-    for character in text.chars() {
-        if character.is_whitespace() && code.is_empty() {
-            continue;
-        }
-        if character == '?' && code.is_empty() {
-            tokens.push("?".to_owned());
-        } else if character.is_ascii_hexdigit() {
-            code.push(character.to_ascii_uppercase());
-            if code.len() == UNICODE_CODE_DIGITS {
-                tokens.push(std::mem::take(&mut *code));
-            }
-        } else {
-            return Err(FormError::Phrase(PhraseError::UnicodeCodes));
-        }
+    if Zeroizing::new(code_tokens(text)).is_empty() {
+        return Ok(Vec::new());
     }
-    if code.is_empty() {
-        Ok(std::mem::take(&mut *tokens))
-    } else {
-        Err(FormError::Phrase(PhraseError::UnicodeCodes))
+    let mut units = Zeroizing::new(
+        hex_units(text, UNICODE_CODE_DIGITS, true)
+            .ok_or(FormError::Phrase(PhraseError::UnicodeCodes))?,
+    );
+    if units.iter().any(|unit| unit != "?" && unit.contains('?')) {
+        return Err(FormError::Phrase(PhraseError::UnicodeCodes));
     }
+    Ok(std::mem::take(&mut *units))
 }
 
 fn owned(pieces: Vec<&str>) -> Vec<String> {
@@ -530,6 +520,35 @@ fn first_codes(units: Vec<String>, count: usize, mark: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The places of Unicode codes split at the separators every reader of codes takes, commas,
+    /// semicolons and ECMAScript's white space, and refuse what the plain reader refuses, such as
+    /// U+0085; a ? stands for a whole code, and one among a code's digits is refused.
+    #[test]
+    fn unicode_places_split_as_the_plain_reader_does() {
+        for text in [
+            "7684,5728",
+            "7684;5728",
+            "7684 5728",
+            "7684\u{3000}5728",
+            "76845728",
+        ] {
+            let read = Form::Unicode.read(text).expect(text);
+            let places = Form::Unicode.places(text).expect(text);
+            let read: Vec<Option<u16>> = read.into_iter().map(Some).collect();
+            assert_eq!(&*places, read.as_slice(), "{text}");
+        }
+        for text in ["7684\u{85}5728", "7684\u{a0}x5728", "768 4 5728x"] {
+            assert!(Form::Unicode.read(text).is_err(), "{text}");
+            assert!(Form::Unicode.places(text).is_err(), "{text}");
+        }
+        let marked = Form::Unicode.places("7684, ?; 5728").unwrap();
+        assert_eq!(marked.len(), 3);
+        assert_eq!(marked[1], None);
+        assert_eq!(&*Form::Unicode.places("7684 ???? 5728").unwrap(), &*marked);
+        assert!(Form::Unicode.places("76?4 5728").is_err());
+        assert!(Form::Unicode.places(" ,; ").unwrap().is_empty());
+    }
 
     #[test]
     fn codes_with_unreadable_places_name_their_one_form() {
