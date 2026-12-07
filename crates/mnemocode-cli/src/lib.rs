@@ -356,7 +356,11 @@ const PANICKED: u8 = 101;
 /// Runs the command line in a worker; the exit status. The worker shows its own messages; this
 /// process says only why a worker did not start or stopped, and what stayed.
 fn in_worker(protection: &mut Protection) -> u8 {
-    let status = match os::run_in_worker(protection) {
+    let end = os::run_in_worker(protection);
+    // A private screen the worker left, whose leave the terminal refused, is still marked: tried
+    // once more, before the messages, as run() does.
+    os::leave_private_screen_now();
+    let status = match end {
         // What stayed of what was made is removed and named here too, whatever the worker did.
         os::WorkerEnd::Exited {
             status,
@@ -402,6 +406,9 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
         (Err(Stop::Signal(signal)), _) | (_, Some(signal)) => Err(Stop::Signal(signal)),
         (ended, None) => ended,
     };
+    // A private screen whose leave the terminal refused is still marked: tried once more, before
+    // the messages.
+    os::leave_private_screen_now();
     let left = os::remove_left();
     let unused = os::remove_unused();
     let mut status = match ended {

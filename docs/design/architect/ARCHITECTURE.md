@@ -258,8 +258,19 @@ when `MNEMOCODE_TEST_WORKER=1`, so that the test suite runs through the relay to
 The start installs the handlers of Ctrl+C and of the signals that end the program (SIGINT, SIGQUIT,
 SIGTERM, SIGHUP and SIGABRT; on Windows the console control handler) and reads them back; one the
 system did not take refuses every secret of the run, as an ending signal would then leave the
-private screen, the terminal's settings and the files made behind. Debug builds take the handler
-that `MNEMOCODE_TEST_REFUSE_HANDLER` names as refused, for the test of that refusal.
+private screen, the terminal's settings and the files made behind. A handler a signal cannot reach
+is no use either: on Unix the start unblocks those signals in its mask, which a launcher may have
+left blocked and the threads it starts take, and reads the mask back; on Windows it turns the
+processing of Ctrl+C back on (`SetConsoleCtrlHandler(NULL, FALSE)`), which a launcher that starts
+it in a new process group leaves off. Either not confirmed refuses every secret too. Debug builds
+take the handler that `MNEMOCODE_TEST_REFUSE_HANDLER` names as refused, `delivery` for that step,
+for the test of that refusal. The private
+screen is marked for an abort before it is entered and unmarked only after its leave is written;
+debug builds abort between the two where `MNEMOCODE_TEST_ABORT_AT` says `enter` or `leave`. Both
+switches are checked writes: a refused enter is left at once and ends the command before any
+secret is asked, and a refused leave ends it with that refusal and no summary, the mark kept, so
+that the command's end writes the leave once more. Debug builds take the switch that
+`MNEMOCODE_TEST_REFUSE_SWITCH` names as refused.
 
 Landlock grants writes only beneath folders made new before the secret: the menu task's folder
 (`design-files` in the folder chosen, `output::preflight_answered`) and a command line's output

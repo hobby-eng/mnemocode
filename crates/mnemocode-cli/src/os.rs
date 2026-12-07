@@ -56,7 +56,8 @@ pub(crate) use random::SystemRandom;
 pub(crate) use relay::read_any_relayed;
 pub(crate) use relay::{WorkerEnd, run_in_worker, serve_as_worker, wants_worker};
 pub(crate) use signals::{
-    Signal, cancel, cleanup_done, forget_cancel, leave_screen_on_panic, mark_private_screen,
-    pending_signal, suspend_now, suspend_requested,
+    Signal, abort_in_tests, cancel, cleanup_done, forget_cancel, leave_private_screen_now,
+    leave_screen_on_panic, mark_private_screen, pending_signal, suspend_now, suspend_requested,
+    switch_refused_in_tests,
 };
 pub(crate) use swap::unprotected_swap;
