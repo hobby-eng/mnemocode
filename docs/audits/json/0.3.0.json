@@ -16966,7 +16966,7 @@
     {
       "id": "AUD-011-API002",
       "severity": "low",
-      "status": "open",
+      "status": "deferred",
       "title": "Ctrl+C cannot end a worker that stops answering",
       "foundIn": {
         "auditId": "AUD-011",
@@ -16974,7 +16974,7 @@
       },
       "fixCommits": [],
       "verificationCommit": null,
-      "evidence": "SPC 0.4.1 now offers start_within/call_within, while MnemoCode still uses the unlimited variants. The earlier dependency-based deferral is not retained without a fresh decision; the defect is open. (AUD-016)",
+      "evidence": "Deferred to a later secret-protection-core: 0.4.1 has only deadline waits, which end the worker and cannot be resumed, and gives no way to end it on Ctrl+C; a call that a cancel flag ends is listed for it. A worker that stops answering hangs the command until it is closed; no secret is exposed. (AUD-016)",
       "relatedIds": []
     },
     {
@@ -17588,17 +17588,18 @@
     {
       "id": "AUD-013-SEC001",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "A secret command started from a shell leaves its private screen, with the secret, on the terminal when it aborts (Linux, macOS)",
       "foundIn": {
         "auditId": "AUD-013",
         "commit": "ab36967"
       },
       "fixCommits": [
-        "04ed8e1"
+        "04ed8e1",
+        "22f2a7e"
       ],
       "verificationCommit": null,
-      "evidence": "Source review at 3d6a9c6; variant of the earlier abort-cleanup finding. (AUD-016)",
+      "evidence": "The mark is set before the private screen is entered and taken off after its leave is written; a pty test aborts between the two on both edges and fails with the old order. Fixed in 22f2a7e. (AUD-016)",
       "relatedIds": [
         "AUD-011-SEC011"
       ]
@@ -17660,17 +17661,18 @@
     {
       "id": "AUD-013-SEC005",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "Before the parent's isolation a worker may reserve a document in a Startup folder, which the next logon opens",
       "foundIn": {
         "auditId": "AUD-013",
         "commit": "ab36967"
       },
       "fixCommits": [
-        "2c25737"
+        "2c25737",
+        "c5c4b3a"
       ],
       "verificationCommit": null,
-      "evidence": "Source review at 3d6a9c6 and Microsoft's path-format contract: https://learn.microsoft.com/en-us/dotnet/standard/io/file-path-formats . Existing positive/refusal tests pass but contain no trailing-period case. (AUD-016)",
+      "evidence": "Names of non-verbatim paths lose their trailing periods and spaces before the comparison; the test covers those aliases with the folder there and missing. Fixed in c5c4b3a. (AUD-016)",
       "relatedIds": [
         "AUD-011-SEC002"
       ]
@@ -17678,17 +17680,18 @@
     {
       "id": "AUD-013-SEC006",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "The library's working copies of codes, phrases and dates remain unwiped without the zeroing allocator",
       "foundIn": {
         "auditId": "AUD-013",
         "commit": "ab36967"
       },
       "fixCommits": [
-        "b09d212"
+        "b09d212",
+        "31616d4"
       ],
       "verificationCommit": null,
-      "evidence": "Source review at 3d6a9c6; variant of the earlier working-copy finding. The earlier allocator scan is not accepted as proof (AUD-015-BLD004). (AUD-016)",
+      "evidence": "Ten widened copies go through Phrase::of_word_numbers, a Zeroizing made at its size; tests/wipe_probe.rs finds an unwiped copy and none on the paths. Fixed in 31616d4. (AUD-016)",
       "relatedIds": [
         "AUD-011-SEC010",
         "AUD-012-SEC001"
@@ -17912,8 +17915,10 @@
       "verificationCommit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
     },
     {
-      "evidence": "Partial correction only: aggregated workspace and fuzz artifact rows remain in AUD-014. (AUD-016)",
-      "fixCommits": [],
+      "evidence": "AUD-014's matrix rows of the workspace and of the fuzz targets are split by package and target, counts unchanged. Fixed in cda93fa. (AUD-016)",
+      "fixCommits": [
+        "cda93fa"
+      ],
       "foundIn": {
         "auditId": "AUD-015",
         "commit": "55e8e8e28dae9b3278bbebedfff9b6277d352053"
@@ -17921,13 +17926,15 @@
       "id": "AUD-015-DOC001",
       "relatedIds": [],
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "The previous release record uses unsupported outcomes and collapses mandatory target row keys",
       "verificationCommit": null
     },
     {
-      "evidence": "Published Markdown/JSON still contain prohibited attribution examples. (AUD-016)",
-      "fixCommits": [],
+      "evidence": "The 0.2.0 and 0.3.0 records state scope and deferrals as facts, without who asked, permitted or decided. Fixed in cda93fa. (AUD-016)",
+      "fixCommits": [
+        "cda93fa"
+      ],
       "foundIn": {
         "auditId": "AUD-015",
         "commit": "55e8e8e28dae9b3278bbebedfff9b6277d352053"
@@ -17935,13 +17942,15 @@
       "id": "AUD-015-DOC002",
       "relatedIds": [],
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "Published report and index text attribute project decisions to a person",
       "verificationCommit": null
     },
     {
-      "evidence": "The helper still uses sed -i and restores the authoritative lockfile from HEAD; not executed. (AUD-016)",
-      "fixCommits": [],
+      "evidence": "The negative controls only read fuzz/Cargo.lock: a code-rules test on synthetic lockfiles and cargo fetch --locked on a copy (resolver.lockfile-path); the run checks its hash. Fixed in 3a424df. (AUD-016)",
+      "fixCommits": [
+        "3a424df"
+      ],
       "foundIn": {
         "auditId": "AUD-015",
         "commit": "55e8e8e28dae9b3278bbebedfff9b6277d352053"
@@ -17949,13 +17958,15 @@
       "id": "AUD-015-BLD003",
       "relatedIds": [],
       "severity": "medium",
-      "status": "open",
+      "status": "fixed",
       "title": "The published negative-control harness edits the authoritative lockfile and shares a fixed backup",
       "verificationCommit": null
     },
     {
-      "evidence": "The whole-allocation scan has no accepted initialized-extent replacement; not credited or rerun. (AUD-016)",
-      "fixCommits": [],
+      "evidence": "tests/wipe_probe.rs reads only freed blocks of the copy's layout, zeroed when made, with a positive control; AUD-014's scan is marked not credited. Fixed in 31616d4. (AUD-016)",
+      "fixCommits": [
+        "31616d4"
+      ],
       "foundIn": {
         "auditId": "AUD-015",
         "commit": "55e8e8e28dae9b3278bbebedfff9b6277d352053"
@@ -17963,7 +17974,7 @@
       "id": "AUD-015-BLD004",
       "relatedIds": [],
       "severity": "medium",
-      "status": "open",
+      "status": "fixed",
       "title": "The allocator scan reads uninitialized u8 values and cannot establish the recorded wipe assurance",
       "verificationCommit": null
     },
@@ -17986,156 +17997,178 @@
     {
       "id": "AUD-016-SEC001",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "Failure to install the ending-signal handlers is ignored",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "78e4031"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Source review at 3d6a9c6; the previous audit listed the ignored result as an observation, and the current failure path is concrete."
+      "evidence": "Protection::start installs and reads back every handler, SIGABRT and the Windows console handler included, and refuses every secret when one is not taken; tests/handlers.rs refuses each in turn. Fixed in 78e4031. (AUD-016)"
     },
     {
       "id": "AUD-016-SEC002",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "The WASM memory probe omits FoundBackups.shares",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "b24bf0e"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Source review of every binding entry and probe at 3d6a9c6; exact CI's 804-return/179-secret scan passed but does not call this entry."
+      "evidence": "The probe calls FoundBackups.shares and BackupFile.words, and wasm verify fails on any call of after_secret the probe did not reach (809 returns, all reached). Fixed in b24bf0e. (AUD-016)"
     },
     {
       "id": "AUD-016-FUN001",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "MNC2 Unicode places use different separators from the ordinary Unicode reader",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "f91a8af"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Local public probe log SHA-256 d5ab4667fce0aec53b6f1dfd1fe14c8b32b68d5eb2dae8c96511e68798381119; source review."
+      "evidence": "Places of Unicode codes go through the shared hex-unit reader; a test checks separator parity and whole-code marks. Fixed in f91a8af. (AUD-016)"
     },
     {
       "id": "AUD-016-API001",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "places_within divides by zero after a zero-valued candidate unit",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "2bbea48"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Local public probe log SHA-256 d5ab4667fce0aec53b6f1dfd1fe14c8b32b68d5eb2dae8c96511e68798381119."
+      "evidence": "A unit without a value is passed over; a test covers zero, the limit and beyond it. Fixed in 2bbea48. (AUD-016)"
     },
     {
       "id": "AUD-016-API002",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "variants indexes an empty places slice instead of returning PlacesRefused",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "2bbea48"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Local public probe using the repository's public SSKR vector; log SHA-256 d5ab4667fce0aec53b6f1dfd1fe14c8b32b68d5eb2dae8c96511e68798381119."
+      "evidence": "variants refuses short, empty and zero places through the rule ShareExport::of takes; a test covers them. Fixed in 2bbea48. (AUD-016)"
     },
     {
       "id": "AUD-016-BLD002",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "Binary SSKR readers and public joint recovery lack direct fuzz coverage",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "b24bf0e"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Call-graph review of all seven fuzz targets at 3d6a9c6. No target calls Share::of_transport, Share::of_payload, ShareSet::combine, JointAssessor or RestoreFlow with arbitrary input."
+      "evidence": "Fuzz targets shares (binary payload, transport, sets) and joint (restore, combine, joint plan beside a public share) ran 25 s each without a failure. Fixed in b24bf0e. (AUD-016)"
     },
     {
       "id": "AUD-016-BLD003",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "The AUD-015 capture harness can label a dirty source tree as a clean baseline",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "3a424df"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Source review at 3d6a9c6. The original AUD-015 snapshot's per-file hashes were independently compared with 55e8e8e and showed no mismatch, so its original evidence is not reopened."
+      "evidence": "AUD-015's capture refuses tracked changes before and after reading, and the report names the untracked paths it recorded; a test covers the states. Fixed in 3a424df. (AUD-016)"
     },
     {
       "id": "AUD-016-BLD004",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "The fuzz workspace does not pass the repository's Clippy rules",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "b24bf0e"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Local fuzz-clippy-stable log SHA-256 74e31836649af3196bd2d541a8db808812d6c7bb8afabe7da9019b14ffaf1726. The first nightly attempt was blocked because its Clippy component is absent, not a product failure."
+      "evidence": "The fuzz targets pass Clippy with a reasoned exception for the File of fuzz_target!; the gate lints them with --cfg fuzzing. Fixed in b24bf0e. (AUD-016)"
     },
     {
       "id": "AUD-016-DOC001",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "The dependency design still names secret-protection-core 0.4.0 in two current-version passages",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "e8a2929"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Document-to-manifest comparison at 3d6a9c6."
+      "evidence": "The two passages of the dependency design name secret-protection-core 0.4.1 and reed-solomon-core 0.4.0. Fixed in e8a2929. (AUD-016)"
     },
     {
       "id": "AUD-016-DOC002",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "The binding design incorrectly says method arguments never contain secret bytes",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "e8a2929"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Design-to-code comparison at 3d6a9c6."
+      "evidence": "The binding design names BackupFiles.add as the one method that takes secret bytes, with its name refused inside Rust and the freed-object case. Fixed in e8a2929. (AUD-016)"
     },
     {
       "id": "AUD-016-DOC003",
       "severity": "low",
-      "status": "open",
+      "status": "fixed",
       "title": "ShareRepairOutcome's rustdoc contradicts the intentional duplicate-share result",
       "foundIn": {
         "auditId": "AUD-016",
         "commit": "3d6a9c6091b1847e86a0c96489fda8a547377533"
       },
-      "fixCommits": [],
+      "fixCommits": [
+        "e8a2929"
+      ],
       "verificationCommit": null,
       "relatedIds": [],
-      "evidence": "Coordinator adjudication against the official TS parity vector; the behavioral finding proposed during review was rejected."
+      "evidence": "The rustdoc says copies of a share are shown as typed and saved once, as the TS parity vector has it. Fixed in e8a2929. (AUD-016)"
     }
   ]
 }
