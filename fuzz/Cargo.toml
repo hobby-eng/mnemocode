@@ -69,6 +69,22 @@ test = false
 doc = false
 bench = false
 
+# The binary readers of SSKR shares, payload and transport, and the sets their shares make.
+[[bin]]
+name = "shares"
+path = "fuzz_targets/shares.rs"
+test = false
+doc = false
+bench = false
+
+# The recovery of shares as typed: complete, combined, and planned for a joint repair.
+[[bin]]
+name = "joint"
+path = "fuzz_targets/joint.rs"
+test = false
+doc = false
+bench = false
+
 [lints]
 workspace = true
 

@@ -69,7 +69,11 @@ pub fn refused(refusal: &impl Refusal) -> JsValue {
 /// leave copies on the stack that no owner wipes. `call` runs in its own frame, never inlined, so
 /// its locals lie below the scrubbing frame (as zeroize's `zeroize_stack` requires). `T` must not
 /// hold a secret by value; a secret result is an owner that keeps its bytes on the heap.
+#[cfg_attr(feature = "browser-probe", track_caller)]
 pub fn after_secret<T>(call: impl FnOnce() -> T) -> T {
+    // The probe's file lists each entry that reached here, for the gate's inventory.
+    #[cfg(feature = "browser-probe")]
+    crate::probe::reached(std::panic::Location::caller());
     let result = run_apart(call);
     scrub_stack();
     result

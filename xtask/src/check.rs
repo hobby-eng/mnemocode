@@ -33,9 +33,9 @@ pub(crate) fn clippy(root: &Path, arguments: &[&str]) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Clippy on the command line's fuzz entry points, which exist only with `--cfg fuzzing`, as
-/// cargo-fuzz builds them: in a target folder of their own, so that a break shows before a tag's
-/// fuzz run and the other builds keep their cache (AUD-014).
+/// Clippy on the command line's fuzz entry points and on the fuzz targets, which exist only with
+/// `--cfg fuzzing`, as cargo-fuzz builds them: in a target folder of their own, so that a break
+/// shows before a tag's fuzz run and the other builds keep their cache (AUD-014).
 fn fuzz_entry_points(root: &Path) -> Result<(), Failure> {
     let status = Command::new("cargo")
         .args([
@@ -55,6 +55,27 @@ fn fuzz_entry_points(root: &Path) -> Result<(), Failure> {
     if !status.success() {
         return Err(Failure(
             "cargo clippy of the fuzz entry points (--cfg fuzzing) failed".to_owned(),
+        ));
+    }
+    // The fuzz targets themselves, a workspace of their own (AUD-016-BLD004).
+    let status = Command::new("cargo")
+        .args([
+            "clippy",
+            "--locked",
+            "--manifest-path",
+            "fuzz/Cargo.toml",
+            "--bins",
+            "--",
+            "-D",
+            "warnings",
+        ])
+        .env("RUSTFLAGS", "--cfg fuzzing")
+        .env("CARGO_TARGET_DIR", root.join("target").join("fuzzing-cfg"))
+        .current_dir(root)
+        .status()?;
+    if !status.success() {
+        return Err(Failure(
+            "cargo clippy of the fuzz targets (--cfg fuzzing) failed".to_owned(),
         ));
     }
     Ok(())

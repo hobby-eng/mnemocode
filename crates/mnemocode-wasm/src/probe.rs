@@ -8,6 +8,8 @@ mod cards;
 mod embroidery;
 mod repair;
 
+use std::fmt::Write as _;
+
 use mnemocode::bip32::{ExtendedKey, HARDENED_OFFSET};
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::bip39::seed::seed;
@@ -882,7 +884,29 @@ fn entries(telling: bool, input: &str) -> String {
     if !telling {
         passphrase_entries(&first_list.unwrap_or_default(), passphrase, &mut met);
     }
+    // The places of the secret entries reached, which the gate holds against those in the source.
+    for (file, line) in REACHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+    {
+        let _infallible = writeln!(met.told, "s {file}:{line}");
+    }
     met.told
+}
+
+/// The place of each call of `after_secret` that ran, once: the secret entries reached.
+static REACHED: std::sync::Mutex<Vec<(&'static str, u32)>> = std::sync::Mutex::new(Vec::new());
+
+/// Records that the secret entry whose call of `after_secret` lies `at` ran.
+pub(crate) fn reached(at: &'static std::panic::Location<'static>) {
+    let mut reached = REACHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let site = (at.file(), at.line());
+    if !reached.contains(&site) {
+        reached.push(site);
+    }
 }
 
 /// Calls every secret entry of the binding on what `input` holds: as a page calls them, with no
