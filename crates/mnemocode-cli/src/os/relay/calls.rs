@@ -286,9 +286,13 @@ calls! { relay;
     41 remove_left() -> Vec<PathBuf> {
         files::remove_left()
     }
-    /// The new private folder `path`.
+    /// The new private folder `path`, counted with what is made for the results (AUD-020-SEC005).
     42 private_folder(path: PathBuf) -> io::Result<()> {
-        if relay.may_make(&path) { files::private_folder(&path) } else { Err(refused()) }
+        if relay.may_make(&path) {
+            prepared::make_above(&path, files::private_folder)
+        } else {
+            Err(refused())
+        }
     }
     /// The new private file `path` holding `bytes`.
     43 new_private_file(path: PathBuf, bytes: Vec<u8>) -> io::Result<()> {

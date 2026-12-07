@@ -167,8 +167,21 @@ pub(crate) fn folders_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
 /// folder that is removed at once, as a look at the permissions would not see them.
 pub(crate) fn may_write(folder: &Path) -> bool {
     in_parent!(parent::may_write(folder.to_path_buf()));
-    match make_staging(&folder.join(".mnemocode-check-")) {
-        Ok(staging) => remove_staging(&staging, false).is_ok(),
+    // Admitted against the bound of what a command makes before it is made; one whose removal
+    // fails is counted, as it stays (AUD-022-SEC004).
+    let probe = folder.join(".mnemocode-check-");
+    // Counted at its whole length, its six random characters too.
+    if !super::prepared::has_room_for(&folder.join(".mnemocode-check-000000")) {
+        return false;
+    }
+    match make_staging(&probe) {
+        Ok(staging) => {
+            let removed = remove_staging(&staging, false).is_ok();
+            if !removed {
+                super::prepared::charge_left(&staging);
+            }
+            removed
+        }
         // Its refusal is not shown: a folder it left is named when the command ends.
         Err(error) => {
             made::keep_unidentified(&error);
@@ -178,19 +191,33 @@ pub(crate) fn may_write(folder: &Path) -> bool {
 }
 
 /// Makes `folder` with every missing folder above it, each private like the folders of exports, as
-/// the preflight does for each output's parent before any secret (ARCHITECTURE.md §5).
+/// the preflight does for each output's parent before any secret (ARCHITECTURE.md §5). Each is
+/// counted with what is made for the results, so a worker taken over makes no more than any
+/// command does (AUD-020-SEC005); one there already counts nothing.
 pub(crate) fn make_folders(folder: &Path) -> io::Result<()> {
     in_parent!(parent::make_folders(folder.to_path_buf()));
+    let missing: Vec<&Path> = folder
+        .ancestors()
+        .take_while(|path| !path.as_os_str().is_empty() && !path.is_dir())
+        .collect();
+    for path in missing.into_iter().rev() {
+        match super::prepared::make_above(path, make_folder) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => {}
+            made => made?,
+        }
+    }
+    Ok(())
+}
+
+/// Makes the new folder `path`, private like the folders of exports.
+fn make_folder(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(folder)
+        fs::DirBuilder::new().mode(0o700).create(path)
     }
     #[cfg(not(unix))]
-    fs::create_dir_all(folder)
+    fs::create_dir(path)
 }
 
 /// The file at `path`, read whole into a locked buffer, never more than `limit` bytes: one more is

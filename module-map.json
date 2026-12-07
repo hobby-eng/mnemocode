@@ -451,6 +451,7 @@
     "cli.protection.unprotected": "a secret refused: core dumps not off, a tracer, or the isolation of secret-protection-core not confirmed or something left open (CORE-55)",
     "cli.file-system.not-isolated": "a secret about to be read before the isolation held: a defect, refused (CORE-55)",
     "cli.file-system.too-many-made": "more files and folders asked for the results than any command makes, as only a worker taken over asks: refused (AUD-013)",
+    "cli.file-system.made-without-identity": "a file or folder just made for the results whose identity the file system does not give: left and named, not removed by name (AUD-020-SEC004)",
     "not-utf8": "TS writes it outside its catalogs",
     "too-large": "TS writes it outside its catalogs",
     "ambiguous-marks": "TS writes it outside its catalogs",

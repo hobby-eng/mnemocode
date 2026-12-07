@@ -394,8 +394,9 @@ pub(super) fn refused_kind() -> io::Error {
 }
 
 /// What the worker's isolation must confirm: what this process's own does, with no folder to
-/// write in, and on Windows its AppContainer: no network, low integrity, which the worker, unlike
-/// this process, must confirm (os/protect.rs `integrity_refusal`).
+/// write in, and on Windows its AppContainer: no network, and low integrity, which
+/// secret-protection-core must confirm for the worker as a whole, where this process may confirm it
+/// from its own primary token (os/protect.rs `integrity_refusal`).
 fn required() -> Vec<spc::Protection> {
     let list = protect::required(false);
     #[cfg(windows)]
@@ -566,7 +567,8 @@ mod tests {
             list.contains(&spc::Protection::NoNewSockets),
             cfg!(windows) || protect::required(false).contains(&spc::Protection::NoNewSockets)
         );
-        // The worker must confirm low integrity on Windows, as this process need not (AUD-017-SEC003).
+        // The worker must have low integrity confirmed whole on Windows, where this process may
+        // read its own token (AUD-017-SEC003).
         assert_eq!(list.contains(&spc::Protection::LowIntegrity), cfg!(windows));
     }
 

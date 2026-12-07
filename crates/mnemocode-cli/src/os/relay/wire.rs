@@ -421,6 +421,7 @@ impl Wire for FileError {
             Self::ReservationGone => 12u8.put(out),
             Self::NotIsolated => 13u8.put(out),
             Self::TooManyMade => 14u8.put(out),
+            Self::Unidentified(path) => (15u8, path.clone()).put(out),
         }
     }
     fn get(input: &mut In<'_>) -> io::Result<Self> {
@@ -468,6 +469,7 @@ fn file_error(input: &mut In<'_>, depth: u8) -> io::Result<FileError> {
         12 => FileError::ReservationGone,
         13 => FileError::NotIsolated,
         14 => FileError::TooManyMade,
+        15 => FileError::Unidentified(PathBuf::get(input)?),
         _ => return Err(malformed()),
     })
 }

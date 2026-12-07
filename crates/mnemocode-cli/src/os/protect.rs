@@ -96,6 +96,8 @@ pub(crate) struct Protection {
     awake: Option<spc::KeepAwake>,
     /// In a worker, what protects its parent, which holds the console and the files.
     parent: Option<View>,
+    /// Whether this process's own primary token reads low, where it was read: a Windows parent.
+    primary_low: Option<bool>,
 }
 
 impl Protection {
@@ -112,6 +114,7 @@ impl Protection {
             worker_descriptors: Vec::new(),
             awake: None,
             parent: None,
+            primary_low: None,
         }
     }
 
@@ -226,7 +229,13 @@ impl Protection {
             }
         };
         if self.refused.is_none() {
-            self.refused = integrity_refusal(isolation.outcome(spc::Protection::LowIntegrity));
+            #[cfg(windows)]
+            let primary_low = super::windows::primary_is_low();
+            #[cfg(not(windows))]
+            let primary_low = None;
+            let outcome = isolation.outcome(spc::Protection::LowIntegrity);
+            self.primary_low = primary_low;
+            self.refused = integrity_refusal(outcome, primary_low);
         }
         if self.refused.is_none() {
             let mut own = self.worker_descriptors.clone();
@@ -356,6 +365,15 @@ impl Protection {
                     Outcome::Confirmed | Outcome::Unsupported => None,
                     Outcome::NotRequested if !required.contains(&measure.protection) => None,
                     Outcome::Refused => Some(format!("{label}: refused")),
+                    // Windows: the process token was read low by MnemoCode, its threads not (AUD-017-SEC003).
+                    Outcome::Unknown
+                        if measure.protection == spc::Protection::LowIntegrity
+                            && self.primary_low == Some(true) =>
+                    {
+                        Some(format!(
+                            "{label}: the process token is low, its threads could not be read"
+                        ))
+                    }
                     Outcome::Unknown => Some(format!("{label}: could not be confirmed")),
                     _ => Some(format!("{label}: not given")),
                 }
@@ -514,15 +532,22 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     list
 }
 
-/// Why the secret is refused for the integrity level Windows lowered this process to: one that
-/// reads back above low stops it. A level secret-protection-core cannot confirm, as where it cannot
-/// read every thread's token, which its own tests take on Windows too, is named in the report
-/// instead ("could not be confirmed"); the worker, in its AppContainer, must confirm it (relay
-/// host, AUD-017-SEC003). None elsewhere.
-fn integrity_refusal(outcome: Outcome) -> Option<String> {
-    (cfg!(windows) && outcome == Outcome::Refused).then(|| {
-        "MnemoCode stops before any secret: the system did not lower it to low integrity, which \
-         keeps it from writing into the account's other files."
+/// Why the secret is refused for the integrity level Windows lowered this process to. It holds
+/// where secret-protection-core confirms it for the whole process, or, where that cannot be
+/// confirmed, as when it cannot read every thread's token, which its own tests take on Windows
+/// too, where this process reads its own primary token, `primary_low`, as low: its threads
+/// impersonate no other token. Anything else stops the secret. The worker, in its AppContainer,
+/// must confirm it whole (relay host). Until secret-protection-core tells the two apart and
+/// confirms the threads reliably, which its next version is to do (AUD-017-SEC003). None elsewhere.
+fn integrity_refusal(outcome: Outcome, primary_low: Option<bool>) -> Option<String> {
+    let holds = match outcome {
+        Outcome::Confirmed => true,
+        Outcome::Unknown => primary_low == Some(true),
+        _ => false,
+    };
+    (cfg!(windows) && !holds).then(|| {
+        "MnemoCode stops before any secret: the system did not confirm that it runs at low \
+         integrity, which keeps it from writing into the account's other files."
             .to_owned()
     })
 }
@@ -686,13 +711,24 @@ mod tests {
         );
     }
 
-    /// Windows lowers this process to low integrity: a level that reads back above low stops the
-    /// secret, one that cannot be confirmed is named in the report instead (AUD-017-SEC003).
+    /// Windows lowers this process to low integrity: it holds where confirmed whole, or where not
+    /// confirmed but the process's own token reads low; a level refused, or a token that is not
+    /// low or cannot be read, stops the secret (AUD-017-SEC003).
     #[test]
-    fn a_level_above_low_integrity_stops_the_secret() {
-        assert_eq!(integrity_refusal(Outcome::Refused).is_some(), cfg!(windows));
-        for outcome in [Outcome::Confirmed, Outcome::Unknown, Outcome::NotRequested] {
-            assert_eq!(integrity_refusal(outcome), None, "{outcome:?}");
+    fn a_level_not_confirmed_low_stops_the_secret() {
+        for (outcome, primary_low, stops) in [
+            (Outcome::Confirmed, None, false),
+            (Outcome::Unknown, Some(true), false),
+            (Outcome::Unknown, Some(false), true),
+            (Outcome::Unknown, None, true),
+            (Outcome::Refused, Some(true), true),
+            (Outcome::NotRequested, Some(true), true),
+        ] {
+            assert_eq!(
+                integrity_refusal(outcome, primary_low).is_some(),
+                stops && cfg!(windows),
+                "{outcome:?} {primary_low:?}"
+            );
         }
         assert!(!required(false).contains(&spc::Protection::LowIntegrity));
     }
