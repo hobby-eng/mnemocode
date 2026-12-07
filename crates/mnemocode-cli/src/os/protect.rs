@@ -7,7 +7,9 @@
 //! - [`Protection::restrict`], or [`Protection::rule_writes`] where the answers name the folders:
 //!   the isolation, entered once before any secret, with the memory cap, granting only the new
 //!   folders made for the outputs. Every protection the system can give is required, and nothing may be open but the
-//!   program's own descriptors; otherwise no secret is asked or read.
+//!   program's own descriptors; otherwise no secret is asked or read. Just before it, the system is
+//!   asked for a hold against going to sleep, so that hibernation writes no image of its memory to
+//!   a disk; on Linux a Ctrl+C that comes as a signal can end it before the command cleaned up.
 
 use std::io;
 use std::path::PathBuf;
@@ -90,6 +92,8 @@ pub(crate) struct Protection {
     worker: Option<Isolation>,
     /// The descriptors of the channel to that worker, which the strict check expects.
     worker_descriptors: Vec<i32>,
+    /// The hold that keeps the system from going to sleep while this process may hold a secret.
+    awake: Option<spc::KeepAwake>,
     /// In a worker, what protects its parent, which holds the console and the files.
     parent: Option<View>,
 }
@@ -106,6 +110,7 @@ impl Protection {
             refused_as_leader: None,
             worker: None,
             worker_descriptors: Vec::new(),
+            awake: None,
             parent: None,
         }
     }
@@ -186,6 +191,8 @@ impl Protection {
         }
         // Read from /proc and /sys, which the isolation may refuse.
         super::swap::read_before_isolation();
+        // Before the isolation, which refuses the program that holds it on Linux.
+        self.keep_awake();
         let required = required(!folders.is_empty());
         // With a worker, which only the tests start on Unix, another thread is there:
         // secret-protection-core's waiter of the worker. The layer and the filter go onto every
@@ -205,7 +212,9 @@ impl Protection {
             }
         };
         if self.refused.is_none() {
-            self.refused = channels_refusal(&self.worker_descriptors);
+            let mut own = self.worker_descriptors.clone();
+            own.extend(self.awake.as_ref().and_then(spc::KeepAwake::channel));
+            self.refused = channels_refusal(&own);
         }
         ISOLATED.store(self.refused.is_none(), Ordering::SeqCst);
         *RULED.lock().unwrap_or_else(PoisonError::into_inner) = Some(folders.to_vec());
@@ -342,6 +351,24 @@ impl Protection {
                 }
             })
             .collect()
+    }
+
+    /// Asks the system for a hold against going to sleep, kept with this process, so that
+    /// hibernation writes no image of its memory, with the secret, to a disk; where the system
+    /// gives none, as outside a login session on Linux, the report says why. The report says it
+    /// was taken, not that it lasts: on Linux its helper ends with a Ctrl+C that comes as a signal.
+    /// The reason, which anyone on the system may read, names no secret and no time.
+    fn keep_awake(&mut self) {
+        match spc::KeepAwake::new("keeps its memory off the disk") {
+            Ok(awake) => {
+                self.hold("sleep hold taken");
+                self.awake = Some(awake);
+            }
+            Err(error) => self.lack(format!(
+                "no sleep hold: {}",
+                spc::displayable(&error.to_string())
+            )),
+        }
     }
 
     /// Records `protection` as holding.
@@ -514,10 +541,11 @@ pub(super) fn memory_open(traced: bool) -> &'static str {
 
 /// Why the secret is refused when something but the program's own descriptors is open after the
 /// isolation: a connection or a file opened before it would still carry what is written to it.
-fn channels_refusal(worker: &[i32]) -> Option<String> {
+/// `own` are the program's other descriptors: the channel to its worker and the hold of sleep.
+fn channels_refusal(own: &[i32]) -> Option<String> {
     let mut expected = vec![0, 1, 2];
     expected.extend(super::prepared::held_descriptors());
-    expected.extend_from_slice(worker);
+    expected.extend_from_slice(own);
     match open_channels() {
         Ok(Some(channels)) => channels.only(&expected).err().map(|unexpected| {
             let open = unexpected.channels.len() + unexpected.shared_mappings.len();

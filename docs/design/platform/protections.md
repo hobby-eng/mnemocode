@@ -26,7 +26,10 @@ or orders the start otherwise, this section holds:
   allocator and the pages of typed and large secrets; descriptors inherited from the launcher closed
   at start and read back (`close_inherited`, `os/inherited.rs`); and on macOS the controlling terminal checked as given up
   (`leave_terminal`, `NoControllingTerminal` required). Since 2026-12-07 (secret-protection-core 0.4)
-  also: the filter of what the Windows worker writes to the console (`TerminalFilter`).
+  also: a hold against sleep, asked for just before the isolation and kept with the process
+  (`KeepAwake`, N-SLEEP-INHIBIT; on Linux a Ctrl+C that comes as a signal ends its helper), told in
+  the report where the system gives none; and the filter of what the Windows worker writes to the
+  console (`TerminalFilter`).
 - Still the program's own: the fresh process of each menu task (N-FRESH-PROCESS); the controlling
   terminal given up on macOS at start already, before the menu, read back by /dev/tty no longer
   opening (M-NO-TERMINAL, `os/macos.rs`), which the sandbox does not cover, the first program of a
@@ -37,8 +40,8 @@ or orders the start otherwise, this section holds:
   macOS the signature read at start, so that a copy without the hardened runtime asks for no secret
   (`os/macos.rs`).
 - Rejected in the record below and in use since: `N-GUARD-PAGES`, `L-WIPEONFORK`,
-  `L-INHERITED-FDS`, `L-SECCOMP-EXEC`, `M-SEATBELT-EXEC`, `W-JOB-NO-CHILDREN` and `L-LANDLOCK-SCOPES`
-  from secret-protection-core, and `W-NETWORK-SANDBOX` as the Windows worker. Linux and Windows
+  `L-INHERITED-FDS`, `L-SECCOMP-EXEC`, `M-SEATBELT-EXEC`, `W-JOB-NO-CHILDREN`, `L-LANDLOCK-SCOPES`
+  and `N-SLEEP-INHIBIT` from secret-protection-core, and `W-NETWORK-SANDBOX` as the Windows worker. Linux and Windows
   require that no other program starts (`NoNewPrograms`), and every row the record marks as
   reported is required by the strict check.
 
