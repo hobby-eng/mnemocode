@@ -125,7 +125,7 @@ gives the decisions, the evidence and what is open.
    17.0.0, so that the card text rules refused what the TS did on Node.js 26.12.1; with the TS
    retired, every table is of one version.
 8. **Protections, secret memory and the keys of a Unix terminal are secret-protection-core's**
-   (`=0.4.0`, ADR 0014), the workspace's crate that grew out of mhfe's own code: since MnemoCode
+   (`=0.4.1`, ADR 0014), the workspace's crate that grew out of mhfe's own code: since MnemoCode
    0.2.0 the sandbox, core dumps and readers, since 2026-12-01 also the memory cap, the swap
    check, inherited descriptors, the zeroing allocator and every secret's pages, and since
    2026-12-07 the filter of the worker's output, the terminal's size, the renames that replace
@@ -157,7 +157,7 @@ gives the decisions, the evidence and what is open.
 The table is the set as proposed; `Cargo.lock` holds the versions in use. Since then sha2 0.11.3,
 zeroize 1.9.2, skrifa 0.50.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
 replaced the versions below, and with 0.3.0 the core takes secret-protection-core and
-reed-solomon-core, 0.4.0 of both since 2026-12-07 (0.3.1 and 0.3.0 before), and no longer libc
+reed-solomon-core, since 2026-12-07 secret-protection-core 0.4.1 and reed-solomon-core 0.4.0 (0.3.1 and 0.3.0 before), and no longer libc
 and windows-sys, which moved to the command line with zeroize and secret-protection-core
 (decision 8, ADR 0014). The count of direct dependencies below is that of the proposal.
 
