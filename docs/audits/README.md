@@ -19,10 +19,11 @@ Reports keep the paths of the day they were written: an `AUD-NNN-<date>.md` repo
 | [AUD-008](0.2.0.md#aud-008) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD | All 34 fixed; 32 verified |
 | [AUD-009](0.2.0.md#aud-009) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD | All 4 fixed; 3 verified |
 | [AUD-010](0.2.0.md#aud-010) | [0.2.0](0.2.0.md) | 2026-11-18 | `19addd5` | HOLD | No findings |
-| [AUD-011](0.3.0.md#aud-011) | [0.3.0](0.3.0.md) | 2026-11-26 | `10d1e31` | INCOMPLETE | 30 fixed (20 verified), 1 deferred |
+| [AUD-011](0.3.0.md#aud-011) | [0.3.0](0.3.0.md) | 2026-11-26 | `10d1e31` | INCOMPLETE | 20 verified, 10 fixed, 1 open |
 | [AUD-012](0.3.0.md#aud-012) | [0.3.0](0.3.0.md) | 2026-11-26 | `c15c964` | FAIL | All 20 fixed; 7 verified |
-| [AUD-013](0.3.0.md#aud-013) | [0.3.0](0.3.0.md) | 2026-12-02 | `ab36967` | FAIL | All 20 fixed; 14 verified |
-| [AUD-014](0.3.0.md#aud-014) | [0.3.0](0.3.0.md) | 2026-12-02 | `135b265` | INCOMPLETE | 1 deferred |
-| [AUD-015](0.3.0.md#aud-015) | [0.3.0](0.3.0.md) | 2026-12-02 | `55e8e8e` | FAIL | 7 open |
+| [AUD-013](0.3.0.md#aud-013) | [0.3.0](0.3.0.md) | 2026-12-02 | `ab36967` | FAIL | 12 verified, 5 fixed, 3 open |
+| [AUD-014](0.3.0.md#aud-014) | [0.3.0](0.3.0.md) | 2026-12-02 | `135b265` | INCOMPLETE | 1 verified |
+| [AUD-015](0.3.0.md#aud-015) | [0.3.0](0.3.0.md) | 2026-12-02 | `55e8e8e` | FAIL | 3 verified, 4 open |
+| [AUD-016](0.3.0.md#aud-016) | [0.3.0](0.3.0.md) | 2026-12-07 | `3d6a9c6` | FAIL | 19 open, 1 verified; 4 earlier verified |
 
 A report's own verdict describes the snapshot it reviewed; each record's register gives every finding's last disposition. 0.2.0 was released from `02c903c`; 0.3.0 is not released.
