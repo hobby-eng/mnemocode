@@ -255,6 +255,12 @@ Before that the worker may only make empty files and new folders; after it, it m
 a reserved file or beneath a folder made for the outputs. Debug builds on Unix take the same path
 when `MNEMOCODE_TEST_WORKER=1`, so that the test suite runs through the relay too.
 
+The start installs the handlers of Ctrl+C and of the signals that end the program (SIGINT, SIGQUIT,
+SIGTERM, SIGHUP and SIGABRT; on Windows the console control handler) and reads them back; one the
+system did not take refuses every secret of the run, as an ending signal would then leave the
+private screen, the terminal's settings and the files made behind. Debug builds take the handler
+that `MNEMOCODE_TEST_REFUSE_HANDLER` names as refused, for the test of that refusal.
+
 Landlock grants writes only beneath folders made new before the secret: the menu task's folder
 (`design-files` in the folder chosen, `output::preflight_answered`) and a command line's output
 folders; a command line's output files are reserved then and written through the descriptors held

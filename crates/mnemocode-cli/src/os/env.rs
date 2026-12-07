@@ -25,6 +25,11 @@ pub(super) fn test_worker() -> bool {
     std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1")
 }
 
+/// Whether the tests ask for the signal handler `name` to be taken as refused (signals.rs).
+pub(super) fn test_refused_handler(name: &str) -> bool {
+    std::env::var_os("MNEMOCODE_TEST_REFUSE_HANDLER").is_some_and(|value| value == name)
+}
+
 /// The environment variables the command line reads, read once.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Environment {
