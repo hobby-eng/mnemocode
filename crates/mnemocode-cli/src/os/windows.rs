@@ -279,10 +279,9 @@ pub(super) fn file_id(handle: std::os::windows::io::BorrowedHandle<'_>) -> Optio
             size,
         )
     };
-    (read != 0).then(|| {
-        let id = u128::from_le_bytes(information.FileId.Identifier);
-        (information.VolumeSerialNumber, id)
-    })
+    // Some file systems give every file the identifier 0, which tells none from another.
+    let id = u128::from_le_bytes(information.FileId.Identifier);
+    (read != 0 && id != 0).then_some((information.VolumeSerialNumber, id))
 }
 
 /// Marks the file `handle` holds to be removed as its last handle closes: that file, whatever name
