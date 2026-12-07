@@ -222,7 +222,7 @@ fn in_any_of(path: &Path, folders: &[PathBuf]) -> bool {
 
 /// Where `path` really lies: its nearest folder that exists, resolved, and the rest of it after.
 fn real_location(path: &Path) -> Option<PathBuf> {
-    let full = std::path::absolute(path).ok()?;
+    let full = win32_names(&std::path::absolute(path).ok()?);
     full.ancestors().find_map(|folder| {
         let real = std::fs::canonicalize(folder).ok()?;
         let rest = full.strip_prefix(folder).ok()?;
@@ -233,6 +233,40 @@ fn real_location(path: &Path) -> Option<PathBuf> {
             real.join(rest)
         })
     })
+}
+
+/// `full` with each name as Windows takes it in a path that is not verbatim: without the periods
+/// and spaces at its end, so that "Startup." and "Startup " name "Startup", even before it exists.
+/// A verbatim path (`\\?\`) keeps its names as written, as Windows does.
+fn win32_names(full: &Path) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::Component;
+    let verbatim = match full.components().next() {
+        Some(Component::Prefix(prefix)) => prefix.kind().is_verbatim(),
+        _ => false,
+    };
+    if verbatim {
+        return full.to_path_buf();
+    }
+    let mut names = PathBuf::new();
+    for component in full.components() {
+        let Component::Normal(name) = component else {
+            names.push(component);
+            continue;
+        };
+        let mut wide: Vec<u16> = name.encode_wide().collect();
+        while wide
+            .last()
+            .is_some_and(|&unit| unit == u16::from(b'.') || unit == u16::from(b' '))
+        {
+            wide.pop();
+        }
+        // A name of periods and spaces alone is none at all.
+        if !wide.is_empty() {
+            names.push(std::ffi::OsString::from_wide(&wide));
+        }
+    }
+    names
 }
 
 /// Whether `name` is a name Windows gives to a device, with or without an extension: CON, PRN,
@@ -308,11 +342,33 @@ mod tests {
             &root.join("Startup-old").join("a.pdf"),
             &folders
         ));
-        // A Startup folder that does not exist counts where it would be made.
+        // A name with periods or spaces at its end is the name without them (AUD-013-SEC005).
+        for alias in ["Startup.", "Startup ", "Startup. .", "STARTUP.."] {
+            assert!(
+                in_any_of(&root.join(alias).join("a.pdf"), &folders),
+                "{alias}"
+            );
+        }
+        // A Startup folder that does not exist counts where it would be made, under any alias.
         let missing = root.join("Other").join("Startup");
         let folders = std::slice::from_ref(&missing);
         assert!(in_any_of(&missing, folders));
         assert!(in_any_of(&missing.join("a.pdf"), folders));
+        for alias in ["Startup.", "Startup ", "startup.", "Startup.."] {
+            let other = root.join("Other");
+            assert!(
+                in_any_of(&other.join(alias).join("a.pdf"), folders),
+                "{alias}"
+            );
+            assert!(
+                in_any_of(&other.join("..").join("Other").join(alias), folders),
+                "{alias}"
+            );
+        }
+        assert!(!in_any_of(
+            &root.join("Other").join("Startups").join("a.pdf"),
+            folders
+        ));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
