@@ -338,9 +338,11 @@ impl PrivateScreen {
                 cleared: false,
             };
         }
-        error_raw(ENTER_ALTERNATE_SCREEN);
-        // Marked for an abort, which drops nothing and leaves it from the mark (os::signals).
+        // Marked for an abort, which drops nothing and leaves it from the mark (os::signals): before
+        // the screen is entered, so that the mark covers every moment it may be up.
         os::mark_private_screen(os::Stream::Error, true);
+        os::abort_in_tests("enter");
+        error_raw(ENTER_ALTERNATE_SCREEN);
         open_page();
         with_steps(|steps| {
             *steps = Some(Steps {
@@ -381,8 +383,11 @@ impl PrivateScreen {
         self.active = false;
         close_page();
         let steps = with_steps(Option::take);
-        os::mark_private_screen(os::Stream::Error, false);
+        // Unmarked only once the leave is written: an abort in between leaves it again, which at
+        // worst clears the main screen too.
         error_raw(LEAVE_ALTERNATE_SCREEN);
+        os::abort_in_tests("leave");
+        os::mark_private_screen(os::Stream::Error, false);
         let Some(steps) = steps else {
             return;
         };

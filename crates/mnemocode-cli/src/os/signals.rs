@@ -474,6 +474,18 @@ pub(crate) fn handle_signals() -> bool {
     remote() || system::handle_signals()
 }
 
+/// Aborts where the tests' builds are asked to at the step `point` ("enter", "leave") of the
+/// private screen (`MNEMOCODE_TEST_ABORT_AT`): an abort between its mark and its write.
+pub(crate) fn abort_in_tests(point: &str) {
+    if cfg!(debug_assertions) && super::env::test_abort_at(point) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the abort is what the tests' builds ask for, to check the cleanup it skips"
+        )]
+        std::process::abort();
+    }
+}
+
 /// Whether the tests' builds are asked to take the handler `name` ("SIGINT", "console") as
 /// refused, as a launcher's policy could refuse it (`MNEMOCODE_TEST_REFUSE_HANDLER`).
 fn refused_in_tests(name: &str) -> bool {

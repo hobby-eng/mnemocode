@@ -177,6 +177,34 @@ fn an_abort_leaves_the_private_screen() {
     );
 }
 
+/// An abort between the private screen's mark and the write that enters or leaves it still leaves
+/// it: the mark covers every moment the screen may be up. The tests' builds abort at the step that
+/// `MNEMOCODE_TEST_ABORT_AT` names; the last switch of the screen written is a leave.
+#[test]
+fn an_abort_at_either_edge_of_the_private_screen_leaves_it() {
+    // A worker marks no screen, its parent leaves it, and the worker gets none of the test's
+    // variables (MNEMOCODE_TEST_WORKER, as os/env.rs reads it): the run without one checks this.
+    if std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1") {
+        return;
+    }
+    for point in ["enter", "leave"] {
+        let abort_at = format!("MNEMOCODE_TEST_ABORT_AT={point}");
+        let mut session = Session::start("env", &[&abort_at, PROGRAM, "decode", "--ask-secrets"]);
+        if point == "leave" {
+            session.wait_for_answer_keys();
+            session.press("\x03");
+        }
+        let (status, written) = session.end();
+        assert_ne!(status, 0, "{point}: {written:?}");
+        let entered = written.rfind("\x1b[?1049h");
+        let left = written.rfind("\x1b[?1049l");
+        assert!(
+            left.is_some_and(|left| entered.is_none_or(|entered| left > entered)),
+            "{point}: {written:?}"
+        );
+    }
+}
+
 #[test]
 fn a_stopped_command_goes_on_where_it_was() {
     let mut session = at_the_first_question();

@@ -259,7 +259,9 @@ The start installs the handlers of Ctrl+C and of the signals that end the progra
 SIGTERM, SIGHUP and SIGABRT; on Windows the console control handler) and reads them back; one the
 system did not take refuses every secret of the run, as an ending signal would then leave the
 private screen, the terminal's settings and the files made behind. Debug builds take the handler
-that `MNEMOCODE_TEST_REFUSE_HANDLER` names as refused, for the test of that refusal.
+that `MNEMOCODE_TEST_REFUSE_HANDLER` names as refused, for the test of that refusal. The private
+screen is marked for an abort before it is entered and unmarked only after its leave is written;
+debug builds abort between the two where `MNEMOCODE_TEST_ABORT_AT` says `enter` or `leave`.
 
 Landlock grants writes only beneath folders made new before the secret: the menu task's folder
 (`design-files` in the folder chosen, `output::preflight_answered`) and a command line's output
