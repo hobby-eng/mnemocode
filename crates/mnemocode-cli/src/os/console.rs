@@ -272,9 +272,20 @@ pub(super) mod system {
         unsafe { GetStdHandle(which) }
     }
 
-    /// Whether `first` and `second` are consoles and the same one: a process has one console.
+    /// Whether `first` and `second` are consoles and the same screen buffer. A console can have
+    /// several buffers, and two handles of one buffer cannot be told from handles of two: only the
+    /// same handle counts, and otherwise each stream keeps its own screen, the private one on
+    /// standard error.
     pub(crate) fn same_terminal(first: Stream, second: Stream) -> bool {
-        is_terminal(first) && is_terminal(second)
+        same_buffer(
+            is_terminal(first).then(|| handle(first)),
+            is_terminal(second).then(|| handle(second)),
+        )
+    }
+
+    /// Whether two consoles' handles, `None` for a stream that is no console, are one handle.
+    fn same_buffer(first: Option<HANDLE>, second: Option<HANDLE>) -> bool {
+        matches!((first, second), (Some(one), Some(other)) if one == other)
     }
 
     /// Whether `stream` is a console.
@@ -595,6 +606,25 @@ pub(super) mod system {
             }
         }
         shown
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Two streams share one screen only by one handle; another handle, or a stream that is
+        /// no console, as standard output into a file, keeps its own.
+        #[test]
+        fn only_one_handle_is_one_screen_buffer() {
+            let (one, other) = (
+                ptr::without_provenance_mut(0x10),
+                ptr::without_provenance_mut(0x14),
+            );
+            assert!(same_buffer(Some(one), Some(one)));
+            assert!(!same_buffer(Some(one), Some(other)));
+            assert!(!same_buffer(None, Some(one)));
+            assert!(!same_buffer(None, None));
+        }
     }
 }
 

@@ -25,7 +25,8 @@ or orders the start otherwise, this section holds:
   speaks of hibernation (`unencrypted_swap`, `swap_forbidden`, L-SWAP-CHECK); the zeroing
   allocator and the pages of typed and large secrets; descriptors inherited from the launcher closed
   at start and read back (`close_inherited`, `os/inherited.rs`); and on macOS the controlling terminal checked as given up
-  (`leave_terminal`, `NoControllingTerminal` required).
+  (`leave_terminal`, `NoControllingTerminal` required). Since 2026-12-07 (secret-protection-core 0.4)
+  also: the filter of what the Windows worker writes to the console (`TerminalFilter`).
 - Still the program's own: the fresh process of each menu task (N-FRESH-PROCESS); the controlling
   terminal given up on macOS at start already, before the menu, read back by /dev/tty no longer
   opening (M-NO-TERMINAL, `os/macos.rs`), which the sandbox does not cover, the first program of a

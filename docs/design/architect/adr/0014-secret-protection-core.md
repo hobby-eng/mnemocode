@@ -35,6 +35,8 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   cap (`limit_memory`, required), closing the descriptors a launcher left open (`close_inherited`),
   the zeroing allocator, typed secret vectors (`SecretVec`), the swap warning (`unencrypted_swap`,
   `swap_forbidden`), and on macOS the check that the terminal was given up (`leave_terminal`).
+  Since 0.4 (2026-12-07) it also filters what the Windows worker writes to the console
+  (`TerminalFilter`).
 - **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret`, a large
   buffer such as a drawn page included, in pages of its own locked while the budget holds them
   (ADR 0003); where the system gives no such pages, and in WebAssembly, a large buffer stays a
