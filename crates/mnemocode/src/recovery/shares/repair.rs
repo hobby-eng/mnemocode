@@ -189,7 +189,8 @@ pub enum ShareRepairOutcome {
     },
     /// The shares written again.
     Shares {
-        /// The shares, by their places, copies given once.
+        /// The shares, by their places, as typed: copies of one share are shown each time, and saved
+        /// once.
         shares: Vec<RepairedShare>,
         /// The one form every share is written in; none when they keep different forms.
         form: Option<ShareFormat>,

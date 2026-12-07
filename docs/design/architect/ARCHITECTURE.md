@@ -368,7 +368,11 @@ inside Rust: no `&str`, no wasm-bindgen enum or class argument and no `Option` o
 AUD-012-SEC001, `mnemocode/sskr-wasm/rust/src/lib.rs:89-90,141`); a text that is not one is
 refused as TS refuses secret storage of another type (`core.secret-value.text`), and a name that
 is not one as the library refuses an unknown name. A search that compares with a wallet therefore
-starts from a receiver that holds it (`recovery::Recovery`, made by `WalletEvidence.recovery`). The bytes a method takes are never secret (an
+starts from a receiver that holds it (`recovery::Recovery`, made by `WalletEvidence.recovery`). One method takes secret bytes: `BackupFiles.add`, whose files can hold a backup or a share. Its
+only other argument, the name, is a `JsValue` converted and refused inside Rust after the copy,
+so a refusal frees the copy through the zeroing allocator; only a call on a `BackupFiles` the page
+has freed, which wasm-bindgen refuses, fails its receiver check before Rust owns the copy, and
+that copy stays unwiped. The bytes of every other method are never secret (an
 encrypted file). Numbers cross as `f64`, since the glue narrows an
 integer type (`js as u8`, `wasm-bindgen-0.2.129/src/convert/impls.rs:292-333`; TS
 `src/sskr/bridge.ts:1-6`, AUD-014-API008). A trap (`panic = "abort"`) runs no `Drop` and leaves
