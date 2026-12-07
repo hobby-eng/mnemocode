@@ -130,6 +130,14 @@ impl Phrase {
         Self::of_indexes(&indexes)
     }
 
+    /// [`Phrase::of_indexes`] of word indexes as the backups keep them; the wider copy it takes is
+    /// made at its size and wiped where it ends, with or without the zeroing allocator (CORE-24).
+    pub fn of_word_numbers(indexes: &[u16]) -> Result<Self, PhraseError> {
+        let wide: Zeroizing<Vec<usize>> =
+            Zeroizing::new(indexes.iter().map(|&index| usize::from(index)).collect());
+        Self::of_indexes(&wide)
+    }
+
     /// The phrase of the word indexes `indexes`, from 0; refused for an index outside the
     /// dictionary or a failed checksum. Unknown indexes name their position, never their value.
     pub fn of_indexes(indexes: &[usize]) -> Result<Self, PhraseError> {

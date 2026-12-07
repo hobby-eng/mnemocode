@@ -99,3 +99,8 @@ required-features = ["sskr"]
 [[test]]
 name = "ts_shares"
 required-features = ["sskr"]
+
+# The probe of wiped working copies splits a phrase into shares too.
+[[test]]
+name = "wipe_probe"
+required-features = ["sskr"]

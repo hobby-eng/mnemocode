@@ -106,12 +106,7 @@ fn shifted_indexes(indexes: &[u16], shifts: &[u16], direction: Direction) -> Vec
 
 /// The entropy of a phrase of `indexes`, which must keep the checksum, as bytes.
 fn entropy_of(indexes: &[u16]) -> Result<Vec<u8>, PhraseError> {
-    let phrase = Phrase::of_indexes(
-        &indexes
-            .iter()
-            .map(|&index| usize::from(index))
-            .collect::<Vec<_>>(),
-    )?;
+    let phrase = Phrase::of_word_numbers(indexes)?;
     let (bytes, length) = phrase.mnemonic()?.to_entropy_array();
     let entropy = bytes.get(..length).map(<[u8]>::to_vec).unwrap_or_default();
     let mut bytes = bytes;
@@ -296,13 +291,7 @@ impl std::fmt::Debug for Unmasked {
 
 /// Whether the indexes keep the BIP39 checksum.
 pub(crate) fn keeps_checksum(indexes: &[u16]) -> bool {
-    Phrase::of_indexes(
-        &indexes
-            .iter()
-            .map(|&index| usize::from(index))
-            .collect::<Vec<_>>(),
-    )
-    .is_ok()
+    Phrase::of_word_numbers(indexes).is_ok()
 }
 
 /// The phrase that [`mask`] masked into `indexes` under `dates`; the codes must keep the checksum.

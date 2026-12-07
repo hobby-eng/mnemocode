@@ -302,15 +302,8 @@ impl Mode {
     /// keeps the checksum, codes without one.
     pub fn check_codes(self, indexes: &Indexes) -> Result<(), ModeError> {
         indexes.check()?;
-        if self.keeps_checksum() {
-            let all: Vec<usize> = indexes
-                .as_slice()
-                .iter()
-                .map(|&index| usize::from(index))
-                .collect();
-            if Phrase::of_indexes(&all).is_err() {
-                return Err(ModeError::MissingChecksum(self.name()));
-            }
+        if self.keeps_checksum() && Phrase::of_word_numbers(indexes.as_slice()).is_err() {
+            return Err(ModeError::MissingChecksum(self.name()));
         }
         Ok(())
     }

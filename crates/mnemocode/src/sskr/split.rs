@@ -220,13 +220,7 @@ pub fn split_backup(
     random: &mut dyn Random,
 ) -> Result<BackupSplit, SplitError> {
     let masked = mode.encode(phrase, dates).map_err(SplitError::Mode)?;
-    let indexes: Vec<usize> = masked
-        .shifted
-        .as_slice()
-        .iter()
-        .map(|&index| usize::from(index))
-        .collect();
-    let held = Phrase::of_indexes(&indexes).map_err(SplitError::Phrase)?;
+    let held = Phrase::of_word_numbers(masked.shifted.as_slice()).map_err(SplitError::Phrase)?;
     let shares = split(&held, threshold, count, random)?;
     let original_last_word = if matches!(mode, Mode::SeedshiftLegacy | Mode::SeedshiftLegacyValid) {
         crate::modes::seedshift::mask_legacy(phrase, dates)

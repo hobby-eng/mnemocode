@@ -30,13 +30,7 @@ fn phrases_of(backup: &Backup, dates: &[Date]) -> Result<Vec<Phrase>, MarkedSear
     let mut phrases = Vec::new();
     for result in backup.candidates(dates)? {
         if result.checksum_valid {
-            let indexes: Vec<usize> = result
-                .recovered
-                .as_slice()
-                .iter()
-                .map(|&index| usize::from(index))
-                .collect();
-            phrases.push(Phrase::of_indexes(&indexes)?);
+            phrases.push(Phrase::of_word_numbers(result.recovered.as_slice())?);
         }
     }
     Ok(phrases)

@@ -361,16 +361,10 @@ impl DateCandidates {
             if !result.checksum_valid {
                 continue;
             }
-            let recovered: Vec<usize> = result
-                .recovered
-                .as_slice()
-                .iter()
-                .map(|&index| usize::from(index))
-                .collect();
             candidates.push(DateCandidate {
                 dates: dates.clone(),
                 all_dates: all_dates.clone(),
-                phrase: Phrase::of_indexes(&recovered)?,
+                phrase: Phrase::of_word_numbers(result.recovered.as_slice())?,
             });
         }
         Ok(Some(candidates))

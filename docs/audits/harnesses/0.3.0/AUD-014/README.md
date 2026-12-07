@@ -18,3 +18,5 @@ cargo test --locked -p mnemocode-cli --lib nothing_is_filled_for_a_worker_where_
 ```
 
 Inputs: none beyond the repository. The probe keeps its build in the workspace's `tmp/aud013/target-probe`, beside the repository.
+
+Its counts are not credited (AUD-015-BLD004): `memmem` reads a freed block whole, and a typed write may leave the padding of the value it writes undefined, so the search cannot show that every byte it reads was initialized, nor which values a block held. Its results above stay as they ran. Since 0.3.0, `crates/mnemocode/tests/wipe_probe.rs` checks the library's working copies of word indexes in the gate: it reads, as `usize` values, only the freed blocks of a copy's size and alignment, each zeroed when made, with a copy left unwiped on purpose as its control. The read is defined where such a block holds `usize` values, as the copies do; another value of that size with padding between its fields would make it undefined.

@@ -211,13 +211,8 @@ impl ReEncoding {
 
     /// `result`, a phrase with a valid checksum, not confirmed yet.
     fn confirming(result: Unmasked) -> Result<Self, ReEncodingError> {
-        let all: Vec<usize> = result
-            .recovered
-            .as_slice()
-            .iter()
-            .map(|&index| usize::from(index))
-            .collect();
-        let phrase = Phrase::of_indexes(&all).map_err(|_| ReEncodingError::ChecksumFails)?;
+        let phrase = Phrase::of_word_numbers(result.recovered.as_slice())
+            .map_err(|_| ReEncodingError::ChecksumFails)?;
         Ok(Self {
             result,
             phrase,

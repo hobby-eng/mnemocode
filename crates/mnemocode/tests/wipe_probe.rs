@@ -1,0 +1,159 @@
+//! The library's working copies of word indexes, as wide as `usize`, are wiped where they end,
+//! also in a host that does not register the zeroing allocator (CORE-24, AUD-013-SEC006).
+//!
+//! This test's global allocator gives every block zeroed, so that each byte of a block is
+//! initialized before anything is written to it, and as a block of the copy's size is freed it
+//! reads it as `usize` values and looks for the phrase's indexes in their order. A copy left
+//! unwiped on purpose is found: the positive control. The read is defined for the blocks that
+//! hold `usize` values, as the copies looked for do; another value of the same size with padding
+//! between its fields would make it undefined (AUD-015-BLD004).
+
+// Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
+#![cfg(test)]
+#![allow(unsafe_code, reason = "the test's allocator reads the blocks it frees")]
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use mnemocode::bip39::phrase::Phrase;
+use mnemocode::modes::Mode;
+use mnemocode::modes::seedshift::Indexes;
+use mnemocode::random::{Random, RandomError};
+use mnemocode::sskr::split::split_backup;
+
+/// The words of the phrase looked for.
+const WORDS: usize = 12;
+
+/// The phrase's indexes, in their order.
+static MARK: [AtomicUsize; WORDS] = [const { AtomicUsize::new(0) }; WORDS];
+/// Whether freed blocks are looked at now.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+/// The blocks of the copy's size looked at, and those that held the indexes.
+static LOOKED: AtomicUsize = AtomicUsize::new(0);
+static FOUND: AtomicUsize = AtomicUsize::new(0);
+
+/// The system's allocator, every block zeroed, looking at the blocks of the copy's size it frees.
+struct Probe;
+
+// SAFETY: every call goes to the system's allocator with the layout it was given; dealloc reads a
+// block it still owns before it gives it back.
+unsafe impl GlobalAlloc for Probe {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the layout is the caller's, as alloc_zeroed takes it.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: as above.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        let copy = Layout::new::<[usize; WORDS]>();
+        if WATCHING.load(Ordering::SeqCst)
+            && layout.size() == copy.size()
+            && layout.align() == copy.align()
+        {
+            LOOKED.fetch_add(1, Ordering::SeqCst);
+            // SAFETY: the block is live, aligned for usize and WORDS of them long; it was given
+            // zeroed, so each of its bytes is initialized (see the module's note).
+            let values = unsafe { std::slice::from_raw_parts(block.cast::<usize>(), WORDS) };
+            let held = values
+                .iter()
+                .zip(&MARK)
+                .all(|(value, mark)| *value == mark.load(Ordering::SeqCst));
+            if held {
+                FOUND.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        // SAFETY: the block and its layout are those System gave.
+        unsafe { System.dealloc(block, layout) }
+    }
+}
+
+#[global_allocator]
+static PROBE: Probe = Probe;
+
+/// A source that counts up, for the shares of the test: never a source of real keys.
+struct CountingRandom(u8);
+
+impl Random for CountingRandom {
+    fn fill(&mut self, bytes: &mut [u8]) -> Result<(), RandomError> {
+        for byte in bytes {
+            self.0 = self.0.wrapping_add(1);
+            *byte = self.0;
+        }
+        Ok(())
+    }
+}
+
+/// A library path to run while freed blocks are looked at.
+type Work<'a> = Box<dyn FnOnce() + 'a>;
+
+/// How many freed blocks held the phrase's indexes while `work` ran.
+fn found_during(work: impl FnOnce()) -> usize {
+    FOUND.store(0, Ordering::SeqCst);
+    WATCHING.store(true, Ordering::SeqCst);
+    work();
+    WATCHING.store(false, Ordering::SeqCst);
+    FOUND.load(Ordering::SeqCst)
+}
+
+#[test]
+fn working_copies_of_word_indexes_are_wiped_where_they_end() {
+    // The phrase of the counting entropy 00 01 … 0f, a public fixture: indexes far from zero.
+    let entropy: Vec<u8> = (0..16).collect();
+    let phrase = Phrase::of_entropy(&entropy).expect("the counting phrase");
+    let wide: Vec<usize> = (0..WORDS)
+        .map(|place| phrase.index(place).expect("a word"))
+        .collect();
+    for (mark, &index) in MARK.iter().zip(&wide) {
+        mark.store(index, Ordering::SeqCst);
+    }
+    let narrow: Vec<u16> = wide
+        .iter()
+        .map(|&index| u16::try_from(index).expect("a word index"))
+        .collect();
+    // The positive control: a copy dropped without a wipe is found.
+    let unwiped = found_during(|| {
+        let copy: Vec<usize> = narrow.iter().map(|&index| usize::from(index)).collect();
+        drop(std::hint::black_box(copy));
+    });
+    assert_eq!(unwiped, 1);
+    // The one way every library path takes to widen the indexes, and the paths through it.
+    let paths: [(&str, Work<'_>); 4] = [
+        (
+            "Phrase::of_word_numbers",
+            Box::new(|| drop(Phrase::of_word_numbers(&narrow).expect("a phrase"))),
+        ),
+        (
+            "Mode::check_codes",
+            Box::new(|| {
+                Mode::Seedshift
+                    .check_codes(&Indexes::new(narrow.clone()))
+                    .expect("codes that keep the checksum");
+            }),
+        ),
+        (
+            "Mode::undo",
+            Box::new(|| drop(Mode::Direct.undo(&Indexes::new(narrow.clone()), &[]))),
+        ),
+        (
+            "split_backup",
+            Box::new(|| {
+                drop(split_backup(
+                    &phrase,
+                    Mode::Direct,
+                    &[],
+                    2,
+                    3,
+                    &mut CountingRandom(0),
+                ));
+            }),
+        ),
+    ];
+    for (path, work) in paths {
+        assert_eq!(found_during(work), 0, "{path}");
+    }
+    assert!(LOOKED.load(Ordering::SeqCst) > 1);
+}
