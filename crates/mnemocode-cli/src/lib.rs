@@ -227,8 +227,8 @@ pub fn main() -> ExitCode {
     if os::serve_as_worker(worker_main) {
         return ExitCode::SUCCESS;
     }
+    // It installs the signal handlers too, and refuses every secret where one is not taken.
     let mut protection = Protection::start();
-    os::handle_signals();
     terminal::init(Environment::read());
     let argv = match arguments().and_then(|argv| start_folder_is_text().map(|()| argv)) {
         Ok(argv) => argv,

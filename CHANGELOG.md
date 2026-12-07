@@ -27,6 +27,7 @@
 - On Windows the sandboxed process cannot have a file or folder made in a Startup folder, whose items the next logon opens, nor keep more files made for its results than any command makes; the lists it sends are bounded too.
 - On Windows what the sandboxed process writes to the console passes through secret-protection-core's filter of terminal output, in place of MnemoCode's own. It drops the sequences that could change the console, such as its title or the clipboard, and keeps one private screen for standard output and error where they share the console.
 - An argument that is not Unicode text is refused by its place, and a start from a folder whose path is not Unicode text is refused too, where either became another name with U+FFFD in it. A home folder whose name is not Unicode text is no longer taken for `~`.
+- A command that may read a secret stops before it where the system did not take the program's handlers of Ctrl+C and of the signals that end it, which clear the private screen and clean up, as an ending signal would then leave them behind. The start read them back, but went on when one was refused.
 
 ### Libraries
 

@@ -127,6 +127,15 @@ impl Protection {
         super::inherited::close(&mut protection);
         #[cfg(target_os = "macos")]
         super::macos::start(&mut protection);
+        // Without them an ending signal leaves the private screen, the terminal's settings and the
+        // files made behind: no secret is asked.
+        if !super::signals::handle_signals() {
+            protection.refuse(
+                "MnemoCode stops before any secret: the system did not take its handlers of \
+                 Ctrl+C and of the signals that end it, which clear the screen and clean up."
+                    .to_owned(),
+            );
+        }
         protection
     }
 
@@ -239,13 +248,6 @@ impl Protection {
     }
 
     /// Refuses every secret of this run for `reason`: a step of the start that failed.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        expect(
-            dead_code,
-            reason = "only macOS's start has a step that refuses the secret"
-        )
-    )]
     pub(super) fn refuse(&mut self, reason: String) {
         self.refused = Some(reason);
     }

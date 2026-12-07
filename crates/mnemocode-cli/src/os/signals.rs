@@ -354,17 +354,24 @@ mod system {
         on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t
     }
 
-    /// The handlers of SIGINT, SIGQUIT, SIGTERM and SIGHUP; whether all read back. SIGABRT's too,
-    /// once, which only cleans up and does not count.
+    /// The handlers of SIGINT, SIGQUIT, SIGTERM and SIGHUP, and SIGABRT's, once, which only cleans
+    /// up; whether all read back.
     pub(super) fn handle_signals() -> bool {
         let on_abort = on_abort as extern "C" fn(libc::c_int) as libc::sighandler_t;
-        install_with(libc::SIGABRT, on_abort, libc::SA_RESETHAND);
-        [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGHUP]
-            .into_iter()
-            // Every handler is installed, whether or not an earlier one was refused.
-            .filter(|&signal| !install(signal, handler()))
-            .count()
-            == 0
+        let abort = !super::refused_in_tests("SIGABRT")
+            && install_with(libc::SIGABRT, on_abort, libc::SA_RESETHAND);
+        let ending = [
+            (libc::SIGINT, "SIGINT"),
+            (libc::SIGQUIT, "SIGQUIT"),
+            (libc::SIGTERM, "SIGTERM"),
+            (libc::SIGHUP, "SIGHUP"),
+        ]
+        .into_iter()
+        // Every handler is installed, whether or not an earlier one was refused.
+        .filter(|&(signal, name)| super::refused_in_tests(name) || !install(signal, handler()))
+        .count()
+            == 0;
+        abort && ending
     }
 
     /// Gives SIGTSTP its default, or the handler that raw mode needs: nothing but raw mode has a
@@ -444,6 +451,9 @@ mod system {
 
     /// The console handler; whether Windows took it.
     pub(super) fn handle_signals() -> bool {
+        if super::refused_in_tests("console") {
+            return false;
+        }
         // SAFETY: the handler is a function of the program that lives for its whole run.
         unsafe { SetConsoleCtrlHandler(Some(on_event), 1) != 0 }
     }
@@ -462,6 +472,12 @@ mod system {
 /// handlers take the signals.
 pub(crate) fn handle_signals() -> bool {
     remote() || system::handle_signals()
+}
+
+/// Whether the tests' builds are asked to take the handler `name` ("SIGINT", "console") as
+/// refused, as a launcher's policy could refuse it (`MNEMOCODE_TEST_REFUSE_HANDLER`).
+fn refused_in_tests(name: &str) -> bool {
+    cfg!(debug_assertions) && super::env::test_refused_handler(name)
 }
 
 /// Gives SIGTSTP its default, or, while raw mode is on, the handler.
