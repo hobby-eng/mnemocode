@@ -18,6 +18,9 @@ use std::sync::Mutex;
 use mnemocode::random::Random;
 use mnemocode::secret::SecretBytes;
 use mnemocode::text::limits::InputTooLarge;
+// Renames never over something at the name (AlreadyExists); Unsupported where the file system
+// cannot refuse a taken name so, and the files are then moved into a new folder.
+use secret_protection_core::rename_new;
 
 use super::random::SystemRandom;
 
@@ -857,93 +860,6 @@ fn publish_folder_if<T>(
         reservation: target.to_path_buf(),
         cause: Box::new(failure),
     })
-}
-
-/// `path` as a C string for a system call; a path with a NUL byte cannot be one.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn c_path(path: &Path) -> io::Result<std::ffi::CString> {
-    use std::os::unix::ffi::OsStrExt;
-    std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
-}
-
-/// Renames `from` to `to`, never over something at `to` (AlreadyExists); Unsupported where the
-/// file system cannot refuse a taken name so.
-#[cfg(target_os = "linux")]
-#[expect(
-    unsafe_code,
-    reason = "renameat2 is a system call that std offers only without RENAME_NOREPLACE (RUST-07: the \
-              CLI's os module only)"
-)]
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    let (from, to) = (c_path(from)?, c_path(to)?);
-    // SAFETY: both paths are C strings that live for the call.
-    let done = unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            from.as_ptr(),
-            libc::AT_FDCWD,
-            to.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    };
-    if done == 0 {
-        return Ok(());
-    }
-    let error = io::Error::last_os_error();
-    match error.raw_os_error() {
-        Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => {
-            Err(io::ErrorKind::Unsupported.into())
-        }
-        _ => Err(error),
-    }
-}
-
-/// Renames `from` to `to` with renamex_np's RENAME_EXCL, never over something at `to`
-/// (AlreadyExists); Unsupported where the file system cannot refuse a taken name so.
-#[cfg(target_os = "macos")]
-#[expect(
-    unsafe_code,
-    reason = "renamex_np is a system call that std does not offer (RUST-07: the CLI's os module only)"
-)]
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    let (from, to) = (c_path(from)?, c_path(to)?);
-    // SAFETY: both paths are C strings that live for the call.
-    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
-        return Ok(());
-    }
-    let error = io::Error::last_os_error();
-    match error.raw_os_error() {
-        Some(libc::EINVAL | libc::ENOTSUP) => Err(io::ErrorKind::Unsupported.into()),
-        _ => Err(error),
-    }
-}
-
-/// Renames `from` to `to` with MoveFileExW, which without MOVEFILE_REPLACE_EXISTING never replaces
-/// what is at `to` (AlreadyExists).
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "MoveFileExW is a system call that std offers only with replacing (RUST-07: the CLI's \
-              os module only)"
-)]
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
-    let (from, to) = (wide(from), wide(to));
-    // SAFETY: both names are NUL-terminated and live for the call; flags 0 replace nothing.
-    let moved = unsafe {
-        windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
-    };
-    if moved == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-/// Elsewhere the files are moved into a new folder made at `to`.
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn rename_new(_from: &Path, _to: &Path) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Moves every file of `staging` into `target`, then removes `staging`: one that is not empty then
