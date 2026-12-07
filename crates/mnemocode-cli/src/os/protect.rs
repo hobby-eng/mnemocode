@@ -412,8 +412,10 @@ fn enter_beside_worker(folders: &[&super::prepared::Granted]) -> Isolation {
     enter(folders)
 }
 
-/// Enters the isolation, which lowers this process to low integrity: it makes files only in the
-/// folders labelled low when they were made (prepared.rs) and writes the files reserved before.
+/// Enters the isolation, which lowers this process to low integrity: it can no longer write into
+/// anything of a higher level, the account's files among them, and makes its files in the folders
+/// labelled low when they were made (prepared.rs) and in the files reserved before; other objects
+/// labelled low stay writable as their access lists allow.
 #[cfg(not(unix))]
 fn enter(_folders: &[&super::prepared::Granted]) -> Isolation {
     Isolation::enter_with(options())
@@ -531,7 +533,7 @@ fn channels_refusal(worker: &[i32]) -> Option<String> {
                     .to_owned()
             }
         }),
-        // Windows lists no descriptors.
+        // Windows: not taken yet (open_channels).
         Ok(None) => None,
         Err(error) => Some(format!(
             "MnemoCode stops before any secret: it could not see what is open ({error})."
@@ -539,8 +541,14 @@ fn channels_refusal(worker: &[i32]) -> Option<String> {
     }
 }
 
-/// What is open, where the system lists it.
+/// What is open, where the system lists it. Not on Windows yet: the parent's own handles, the
+/// console, the worker's pipes, which its relay thread reads and the census then cannot tell, the
+/// reserved files and the folders made for the results, are not named to the check, which would
+/// refuse them.
 fn open_channels() -> io::Result<Option<spc::OpenChannels>> {
+    if cfg!(windows) {
+        return Ok(None);
+    }
     match spc::open_channels() {
         Ok(channels) => Ok(Some(channels)),
         Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(None),

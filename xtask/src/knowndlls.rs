@@ -81,8 +81,9 @@ fn sections() -> Result<Vec<String>, Failure> {
                 handle,
                 buffer.as_mut_ptr().cast(),
                 bytes,
-                true,
-                restart,
+                // BOOLEAN arguments, a byte each since windows-sys 0.101.
+                u8::from(true),
+                u8::from(restart),
                 &mut context,
                 &mut returned,
             )

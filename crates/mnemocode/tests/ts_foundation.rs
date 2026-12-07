@@ -74,10 +74,13 @@ fn white_space_and_safe_display_match_over_every_scalar_value() {
     );
     let trimmed = points_where(|character| trim(&character.to_string()).is_empty());
     assert_eq!(trimmed, points(&recorded["whiteSpaceTrimmed"]));
-    // What secret-protection-core shows as U+FFFD: the characters TS replaced, no more, no fewer.
-    let replaced =
+    // What secret-protection-core escapes: every character TS replaced, and since its 0.4.0 more,
+    // exactly those its own `undisplayable` names.
+    let escaped =
         points_where(|character| displayable(&character.to_string()) != character.to_string());
-    assert_eq!(replaced, points(&recorded["unsafeDisplay"]));
+    assert_eq!(escaped, points_where(secret_protection_core::undisplayable));
+    let ts = points(&recorded["unsafeDisplay"]);
+    assert!(ts.iter().all(|point| escaped.binary_search(point).is_ok()));
 }
 
 #[test]

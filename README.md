@@ -41,7 +41,7 @@ The macOS executables are signed with the hardened runtime, which macOS needs be
 
 ### Run from source
 
-Use Rust 1.99.1, as pinned in `rust-toolchain.toml`:
+Use Rust 1.100.1, as pinned in `rust-toolchain.toml`:
 
 ```bash
 git clone https://github.com/hobby-eng/mnemocode.git

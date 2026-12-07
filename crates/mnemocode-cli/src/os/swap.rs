@@ -88,7 +88,7 @@ mod tests {
         assert_eq!(
             warning(Ok(areas), false).as_deref(),
             Some(
-                "Swap may write this memory to the disk unencrypted: /swapfile, /dev/sda3\u{fffd}[2J"
+                "Swap may write this memory to the disk unencrypted: /swapfile, /dev/sda3\\u{1b}[2J"
             )
         );
     }

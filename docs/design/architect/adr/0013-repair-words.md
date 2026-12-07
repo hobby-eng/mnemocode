@@ -11,7 +11,7 @@ cards and handwritten copies lose codes in exactly this way.
 
 The design was agreed with a reviewer before any code (workspace `msg/mnemocode-repair/`, letters
 001 to 007): the reviewer recomputed every vector independently and refuted two earlier rules, which
-this one replaces. The Reed–Solomon code comes from `reed-solomon-core` (0.3.0 since 2026-12-01), the workspace's crate,
+this one replaces. The Reed–Solomon code comes from `reed-solomon-core` (0.3.0 since 2026-12-01, 0.4.0 since 2026-12-07), the workspace's crate,
 not from code of MnemoCode's own.
 
 ## Decision

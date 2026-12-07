@@ -391,8 +391,12 @@ fn required() -> Vec<spc::Protection> {
     list
 }
 
-/// The descriptors open now, where the system lists them.
+/// The descriptors open now, where the system lists them and the strict check reads them: none on
+/// Windows, whose census that check does not take (os/protect.rs).
 fn descriptors() -> Vec<i32> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
     spc::open_channels()
         .map(|open| {
             open.channels
