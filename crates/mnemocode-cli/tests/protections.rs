@@ -78,6 +78,11 @@ fn the_report_says_what_the_isolation_holds() {
     ] {
         assert!(report.contains(held), "{held}: {report}");
     }
+    // Taken where logind gives a hold, as in a login session; elsewhere the report says why not.
+    assert!(
+        report.contains("sleep hold taken") || report.contains("no sleep hold: "),
+        "{report}"
+    );
 }
 
 /// A copy signed without the hardened runtime refuses a secret command before anything is made for
