@@ -8,7 +8,7 @@ refusal and primary sources, is in `protections.json` (66 measures: 32 required,
 ## Since 2026-11-26: secret-protection-core
 
 [ADR 0014](../architect/adr/0014-secret-protection-core.md) replaced the program's own layer with
-secret-protection-core, 0.2.0 then, 0.3.1 since 2026-12-01 and 0.4.0 since 2026-12-07. The measures below stay the record
+secret-protection-core, 0.2.0 then, 0.3.1 since 2026-12-01 and 0.4.1 since 2026-12-07. The measures below stay the record
 of what each protection is for; who carries them out changed, and where the record rejects a measure
 or orders the start otherwise, this section holds:
 

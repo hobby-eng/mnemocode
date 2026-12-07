@@ -106,7 +106,7 @@ libm = "=0.2.16"
 zeroize = { version = "=1.9.2", features = ["zeroize_derive"] }
 # The protections of a process that holds a secret, and its secret memory: isolation, locked and
 # wiped buffers, workers. The program's main protection.
-secret-protection-core = "=0.4.0"
+secret-protection-core = "=0.4.1"
 # Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), and each
 # block of a hidden QR record.
 reed-solomon-core = "=0.4.0"

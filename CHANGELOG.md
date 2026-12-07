@@ -31,7 +31,7 @@
 ### Libraries
 
 - Reed–Solomon codes come from reed-solomon-core 0.4.0: the repair words, and the correction of each block of a hidden QR record, which no longer uses code of MnemoCode's own. Hidden QR records read as before.
-- The protections, and the safe display of the names, paths and messages that come from outside, come from secret-protection-core 0.4.0, which escapes more of what could change the terminal, as `\u{…}`.
+- The protections, and the safe display of the names, paths and messages that come from outside, come from secret-protection-core 0.4.1, which escapes more of what could change the terminal, as `\u{…}`.
 - The text rules of cards read Unicode 18.0.0's properties and scripts, the version the normalization of phrases already used: a character new in Unicode 18 is taken on a card, where it was refused.
 - The libraries are at their latest releases, but for two: `rand_core` and `rand_chacha` stay at 0.9, which the SSKR engine's `bc-rand` 0.5.0 takes; and `wasm-bindgen` stays at 0.2.129: 0.2.130 builds the JavaScript glue around a table of references, a different interface between the page and the WebAssembly file, which the checks of the files and the pages have yet to take.
 
