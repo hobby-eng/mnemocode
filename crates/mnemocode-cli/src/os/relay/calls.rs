@@ -109,7 +109,7 @@ calls! { relay;
     }
     /// The terminal's columns and rows.
     6 terminal_size() -> Option<(u16, u16)> {
-        console::system::terminal_size()
+        secret_protection_core::terminal_size()
     }
     /// Raw mode; the number of the modes saved, which the parent holds.
     7 enter_raw() -> Option<u32> {

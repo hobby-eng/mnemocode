@@ -138,21 +138,6 @@ pub(super) mod system {
         }
     }
 
-    /// The terminal's columns and rows, from the first standard stream that is a terminal.
-    pub(crate) fn terminal_size() -> Option<(u16, u16)> {
-        [2, 1, 0].into_iter().find_map(|descriptor| {
-            let mut size = libc::winsize {
-                ws_row: 0,
-                ws_col: 0,
-                ws_xpixel: 0,
-                ws_ypixel: 0,
-            };
-            // SAFETY: TIOCGWINSZ writes the struct, which lives for the call.
-            let read = unsafe { libc::ioctl(descriptor, libc::TIOCGWINSZ, &raw mut size) } == 0;
-            (read && size.ws_col > 0 && size.ws_row > 0).then_some((size.ws_col, size.ws_row))
-        })
-    }
-
     /// The terminal's modes before raw mode, restored on drop.
     pub(crate) struct Saved(libc::termios);
 
@@ -244,11 +229,10 @@ pub(super) mod system {
     use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
-        CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_PROCESSED_OUTPUT,
-        ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
-        GetConsoleCP, GetConsoleMode, GetConsoleOutputCP, GetConsoleScreenBufferInfo, GetStdHandle,
-        ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-        SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
+        CONSOLE_MODE, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_INPUT,
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer, GetConsoleCP, GetConsoleMode,
+        GetConsoleOutputCP, GetStdHandle, ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE,
+        STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
     };
 
     /// UTF-8's code page.
@@ -442,23 +426,6 @@ pub(super) mod system {
             unsafe { Sleep(STEP_MS) };
             waited += STEP_MS;
         }
-    }
-
-    /// The console window's columns and rows.
-    pub(crate) fn terminal_size() -> Option<(u16, u16)> {
-        [Stream::Error, Stream::Output]
-            .into_iter()
-            .find_map(|stream| {
-                // SAFETY: a zeroed structure is a valid value that the call overwrites.
-                let mut info: CONSOLE_SCREEN_BUFFER_INFO = unsafe { std::mem::zeroed() };
-                // SAFETY: the call writes the structure, which lives for it.
-                if unsafe { GetConsoleScreenBufferInfo(handle(stream), &mut info) } == 0 {
-                    return None;
-                }
-                let columns = u16::try_from(info.srWindow.Right - info.srWindow.Left + 1).ok()?;
-                let rows = u16::try_from(info.srWindow.Bottom - info.srWindow.Top + 1).ok()?;
-                (columns > 0 && rows > 0).then_some((columns, rows))
-            })
     }
 
     /// The console's input mode before raw mode, restored on drop.
@@ -661,7 +628,7 @@ pub(crate) fn same_terminal(first: Stream, second: Stream) -> bool {
 /// The terminal's columns and rows, where standard error is one.
 pub(crate) fn terminal_size() -> Option<(u16, u16)> {
     in_parent!(parent::terminal_size());
-    system::terminal_size()
+    secret_protection_core::terminal_size()
 }
 
 /// Prepares the console for UTF-8 and escape sequences, on Windows; nothing elsewhere. Whether
