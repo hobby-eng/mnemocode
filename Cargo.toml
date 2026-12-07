@@ -111,7 +111,7 @@ secret-protection-core = "=0.4.1"
 # block of a hidden QR record.
 reed-solomon-core = "=0.4.0"
 # Host services
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 libc = "=0.2.191"
 windows-sys = "=0.101.0"
 wasm-bindgen = "=0.2.129"

@@ -184,7 +184,7 @@ uses it under and the text of that licence.
 - `bitcoin_hashes` 0.14.101: `CC0-1.0`, used under CC0-1.0; [text 9](#text-9).
   The crate publishes no licence file. This is the CC0 1.0 legal code as other crates in this list ship it.
 - `bitflags` 2.13.2: `MIT OR Apache-2.0`, used under MIT; [text 10](#text-10).
-- `block-buffer` 0.12.1: `MIT OR Apache-2.0`, used under MIT; [text 11](#text-11).
+- `block-buffer` 0.12.2: `MIT OR Apache-2.0`, used under MIT; [text 11](#text-11).
 - `bs58` 0.5.1: `MIT/Apache-2.0`, used under MIT; [text 12](#text-12).
 - `bytemuck` 1.25.2: `Zlib OR Apache-2.0 OR MIT`, used under MIT; [text 13](#text-13).
 - `byteorder-lite` 0.1.0: `Unlicense OR MIT`, used under MIT; [text 14](#text-14).
@@ -197,7 +197,7 @@ uses it under and the text of that licence.
 - `cpubits` 0.1.1: `MIT OR Apache-2.0`, used under MIT; [text 20](#text-20).
 - `cpufeatures` 0.3.1: `MIT OR Apache-2.0`, used under MIT; [text 19](#text-19).
 - `crc32fast` 1.5.6: `MIT OR Apache-2.0`, used under MIT; [text 21](#text-21).
-- `crypto-bigint` 0.7.11: `Apache-2.0 OR MIT`, used under MIT; [text 22](#text-22).
+- `crypto-bigint` 0.7.12: `Apache-2.0 OR MIT`, used under MIT; [text 22](#text-22).
 - `crypto-common` 0.2.2: `MIT OR Apache-2.0`, used under MIT; [text 23](#text-23).
 - `ctutils` 0.4.9: `Apache-2.0 OR MIT`, used under MIT; [text 24](#text-24).
 - `curve25519-dalek` 5.1.0: `BSD-3-Clause`, used under BSD-3-Clause; [text 25](#text-25).
@@ -213,7 +213,7 @@ uses it under and the text of that licence.
 - `g2p` 1.2.2: `MIT/Apache-2.0`, used under MIT; [text 34](#text-34).
 - `g2poly` 1.2.2: `MIT/Apache-2.0`, used under MIT; [text 34](#text-34).
 - `getrandom` 0.3.4: `MIT OR Apache-2.0`, used under MIT; [text 35](#text-35).
-- `getrandom` 0.4.3: `MIT OR Apache-2.0`, used under MIT; [text 36](#text-36).
+- `getrandom` 0.4.4: `MIT OR Apache-2.0`, used under MIT; [text 36](#text-36).
 - `group` 0.14.0: `MIT/Apache-2.0`, used under MIT; [text 1](#text-1).
 - `hashbrown` 0.17.2: `MIT OR Apache-2.0`, used under MIT; [text 37](#text-37).
 - `hex-conservative` 0.2.3: `CC0-1.0`, used under CC0-1.0; [text 9](#text-9).
@@ -740,7 +740,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 11
 
-MIT, for block-buffer 0.12.1.
+MIT, for block-buffer 0.12.2.
 
 ```
 Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -1063,7 +1063,7 @@ SOFTWARE.
 
 #### Text 22
 
-MIT, for crypto-bigint 0.7.11, ripemd 0.2.0, scrypt 0.12.0, sec1 0.8.1.
+MIT, for crypto-bigint 0.7.12, ripemd 0.2.0, scrypt 0.12.0, sec1 0.8.1.
 
 ```
 Copyright (c) 2021-2026 The RustCrypto Project Developers
@@ -1503,7 +1503,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 36
 
-MIT, for getrandom 0.4.3.
+MIT, for getrandom 0.4.4.
 
 ```
 Copyright (c) 2018-2026 The rust-random Project Developers
