@@ -22,3 +22,5 @@ if (-not ($run -match "test result: ok\. 1 passed")) { throw "the Startup test d
 ```
 
 Inputs: none beyond the repository. The probe keeps its build in the workspace's `tmp/aud013/target-probe`, beside the repository.
+
+Its counts are not credited (AUD-015-BLD004): `memmem` reads a freed block whole, and a typed write may leave the padding of the value it writes undefined, so the search cannot show that every byte it reads was initialized, nor which values a block held. Its results above stay as they ran. Since 0.3.0, `crates/mnemocode/tests/wipe_probe.rs` checks the library's working copies of word indexes and of the shifts the dates give in the gate, with a copy left unwiped on purpose as its control: it looks at each freed block of `u16` or `usize` values before the block goes back to the system, for the first marked values in order anywhere in it, and reads each byte through an `asm!` load, which gives a defined byte whatever the memory held, so that no Rust read takes a byte a typed write left uninitialized (AUD-017 review).

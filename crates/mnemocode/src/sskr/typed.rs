@@ -370,9 +370,11 @@ fn phrase_kind(text: &str) -> Option<PhraseKind> {
         if form == Form::English {
             return Some(PhraseKind::Words);
         }
-        let indexes = form.read(text).ok()?;
-        let all: Vec<usize> = indexes.iter().map(|&index| usize::from(index)).collect();
-        Phrase::of_indexes(&all).ok().map(|_| PhraseKind::Encoded)
+        // The indexes are wiped where they end, as Phrase::of_word_numbers wipes its copy.
+        let indexes = zeroize::Zeroizing::new(form.read(text).ok()?);
+        Phrase::of_word_numbers(&indexes)
+            .ok()
+            .map(|_| PhraseKind::Encoded)
     })
 }
 

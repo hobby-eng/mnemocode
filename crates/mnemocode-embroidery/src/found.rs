@@ -154,7 +154,10 @@ pub fn words_of(text: &str) -> Option<usize> {
         },
         _ => (Form::likely(text), text),
     };
-    form.read(codes).ok().map(|indexes| indexes.len())
+    // The indexes read are wiped where they end (CORE-24).
+    form.read(codes)
+        .ok()
+        .map(|indexes| zeroize::Zeroizing::new(indexes).len())
 }
 
 /// The `--format` name of the codes `text` holds: "legend" for a pattern's legend line, a share's

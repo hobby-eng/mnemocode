@@ -388,13 +388,7 @@ fn held_phrase(original: &ShareOriginal) -> Result<Option<Phrase>, ShareCheckErr
         .mode
         .encode(&original.phrase, &all)
         .map_err(ShareCheckError::Mode)?;
-    let indexes: Vec<usize> = masked
-        .shifted
-        .as_slice()
-        .iter()
-        .map(|&index| usize::from(index))
-        .collect();
-    Phrase::of_indexes(&indexes)
+    Phrase::of_word_numbers(masked.shifted.as_slice())
         .map(Some)
         .map_err(|error| ShareCheckError::Mode(error.into()))
 }

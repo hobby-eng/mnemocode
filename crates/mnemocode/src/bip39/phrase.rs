@@ -130,6 +130,14 @@ impl Phrase {
         Self::of_indexes(&indexes)
     }
 
+    /// [`Phrase::of_indexes`] of word indexes as the backups keep them; the wider copy it takes is
+    /// made at its size and wiped where it ends, with or without the zeroing allocator (CORE-24).
+    pub fn of_word_numbers(indexes: &[u16]) -> Result<Self, PhraseError> {
+        let wide: Zeroizing<Vec<usize>> =
+            Zeroizing::new(indexes.iter().map(|&index| usize::from(index)).collect());
+        Self::of_indexes(&wide)
+    }
+
     /// The phrase of the word indexes `indexes`, from 0; refused for an index outside the
     /// dictionary or a failed checksum. Unknown indexes name their position, never their value.
     pub fn of_indexes(indexes: &[usize]) -> Result<Self, PhraseError> {
@@ -164,10 +172,11 @@ impl Phrase {
     pub fn of_entropy(entropy: &[u8]) -> Result<Self, PhraseError> {
         let mnemonic = Mnemonic::from_entropy_in(Language::English, entropy)
             .map_err(|_| PhraseError::WordCount)?;
-        let mut indexes: Vec<usize> = mnemonic.word_indices().collect();
-        let phrase = Self::of_indexes(&indexes);
-        indexes.zeroize();
-        phrase
+        // Made at its size, three words for every four bytes: a vector that grew would leave its
+        // smaller copies behind unwiped (AUD-017-SEC004).
+        let mut indexes = Zeroizing::new(Vec::with_capacity(entropy.len() * 3 / 4));
+        indexes.extend(mnemonic.word_indices());
+        Self::of_indexes(&indexes)
     }
 
     /// A copy of it, in a locked buffer of its own.

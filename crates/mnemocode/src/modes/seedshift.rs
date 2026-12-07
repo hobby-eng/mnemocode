@@ -5,7 +5,7 @@
 //! stays reversible even where several dates give the same shifts.
 
 use bip39::{Language, Mnemonic};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::bip39::phrase::{Phrase, PhraseError};
 use crate::bip39::sizes::{
@@ -106,12 +106,7 @@ fn shifted_indexes(indexes: &[u16], shifts: &[u16], direction: Direction) -> Vec
 
 /// The entropy of a phrase of `indexes`, which must keep the checksum, as bytes.
 fn entropy_of(indexes: &[u16]) -> Result<Vec<u8>, PhraseError> {
-    let phrase = Phrase::of_indexes(
-        &indexes
-            .iter()
-            .map(|&index| usize::from(index))
-            .collect::<Vec<_>>(),
-    )?;
+    let phrase = Phrase::of_word_numbers(indexes)?;
     let (bytes, length) = phrase.mnemonic()?.to_entropy_array();
     let entropy = bytes.get(..length).map(<[u8]>::to_vec).unwrap_or_default();
     let mut bytes = bytes;
@@ -123,10 +118,15 @@ fn entropy_of(indexes: &[u16]) -> Result<Vec<u8>, PhraseError> {
 fn indexes_of_entropy(entropy: &[u8]) -> Result<Vec<u16>, PhraseError> {
     let mnemonic = Mnemonic::from_entropy_in(Language::English, entropy)
         .map_err(|_| PhraseError::WordCount)?;
-    Ok(mnemonic
-        .word_indices()
-        .map(|index| u16::try_from(index).unwrap_or(0))
-        .collect())
+    // Made at its size, three words for every four bytes: a vector that grew would leave its
+    // smaller copies behind unwiped (AUD-017-SEC004).
+    let mut indexes = Vec::with_capacity(entropy.len() * 3 / 4);
+    indexes.extend(
+        mnemonic
+            .word_indices()
+            .map(|index| u16::try_from(index).unwrap_or(0)),
+    );
+    Ok(indexes)
 }
 
 /// Reads `width` bits of `bytes` from bit `at`, the most significant first.
@@ -204,50 +204,68 @@ impl std::fmt::Debug for Masked {
     }
 }
 
-/// The phrase's word indexes.
-fn phrase_indexes(phrase: &Phrase) -> Vec<u16> {
-    (0..phrase.len())
-        .map(|place| u16::try_from(phrase.index(place).unwrap_or(0)).unwrap_or(0))
-        .collect()
+/// The phrase's word indexes, wiped where they end, on every way out (AUD-017-SEC004).
+fn phrase_indexes(phrase: &Phrase) -> Zeroizing<Vec<u16>> {
+    let mut indexes = Zeroizing::new(Vec::with_capacity(phrase.len()));
+    indexes.extend(
+        (0..phrase.len()).map(|place| u16::try_from(phrase.index(place).unwrap_or(0)).unwrap_or(0)),
+    );
+    indexes
 }
 
-/// The dates in calendar order and the shifts they give a phrase of `word_count` words.
-fn dated(dates: &[Date], word_count: usize) -> Result<(Vec<Date>, Vec<u16>), ShiftError> {
+/// The dates in calendar order and the shifts they give a phrase of `word_count` words, both
+/// wiped where they end.
+fn dated(dates: &[Date], word_count: usize) -> Result<Dated, ShiftError> {
     check_word_count(word_count)?;
-    let mut sorted = dates.to_vec();
+    let mut sorted = Zeroizing::new(dates.to_vec());
     sorted.sort_unstable();
     let shifts = derive_shifts(&sorted, word_count)?;
     Ok((sorted, shifts))
 }
 
+/// The dates in calendar order and their shifts, as [`dated`] gives them.
+type Dated = (Zeroizing<Vec<Date>>, Zeroizing<Vec<u16>>);
+
+/// The phrase's word indexes, and `dates` in calendar order with the shifts they give it, each
+/// wiped where it ends: what both Seedshifts start from.
+fn phrase_and_dates(
+    phrase: &Phrase,
+    dates: &[Date],
+) -> Result<(Zeroizing<Vec<u16>>, Dated), ShiftError> {
+    let indexes = phrase_indexes(phrase);
+    let dated = dated(dates, indexes.len())?;
+    Ok((indexes, dated))
+}
+
 /// The MnemoCode Seedshift record of `phrase` under `dates`, whose masked words keep a valid
 /// checksum.
 pub fn mask(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError> {
-    let indexes = phrase_indexes(phrase);
-    let (dates, shifts) = dated(dates, indexes.len())?;
-    let mut entropy = entropy_of(&indexes)?;
-    let mut moved_entropy = shifted_entropy(&entropy, &shifts, indexes.len(), Direction::Mask);
+    let (indexes, (dates, shifts)) = phrase_and_dates(phrase, dates)?;
+    let entropy = Zeroizing::new(entropy_of(&indexes)?);
+    let moved_entropy = Zeroizing::new(shifted_entropy(
+        &entropy,
+        &shifts,
+        indexes.len(),
+        Direction::Mask,
+    ));
     let shifted = indexes_of_entropy(&moved_entropy)?;
-    entropy.zeroize();
-    moved_entropy.zeroize();
-    Ok(Masked {
-        shifted: Indexes::new(shifted),
-        dates: Dates::new(&dates),
-        shifts: Shifts::new(&shifts),
-    })
+    Ok(masked(shifted, &dates, &shifts))
 }
 
 /// The Original Seedshift record of `phrase` under `dates`.
 pub fn mask_legacy(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError> {
-    let mut indexes = phrase_indexes(phrase);
-    let (dates, shifts) = dated(dates, indexes.len())?;
+    let (indexes, (dates, shifts)) = phrase_and_dates(phrase, dates)?;
     let shifted = shifted_indexes(&indexes, &shifts, Direction::Mask);
-    indexes.zeroize();
-    Ok(Masked {
+    Ok(masked(shifted, &dates, &shifts))
+}
+
+/// The record of the masked indexes `shifted`, kept with `dates` and `shifts`.
+fn masked(shifted: Vec<u16>, dates: &[Date], shifts: &[u16]) -> Masked {
+    Masked {
         shifted: Indexes::new(shifted),
-        dates: Dates::new(&dates),
-        shifts: Shifts::new(&shifts),
-    })
+        dates: Dates::new(dates),
+        shifts: Shifts::new(shifts),
+    }
 }
 
 /// The Original Seedshift's masked indexes with only the checksum bits of the last word replaced,
@@ -255,7 +273,7 @@ pub fn mask_legacy(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError
 pub fn legacy_checksum_valid(shifted: &Indexes) -> Result<Indexes, ShiftError> {
     shifted.check()?;
     let word_count = shifted.0.len();
-    let mut entropy = vec![0_u8; crate::bip39::sizes::entropy_bytes(word_count)];
+    let mut entropy = Zeroizing::new(vec![0_u8; crate::bip39::sizes::entropy_bytes(word_count)]);
     for (place, &index) in shifted.0.iter().enumerate() {
         let width = if place + 1 == word_count {
             last_word_entropy_bits(word_count)
@@ -270,7 +288,6 @@ pub fn legacy_checksum_valid(shifted: &Indexes) -> Result<Indexes, ShiftError> {
         put_bits(&mut entropy, place * 11, width, value);
     }
     let indexes = indexes_of_entropy(&entropy)?;
-    entropy.zeroize();
     Ok(Indexes::new(indexes))
 }
 
@@ -296,42 +313,36 @@ impl std::fmt::Debug for Unmasked {
 
 /// Whether the indexes keep the BIP39 checksum.
 pub(crate) fn keeps_checksum(indexes: &[u16]) -> bool {
-    Phrase::of_indexes(
-        &indexes
-            .iter()
-            .map(|&index| usize::from(index))
-            .collect::<Vec<_>>(),
-    )
-    .is_ok()
+    Phrase::of_word_numbers(indexes).is_ok()
 }
 
 /// The phrase that [`mask`] masked into `indexes` under `dates`; the codes must keep the checksum.
 pub fn unmask(indexes: &Indexes, dates: &[Date]) -> Result<Unmasked, ShiftError> {
     let (dates, shifts) = checked_and_dated(indexes, dates)?;
-    let mut entropy = entropy_of(&indexes.0)?;
-    let mut moved_entropy = shifted_entropy(&entropy, &shifts, indexes.0.len(), Direction::Unmask);
+    let entropy = Zeroizing::new(entropy_of(&indexes.0)?);
+    let moved_entropy = Zeroizing::new(shifted_entropy(
+        &entropy,
+        &shifts,
+        indexes.0.len(),
+        Direction::Unmask,
+    ));
     let recovered = indexes_of_entropy(&moved_entropy)?;
-    entropy.zeroize();
-    moved_entropy.zeroize();
-    Ok(unmasked(recovered, dates, shifts))
+    Ok(unmasked(recovered, &dates, &shifts))
 }
 
 /// `indexes`, refused where they are no phrase, and the dates in order with their shifts.
-fn checked_and_dated(
-    indexes: &Indexes,
-    dates: &[Date],
-) -> Result<(Vec<Date>, Vec<u16>), ShiftError> {
+fn checked_and_dated(indexes: &Indexes, dates: &[Date]) -> Result<Dated, ShiftError> {
     indexes.check()?;
     dated(dates, indexes.0.len())
 }
 
 /// What was recovered, with whether it keeps the checksum.
-fn unmasked(recovered: Vec<u16>, dates: Vec<Date>, shifts: Vec<u16>) -> Unmasked {
+fn unmasked(recovered: Vec<u16>, dates: &[Date], shifts: &[u16]) -> Unmasked {
     let checksum_valid = keeps_checksum(&recovered);
     Unmasked {
         recovered: Indexes::new(recovered),
-        dates: Dates::new(&dates),
-        shifts: Shifts::new(&shifts),
+        dates: Dates::new(dates),
+        shifts: Shifts::new(shifts),
         checksum_valid,
     }
 }
@@ -340,7 +351,7 @@ fn unmasked(recovered: Vec<u16>, dates: Vec<Date>, shifts: Vec<u16>) -> Unmasked
 pub fn unmask_legacy(indexes: &Indexes, dates: &[Date]) -> Result<Unmasked, ShiftError> {
     let (dates, shifts) = checked_and_dated(indexes, dates)?;
     let recovered = shifted_indexes(&indexes.0, &shifts, Direction::Unmask);
-    Ok(unmasked(recovered, dates, shifts))
+    Ok(unmasked(recovered, &dates, &shifts))
 }
 
 /// Every phrase that Original Seedshift codes whose last word keeps the checksum may hold under
@@ -351,7 +362,7 @@ pub fn unmask_legacy_matching(
     dates: &[Date],
 ) -> Result<Vec<Unmasked>, ShiftError> {
     let (dates, shifts) = checked_and_dated(indexes, dates)?;
-    let mut tried = indexes.as_slice().to_vec();
+    let mut tried = Zeroizing::new(indexes.as_slice().to_vec());
     let last = tried.len() - 1;
     let free = 11 - last_word_entropy_bits(tried.len());
     let kept = tried[last] >> free << free;
@@ -360,12 +371,11 @@ pub fn unmask_legacy_matching(
         tried[last] = kept | low;
         let mut recovered = shifted_indexes(&tried, &shifts, Direction::Unmask);
         if keeps_checksum(&recovered) {
-            found.push(unmasked(recovered, dates.clone(), shifts.clone()));
+            found.push(unmasked(recovered, &dates, &shifts));
         } else {
             recovered.zeroize();
         }
     }
-    tried.zeroize();
     Ok(found)
 }
 
@@ -395,7 +405,7 @@ mod tests {
         assert!(keeps_checksum(masked.shifted.as_slice()));
         let back = unmask(&masked.shifted, &dates).unwrap();
         assert!(back.checksum_valid);
-        let original: Vec<u16> = phrase_indexes(&phrase);
+        let original = phrase_indexes(&phrase);
         assert_eq!(back.recovered.as_slice(), original.as_slice());
     }
 

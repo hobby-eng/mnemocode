@@ -223,10 +223,14 @@ impl ContentKind {
         match self {
             Self::Colors => check_phrase_qr(colors, payload, labels),
             #[cfg(feature = "sskr")]
+            // The colours and labels joined are kept in owners that wipe them (CORE-24).
             Self::Sskr => Ok(mnemocode::sskr::forms::check_share_qr(
-                &colors.join(" "),
+                SecretText::take("the colours", colors.join(" ")).as_ref(),
                 payload,
-                labels.map(|labels| labels.join(" ")).as_deref(),
+                labels
+                    .map(|labels| SecretText::take("the labels", labels.join(" ")))
+                    .as_ref()
+                    .map(AsRef::as_ref),
             )?),
         }
     }
@@ -297,10 +301,12 @@ fn check_phrase_qr(
     labels: Option<&[SecretText]>,
 ) -> Result<(), ContentError> {
     if let Some(labels) = labels {
-        let indexes = Form::Unicode.read(&labels.join(" "))?;
+        // The labels joined and both readings are kept in owners that wipe them (CORE-24).
+        let joined = SecretText::take("the labels", labels.join(" "));
+        let indexes = SecretVec::new(Form::Unicode.read(joined.as_ref())?);
         check_word_count(indexes.len())?;
         check_word_indexes(&indexes)?;
-        if Form::Unicode.read(payload)? != indexes {
+        if *SecretVec::new(Form::Unicode.read(payload)?) != *indexes {
             return Err(ContentError::QrMismatch);
         }
         return Ok(());

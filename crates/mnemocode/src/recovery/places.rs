@@ -5,7 +5,7 @@
 use std::fmt;
 
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::bip39::phrase::english_tokens;
 use crate::bip39::sizes::{
@@ -119,23 +119,26 @@ pub fn word_place_of(written: &str, position: usize) -> Result<Indexes, PlaceErr
     if written == "?" {
         return Ok(every_word());
     }
+    // The words are made to their count, so that no smaller copy is left behind; those of a place
+    // refused part way are wiped too (AUD-018-SEC004). Indexes::new wipes the vector it takes.
     if let Some(prefix) = written.strip_suffix('*') {
-        let words: Vec<u16> = (0..DICTIONARY_SIZE as u16)
-            .filter(|&index| english()[usize::from(index)].starts_with(prefix))
-            .collect();
+        let starts = |index: &u16| english()[usize::from(*index)].starts_with(prefix);
+        let count = (0..DICTIONARY_SIZE as u16).filter(starts).count();
         // The letters are part of a secret word: the message names only their place.
-        if prefix.is_empty() || prefix.contains(['*', '?', '|']) || words.is_empty() {
+        if prefix.is_empty() || prefix.contains(['*', '?', '|']) || count == 0 {
             return Err(PlaceError::NoWordStarts(position));
         }
+        let mut words = Vec::with_capacity(count);
+        words.extend((0..DICTIONARY_SIZE as u16).filter(starts));
         return Ok(Indexes::new(words));
     }
-    let mut words = written
-        .split('|')
-        .map(|word| index_of(word).ok_or(PlaceError::UnknownWord(position)))
-        .collect::<Result<Vec<u16>, PlaceError>>()?;
+    let mut words = Zeroizing::new(Vec::with_capacity(written.split('|').count()));
+    for word in written.split('|') {
+        words.push(index_of(word).ok_or(PlaceError::UnknownWord(position))?);
+    }
     words.sort_unstable();
     words.dedup();
-    Ok(Indexes::new(words))
+    Ok(Indexes::new(std::mem::take(&mut *words)))
 }
 
 /// A search: unknown words at known places, or one word missing at an unknown place.
@@ -151,7 +154,7 @@ impl WordSearch {
     /// Reads a phrase with unknown words at known places; at least one must be unknown.
     pub fn unknown_words(text: &str) -> Result<Self, PlaceError> {
         // What was typed is wiped on every way out.
-        let written = zeroize::Zeroizing::new(english_tokens(text));
+        let written = Zeroizing::new(english_tokens(text));
         if !is_word_count(written.len()) {
             return Err(PlaceError::PlaceCount);
         }
@@ -170,11 +173,11 @@ impl WordSearch {
     /// length.
     pub fn missing_word(text: &str) -> Result<Self, PlaceError> {
         // What was typed and the indexes read before a refusal are wiped on every way out.
-        let written = zeroize::Zeroizing::new(english_tokens(text));
+        let written = Zeroizing::new(english_tokens(text));
         if !is_word_count(written.len() + 1) {
             return Err(PlaceError::WordCount);
         }
-        let mut words = zeroize::Zeroizing::new(Vec::with_capacity(written.len()));
+        let mut words = Zeroizing::new(Vec::with_capacity(written.len()));
         for (place, word) in written.iter().enumerate() {
             words.push(index_of(word).ok_or(PlaceError::UnknownWrittenWord(place + 1))?);
         }
