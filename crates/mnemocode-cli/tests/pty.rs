@@ -150,7 +150,7 @@ fn each_signal_ends_with_its_shell_status() {
     for (signal, expected) in [("INT", 130), ("QUIT", 130), ("TERM", 143), ("HUP", 129)] {
         let session = at_the_first_question();
         session.signal(signal);
-        let (status, written) = session.end();
+        let (status, written) = session.end_after(&format!("SIG{signal}"));
         assert_eq!(status, expected, "{signal}: {written}");
         assert!(
             written.contains(LEAVE_PRIVATE_SCREEN),
@@ -345,7 +345,12 @@ fn a_damaged_build_stops_before_any_question() {
     let damaged = file("damaged-mnemocode");
     changed::changed_copy(Path::new(PROGRAM), b"youthzebrazoo", b'e', &damaged);
     let program = damaged.to_string_lossy().into_owned();
-    let session = Session::start(&program, &["encode", "--ask-secrets"]);
+    // Nothing is made for the outputs either, not even the missing folders above a file.
+    let folder = file("damaged-outputs");
+    let _absent = fs::remove_dir_all(&folder);
+    let output = folder.join("2026").join("codes.txt");
+    let output = output.to_string_lossy();
+    let session = Session::start(&program, &["encode", "--ask-secrets", "--output", &output]);
     let (status, written) = session.end();
     assert_eq!(status, 1, "{written}");
     assert!(
@@ -353,6 +358,7 @@ fn a_damaged_build_stops_before_any_question() {
         "{written}"
     );
     assert!(!written.contains(ENTER_PRIVATE_SCREEN), "{written}");
+    assert!(!folder.exists(), "{written}");
 }
 
 /// `args` at a terminal that says TERM=dumb.

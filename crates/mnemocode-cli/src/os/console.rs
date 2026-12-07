@@ -100,6 +100,14 @@ pub(super) mod system {
         usize::try_from(read).map_err(|_| io::Error::last_os_error())
     }
 
+    /// Whether a read of standard input waits for input: not where it is set not to wait
+    /// (O_NONBLOCK), whose read fails at once, nor where its settings cannot be read.
+    pub(crate) fn input_waits() -> bool {
+        // SAFETY: fcntl with F_GETFL reads the flags of a descriptor and changes nothing.
+        let flags = unsafe { libc::fcntl(0, libc::F_GETFL) };
+        flags >= 0 && flags & libc::O_NONBLOCK == 0
+    }
+
     /// Whether a byte arrives on standard input within `milliseconds`. select, not poll: macOS's
     /// poll does not support terminals (mhfe, hidden_input.rs).
     pub(crate) fn input_within(milliseconds: u32) -> io::Result<bool> {
