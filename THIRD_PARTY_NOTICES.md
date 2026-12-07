@@ -261,7 +261,7 @@ uses it under and the text of that licence.
 - `salsa20` 0.11.0: `MIT OR Apache-2.0`, used under MIT; [text 66](#text-66).
 - `scrypt` 0.12.0: `MIT OR Apache-2.0`, used under MIT; [text 22](#text-22).
 - `sec1` 0.8.1: `Apache-2.0 OR MIT`, used under MIT; [text 22](#text-22).
-- `secret-protection-core` 0.4.0: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
+- `secret-protection-core` 0.4.1: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
 - `sha2` 0.11.3: `MIT OR Apache-2.0`, used under MIT; [text 67](#text-67).
 - `sha3` 0.12.0: `MIT OR Apache-2.0`, used under MIT; [text 68](#text-68).
 - `simd-adler32` 0.3.10: `MIT`, used under MIT; [text 69](#text-69).
@@ -2598,7 +2598,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 62
 
-MIT, for reed-solomon-core 0.4.0, secret-protection-core 0.4.0.
+MIT, for reed-solomon-core 0.4.0, secret-protection-core 0.4.1.
 
 ```
 MIT License

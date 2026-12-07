@@ -1204,7 +1204,7 @@
           "notes": "tree 4 crates native, 3 wasm32; unsafe x23; MIT, released 2024-06-06. Last release 2024-06."
         }
       ],
-      "recommendation": "secret-protection-core =0.4.0 since 2026-12-07, =0.3.1 from 2026-12-01 (first own code from mhfe over libc =0.2.191 and windows-sys =0.61.2; the swap check over std::fs)",
+      "recommendation": "secret-protection-core =0.4.1 since 2026-12-07, =0.3.1 from 2026-12-01 (first own code from mhfe over libc =0.2.191 and windows-sys =0.61.2; the swap check over std::fs)",
       "reason": "RUST-13 names mhfe as the model; libc and windows-sys are needed for the other protections anyway."
     },
     {
@@ -1243,7 +1243,7 @@
           "notes": "tree 3 crates native, 4 wasm32; unsafe x1589; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, released 2026-09-16. Wrappers over the same calls."
         }
       ],
-      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.4.0 now (first own code over libc =0.2.191 and windows-sys =0.61.2, Linux part from mhfe src/bin/mhfe/protect.rs:35-50)",
+      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.4.1 now (first own code over libc =0.2.191 and windows-sys =0.61.2, Linux part from mhfe src/bin/mhfe/protect.rs:35-50)",
       "reason": "Each protection is a few calls with a read-back (RUST-11); wrappers add crates, not safety."
     },
     {
@@ -1276,7 +1276,7 @@
           "notes": "tree 4 crates native, 4 wasm32; unsafe x19; MIT, released 2024-04-16. Last release 2024-04."
         }
       ],
-      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.4.0 now (first own code from mhfe over libc)",
+      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.4.1 now (first own code from mhfe over libc)",
       "reason": "A filter of a few rules, already reviewed in mhfe."
     },
     {
@@ -1299,7 +1299,7 @@
           "notes": "tree 11 crates native, 11 wasm32; unsafe x36; MIT OR Apache-2.0, released 2026-07-27. enumflags2, thiserror."
         }
       ],
-      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.4.0 now (first own code from mhfe over libc)",
+      "recommendation": "secret-protection-core since MnemoCode 0.2.0, =0.4.1 now (first own code from mhfe over libc)",
       "reason": "As seccomp: shared, small, read back."
     },
     {
