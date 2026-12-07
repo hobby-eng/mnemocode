@@ -35,9 +35,13 @@ pub(super) fn abort_if_asked(point: &str) {
 }
 
 /// Whether the tests ask for the private screen's switch at `point` to be taken as refused by the
-/// terminal (signals.rs).
+/// terminal (signals.rs); they may name several points, joined by commas.
 pub(super) fn test_refused_switch(point: &str) -> bool {
-    std::env::var_os("MNEMOCODE_TEST_REFUSE_SWITCH").is_some_and(|value| value == point)
+    std::env::var_os("MNEMOCODE_TEST_REFUSE_SWITCH").is_some_and(|value| {
+        value
+            .to_str()
+            .is_some_and(|points| points.split(',').any(|named| named == point))
+    })
 }
 
 /// Whether the tests ask for the signal handler `name` to be taken as refused (signals.rs).

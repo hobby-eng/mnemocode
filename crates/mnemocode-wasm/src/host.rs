@@ -69,10 +69,39 @@ pub fn refused(refusal: &impl Refusal) -> JsValue {
 /// leave copies on the stack that no owner wipes. `call` runs in its own frame, never inlined, so
 /// its locals lie below the scrubbing frame (as zeroize's `zeroize_stack` requires). `T` must not
 /// hold a secret by value; a secret result is an owner that keeps its bytes on the heap.
+#[cfg_attr(feature = "browser-probe", track_caller)]
 pub fn after_secret<T>(call: impl FnOnce() -> T) -> T {
+    // The probe's file lists each entry that reached here, for the gate's inventory.
+    #[cfg(feature = "browser-probe")]
+    reached(std::panic::Location::caller());
     let result = run_apart(call);
     scrub_stack();
     result
+}
+
+/// The place of each call of `after_secret` that ran, once: the secret entries reached.
+#[cfg(feature = "browser-probe")]
+static REACHED: std::sync::Mutex<Vec<(&'static str, u32)>> = std::sync::Mutex::new(Vec::new());
+
+/// Records that the secret entry whose call of `after_secret` lies `at` ran.
+#[cfg(feature = "browser-probe")]
+fn reached(at: &'static std::panic::Location<'static>) {
+    let mut reached = REACHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let site = (at.file(), at.line());
+    if !reached.contains(&site) {
+        reached.push(site);
+    }
+}
+
+/// The places of the secret entries reached so far, for the probe's inventory.
+#[cfg(feature = "browser-probe")]
+pub(crate) fn reached_sites() -> Vec<(&'static str, u32)> {
+    REACHED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Runs `call` in a frame of its own.

@@ -270,7 +270,7 @@ debug builds abort between the two where `MNEMOCODE_TEST_ABORT_AT` says `enter` 
 switches are checked writes: a refused enter is left at once and ends the command before any
 secret is asked, and a refused leave ends it with that refusal and no summary, the mark kept, so
 that the command's end writes the leave once more. Debug builds take the switch that
-`MNEMOCODE_TEST_REFUSE_SWITCH` names as refused.
+`MNEMOCODE_TEST_REFUSE_SWITCH` names as refused, with `-partial` after half of it is written.
 
 Landlock grants writes only beneath folders made new before the secret: the menu task's folder
 (`design-files` in the folder chosen, `output::preflight_answered`) and a command line's output

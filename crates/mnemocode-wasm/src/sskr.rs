@@ -103,8 +103,10 @@ impl SplitShares {
     /// restore asks for it to give the phrase back exactly. Undefined in any other mode.
     #[wasm_bindgen(js_name = originalLastWord)]
     pub fn original_last_word(&self) -> Option<String> {
-        self.original_last_word
-            .map(|index| mnemocode::bip39::table::english()[usize::from(index)].to_owned())
+        after_secret(|| {
+            self.original_last_word
+                .map(|index| mnemocode::bip39::table::english()[usize::from(index)].to_owned())
+        })
     }
 
     /// The note the shares are kept with, saved as `packaging` ("file", "folder", "files",
@@ -112,7 +114,8 @@ impl SplitShares {
     #[wasm_bindgen(js_name = keepingNote)]
     pub fn keeping_note(&self, packaging: JsValue) -> Result<String, JsValue> {
         let packaging = Packaging::named(&name(&packaging)).map_err(|refusal| refused(&refusal))?;
-        self.keeping_note_of(packaging)
+        // Under the scrub: the note compares the shares' payloads (AUD-017 review).
+        after_secret(|| self.keeping_note_of(packaging))
     }
 }
 

@@ -16,9 +16,15 @@ permissions:
   contents: read
 
 jobs:
+  # Both lockfiles, the program's and the fuzz workspace's, against the same RustSec advisories:
+  # a warning on either stops the builds and the fuzzing.
+  advisories:
+    uses: ./.github/workflows/audit.yml
+
   # Linux x86-64 and ARM64, Windows x86-64 and every page's WebAssembly file, byte for byte
   # reproducible.
   canonical:
+    needs: advisories
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -43,10 +49,6 @@ jobs:
             echo "::error::$GITHUB_REF_NAME has a release or draft already; delete it first."
             exit 1
           fi
-      - name: Audit Cargo.lock against RustSec
-        uses: actions-rust-lang/audit@72c09e02f132669d52284a3323acdb503cfc1a24 # v1.2.7
-        with:
-          createIssues: false
       - name: Build the release files in the canonical container
         run: |
           docker buildx build --platform linux/amd64 --target artifacts \
@@ -91,6 +93,7 @@ jobs:
   # RUST-18: every fuzz target of fuzz/ for 90 seconds, with the pinned nightly and cargo-fuzz, on
   # the fuzz workspace's own lockfile.
   fuzz:
+    needs: advisories
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -216,7 +219,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [checks, canonical, rebuild, slow, fuzz, linux, windows, macos]
+    needs: [advisories, checks, canonical, rebuild, slow, fuzz, linux, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

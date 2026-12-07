@@ -219,6 +219,16 @@ impl Session {
         self.wait_end()
     }
 
+    /// `phrase` typed at the first question of a command that shows its result on the private
+    /// screen, the screen cleared with Enter; then [`Session::end`].
+    pub(crate) fn typed_and_cleared(mut self, phrase: &str) -> (u32, String) {
+        self.wait_for_answer_keys();
+        self.press(&format!("{phrase}\r"));
+        self.wait_for("Press Enter to clear this screen.");
+        self.press("\r");
+        self.end()
+    }
+
     /// What the program exits with, and all it wrote, once it has ended; the terminal stays.
     pub(crate) fn wait_end(&mut self) -> (u32, String) {
         self.wait_end_after("")

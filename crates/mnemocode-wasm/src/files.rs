@@ -75,6 +75,8 @@ pub fn backup_folder_max_depth() -> u32 {
 pub struct BackupFile {
     kind: FileKind,
     held: Held,
+    /// The kind of its codes, told as the file is read (`codesKind`).
+    codes: Option<&'static str>,
 }
 
 /// What the file of `bytes` holds. Refused above [`backup_file_max_bytes`] (code ending
@@ -86,7 +88,14 @@ pub fn read_backup_file(bytes: &[u8]) -> Result<BackupFile, JsValue> {
         return Err(refused(&FileRefusal::TooLarge));
     }
     after_secret(|| match read_file(bytes) {
-        (Some(kind), held) => Ok(BackupFile { kind, held }),
+        (Some(kind), held) => {
+            // Told here, under the scrub, since it reads the codes (AUD-017-SEC005).
+            let codes = match &held {
+                Held::Whole(text) | Held::Share(_, text) => Some(codes_of(text)),
+                _ => None,
+            };
+            Ok(BackupFile { kind, held, codes })
+        }
         (None, _) => Err(refused(&FileRefusal::Nothing)),
     })
 }
@@ -151,10 +160,7 @@ impl BackupFile {
     /// "legend"; undefined for cards.
     #[wasm_bindgen(getter, js_name = codesKind)]
     pub fn codes_kind(&self) -> Option<String> {
-        match &self.held {
-            Held::Whole(text) | Held::Share(_, text) => Some(codes_of(text).to_owned()),
-            _ => None,
-        }
+        self.codes.map(str::to_owned)
     }
 
     /// The words of the phrase of a backup's codes, record or legend; undefined for cards, whose

@@ -134,9 +134,20 @@ impl std::error::Error for ScreenNotSwitched {}
 
 impl Refusal for ScreenNotSwitched {
     fn code(&self) -> &'static str {
-        "cli.terminal.private-screen-not-switched"
+        if self.leaving {
+            "cli.terminal.private-screen-not-left"
+        } else {
+            "cli.terminal.private-screen-not-switched"
+        }
     }
 }
+
+/// The code of a refused leave of the private screen, which the command's end does not say again.
+pub(crate) const SCREEN_NOT_LEFT: &str = "cli.terminal.private-screen-not-left";
+
+/// What the command's end says when the terminal refused its last leave of the private screen
+/// too, after the command's own message.
+pub(crate) const SCREEN_STILL_PRIVATE: &str = "The terminal did not take the switch back from the private screen, which may still show what was there. Close this terminal window.";
 
 /// After the isolation that a command's answers waited for: the secret refused where it did not
 /// hold, else what protects the process shown.
@@ -210,8 +221,8 @@ pub(crate) fn run_secret(
             Err(Stop::Cancelled)
         }
     });
-    // Left on every way out, its refusal said where nothing else ended the command; the drop only
-    // backs this up.
+    // Left on every way out, its refusal said where nothing else ended the command; otherwise the
+    // mark has the command's end try again and say a second refusal. The drop only backs this up.
     let left = screen.leave();
     ended?;
     left.map_err(|error| ScreenNotSwitched {

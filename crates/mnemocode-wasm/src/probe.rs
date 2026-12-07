@@ -8,6 +8,8 @@ mod cards;
 mod embroidery;
 mod repair;
 
+use std::fmt::Write as _;
+
 use mnemocode::bip32::{ExtendedKey, HARDENED_OFFSET};
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::bip39::seed::seed;
@@ -340,6 +342,7 @@ fn phrase_entries(given: Given<'_>, met: &mut Met) {
             met.text(codes);
         }
         met.ok("encoded fingerprint", backup.encoded_fingerprint());
+        let _word = met.gave("original last word", backup.original_last_word());
         // Repair words go with the forms of one code a word.
         if form != "colors" {
             repair::repair_entries(&backup, (form, mode), given, met);
@@ -521,6 +524,7 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
             let shares = met.gave("shares of a split", split.shares());
             met.shares(&shares);
             met.ok("keeping note", split.keeping_note(js("files")));
+            let _word = met.gave("original last word of a split", split.original_last_word());
             drop(split);
             met.returned("drop of a split");
             restored_entries(&shares, usize::from(threshold), met);
@@ -881,6 +885,10 @@ fn entries(telling: bool, input: &str) -> String {
     }
     if !telling {
         passphrase_entries(&first_list.unwrap_or_default(), passphrase, &mut met);
+    }
+    // The places of the secret entries reached, which the gate holds against those in the source.
+    for (file, line) in crate::host::reached_sites() {
+        let _infallible = writeln!(met.told, "s {file}:{line}");
     }
     met.told
 }

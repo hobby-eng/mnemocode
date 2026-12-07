@@ -54,7 +54,8 @@ git push origin v<version>
 
 ## The release workflow
 
-The tag runs `.github/workflows/release.yml`: the executables for Linux and Windows and every
+The tag runs `.github/workflows/release.yml`: the RustSec audit of both lockfiles, which the builds
+and the fuzzing wait for, the executables for Linux and Windows and every
 page's WebAssembly file in the canonical container (`packaging/Dockerfile.reproducible`), a second
 build from no cache compared byte for byte (`cargo xtask reproducible`), the macOS executables on
 macOS runners, each of the five executables run on its own system, `cargo xtask features`, every

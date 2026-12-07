@@ -3,6 +3,10 @@
 //! backup read as Decode reads it and a written backup checked. Nothing may panic, whatever the
 //! text.
 #![no_main]
+#![expect(
+    clippy::disallowed_types,
+    reason = "libfuzzer-sys's fuzz_target! opens its crash file with std::fs::File, not the CLI"
+)]
 
 use libfuzzer_sys::fuzz_target;
 use std::sync::OnceLock;
