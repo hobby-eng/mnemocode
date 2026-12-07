@@ -18,8 +18,19 @@ CARGO_TARGET_DIR=../tmp/mnemocode-aud015-target cargo build --locked --offline -
 ../tmp/mnemocode-aud015-target/debug/aud015-evidence report
 ```
 
-`capture` refuses another HEAD and freezes tracked hashes, exact Git tree
-fingerprints, V2 procedure identities and all 40 check assignments. `run` refuses
+`capture` refuses another HEAD, and a tracked file that differs from the commit in the
+index or on disk, before and after it reads them, and freezes tracked hashes, exact Git tree
+fingerprints, V2 procedure identities and all 40 check assignments; the report names the
+untracked paths it found, where it said a clean tree until 2026-12-07 (AUD-016-BLD003). Since
+2026-12-08 each hash is that of the commit's blob, read through `git cat-file`, and HEAD is
+read again after the files, so that a checkout moved to another clean commit meanwhile is
+refused (AUD-017-BLD005); the hashes of the issued report were read from the working tree. Since
+2026-12-08 `source` also reads each file of its lexical unsafe and public inventories from the
+commit's blob, and `run` records a digest of HEAD, `git status` and `git diff --binary HEAD` just
+before and after its command, with `boundToSnapshot` true only where HEAD is the commit, no
+tracked file differs from it and the digest did not change; untracked files are named by the
+status, not hashed. The receipts of the issued report have neither (AUD-018 review of
+AUD-017-BLD005). `run` refuses
 existing evidence labels, captures original stdout/stderr and the actual exit
 status, and samples whole-machine memory and relevant temperatures every two
 seconds. Heavy commands additionally use the existing `run-capped`, with per-command
@@ -31,7 +42,10 @@ are run. Blanket workspace tests, `xtask check`, `features`, all rendering galle
 full CLI self-test, executable smoke, PDF-capable fuzz replays, the undefined
 allocator scan and the lockfile-mutating negative controls are not replayed.
 No historical run is counted as a new run. New PDF files and in-memory PDF renders
-are both zero.
+were reported as zero without a list of what the commands wrote; since 2026-12-08 the
+receipts record them as not measured (`pdfGenerated: null`, AUD-017-BLD005), and the round's
+`pdfWork` and its Markdown say so too: the validator takes a count no receipt measured as
+unknown, never as zero. The issued AUD-015 round, written before, says zero.
 
 `report` consumes the frozen baseline/version pair, adjudicated findings and source
 review and appends AUD-015 to the version's report pair. Older rounds remain

@@ -1,59 +1,44 @@
 #!/usr/bin/env bash
-# negative-controls.sh: breaks fuzz/Cargo.lock in two ways and checks that the gate's steps refuse
-# each: a bc-crypto taken from crates.io (code-rules, deps part) and a stale entry (cargo fetch
-# --locked). It runs only on a lockfile with no change beside the commit, one run at a time (flock),
-# and writes the committed file back on every exit, a signal's too; after a kill,
-# `git checkout -- fuzz/Cargo.lock` does. Exits 1 when a control is not refused or the file differs.
+# negative-controls.sh: checks that the gate's steps refuse a broken fuzz lockfile, and only reads
+# the tracked one (AUD-015-BLD003): a bc-crypto from crates.io through the code-rules test on
+# lockfiles it makes itself, and a stale entry through cargo fetch --locked on a copy in a folder of
+# this run's own (Cargo's resolver.lockfile-path). Runs at the same time, killed runs included,
+# leave fuzz/Cargo.lock as it was; each run checks its hash at the end. Exits 1 when a control is
+# not refused or the tracked lockfile changed.
 set -euo pipefail
 cd -- "${0%/*}"
 cd -- "$(git rev-parse --show-toplevel)"
-if ! git diff --quiet HEAD -- fuzz/Cargo.lock; then
-  echo "fuzz/Cargo.lock differs from the commit: commit or set aside that change first"
-  exit 1
-fi
-exec 9> "$(git rev-parse --git-dir)/negative-controls.lock"
-if ! flock -n 9; then
-  echo "another run of negative-controls.sh is in progress"
-  exit 1
-fi
-out="$(mktemp)"
-restore() {
-  git show HEAD:fuzz/Cargo.lock > fuzz/Cargo.lock
-}
-trap 'restore; rm -f "$out"' EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+before="$(sha256sum fuzz/Cargo.lock)"
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
 failed=0
 # 1. bc-crypto with a registry source.
-sed -i '/^name = "bc-crypto"$/{n;s/^version = "0.14.0"$/version = "0.14.0"\nsource = "registry+https:\/\/github.com\/rust-lang\/crates.io-index"/}' fuzz/Cargo.lock
-if git diff --quiet HEAD -- fuzz/Cargo.lock; then
-  echo "control 1 not applied"
-  failed=1
-elif cargo xtask code-rules > "$out" 2>&1 || ! grep -q 'fuzz/Cargo.lock.*bc-crypto' "$out"; then
-  echo "FAILED: code-rules did not refuse the registry bc-crypto in fuzz/Cargo.lock"
-  failed=1
+if cargo test --locked -p xtask a_lockfile_takes_bc_crypto_only_as_the_stand_in > "$scratch/out" 2>&1 &&
+  grep -q 'test result: ok. 1 passed' "$scratch/out"; then
+  echo "refused: code-rules refuses a registry bc-crypto in a lockfile"
 else
-  echo "refused: code-rules refuses a registry bc-crypto in fuzz/Cargo.lock:"
-  grep 'fuzz/Cargo.lock.*bc-crypto' "$out"
+  echo "FAILED: the code-rules test of a registry bc-crypto did not pass"
+  cat "$scratch/out"
+  failed=1
 fi
-restore
-# 2. A stale entry: the library's dependency on secret-protection-core left out.
-sed -i '/^name = "mnemocode"$/,/^$/{/^ "secret-protection-core",$/d}' fuzz/Cargo.lock
-if git diff --quiet HEAD -- fuzz/Cargo.lock; then
+# 2. A stale entry, in a copy: the library's dependency on secret-protection-core left out.
+cp fuzz/Cargo.lock "$scratch/Cargo.lock"
+sed -i '/^name = "mnemocode"$/,/^$/{/^ "secret-protection-core",$/d}' "$scratch/Cargo.lock"
+if cmp -s fuzz/Cargo.lock "$scratch/Cargo.lock"; then
   echo "control 2 not applied"
   failed=1
-elif cargo fetch --locked --manifest-path fuzz/Cargo.toml > "$out" 2>&1 || ! grep -q 'because --locked was passed' "$out"; then
-  echo "FAILED: cargo fetch --locked did not refuse the stale fuzz/Cargo.lock"
+elif cargo fetch --locked --manifest-path fuzz/Cargo.toml \
+  --config "resolver.lockfile-path=\"$scratch/Cargo.lock\"" > "$scratch/out" 2>&1 ||
+  ! grep -q 'because --locked was passed' "$scratch/out"; then
+  echo "FAILED: cargo fetch --locked did not refuse the stale copy of fuzz/Cargo.lock"
   failed=1
 else
-  echo "refused: cargo fetch --locked refuses a stale fuzz/Cargo.lock:"
-  grep 'because --locked was passed' "$out"
+  echo "refused: cargo fetch --locked refuses a stale copy of fuzz/Cargo.lock:"
+  grep 'because --locked was passed' "$scratch/out"
 fi
-restore
-if ! git diff --quiet HEAD -- fuzz/Cargo.lock; then
-  echo "fuzz/Cargo.lock did not come back"
+if [ "$(sha256sum fuzz/Cargo.lock)" != "$before" ]; then
+  echo "fuzz/Cargo.lock changed during the run"
   exit 1
 fi
-echo "fuzz/Cargo.lock restored"
+echo "fuzz/Cargo.lock untouched"
 exit "$failed"
