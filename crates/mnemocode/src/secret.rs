@@ -27,10 +27,10 @@ pub use secret_protection_core::ZeroingAllocator;
 
 use crate::refusal::Refusal;
 
-/// The bytes of the stack that [`scrub_stack`] overwrites: the deepest secret entry, the hidden QR
-/// reader, leaves data some 149 KiB down, where reed-solomon-core's own clearing of 128 KiB below
-/// its frame ends, so this keeps about two thirds more. The `wasm` gate measures every self-check
-/// row on each build and refuses one that reaches this size (ARCHITECTURE.md §6).
+/// The bytes of the stack that [`scrub_stack`] overwrites. The `wasm` gate measures every
+/// self-check row on each build and refuses one that reaches this size (ARCHITECTURE.md §6): on
+/// 2026-12-07, with reed-solomon-core 0.4.0, the deepest went 72,808 bytes down; with 0.3.0 the
+/// hidden QR reader went some 149 KiB down, where its clearing of 128 KiB below its frame ended.
 pub const STACK_SCRUB_BYTES: usize = 256 * 1024;
 
 /// A secret did not fit the buffer reserved for it: the reserved size was computed too small.

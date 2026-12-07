@@ -28,10 +28,11 @@
     "Error-variant documentation and an equivalent infallible GroupSpec default support existing workspace rules; the unchanged seven-argument metadata constructor needs no lint expectation.",
     "Format runtime sources with the pinned workspace rustfmt; upstream compact formatting and import order are not retained.",
     "Use the pinned local bc-shamir 0.13.0 recovery-secret owner.",
-    "Refuse a decoded group index outside its declared group count with GroupIndexInvalid; successful metadata/wire outputs and algorithms are preserved."
+    "Refuse a decoded group index outside its declared group count with GroupIndexInvalid; successful metadata/wire outputs and algorithms are preserved.",
+    "Allow Clippy's needless_range_loop, which Rust 1.100 names on an upstream index loop in encoding.rs; the source is left as upstream wrote it."
   ],
   "downstreamSourceSha256": {
-    "Cargo.toml": "cae282965ec76b1f24b8385cb9c1dc26987e6e84ad02c51ee624f727f7368125",
+    "Cargo.toml": "45be9a865632e869a2d422b0511f2403d6365649573e9325c6bcd6740e119a55",
     "LICENSE.md": "d2c043c3d4bfc59d9898cc60366d4a8d26a677d152148859477dd02be24d2acc",
     "clippy.toml": "42205e005acff1dd5d36837c3c1a93000bd677f84b81f7722fec94c75e609c46",
     "src/encoding.rs": "7a4879c14f4277837944f53d1a857e3a4a61d88c6eb498b83cb1f73333b6cc0d",

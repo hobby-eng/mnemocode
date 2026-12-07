@@ -77,6 +77,42 @@ macro_rules! calls {
     };
 }
 
+/// How long the parent waits for the worker's input at a time before it looks at the signals.
+const SIGNAL_LOOK_MS: u32 = 100;
+
+/// Waits until `within` says input waits, in steps of [`SIGNAL_LOOK_MS`], and ends with
+/// `Interrupted` once `signalled`, an ending signal or a stop: the worker looked at the signals
+/// before it asked for this read, so that one which came between would otherwise wait for the
+/// next key. Looked at again once input waits, which narrows the window before the read to the
+/// calls between; Unix only (the read below).
+#[cfg_attr(
+    all(not(unix), not(test)),
+    expect(dead_code, reason = "Windows reads as before")
+)]
+fn until_input_or_signal(
+    mut within: impl FnMut(u32) -> io::Result<bool>,
+    signalled: impl Fn() -> bool,
+) -> io::Result<()> {
+    loop {
+        if signalled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        if within(SIGNAL_LOOK_MS)? {
+            return if signalled() {
+                Err(io::ErrorKind::Interrupted.into())
+            } else {
+                Ok(())
+            };
+        }
+    }
+}
+
+/// Whether an ending signal or a stop (SIGTSTP) is recorded, which the worker answers.
+#[cfg(unix)]
+fn signalled() -> bool {
+    signals::pending_signal().is_some() || signals::suspend_requested()
+}
+
 /// The refusal of a write that the rules do not allow, as the system's own.
 fn refused() -> io::Error {
     io::Error::from(io::ErrorKind::PermissionDenied)
@@ -89,10 +125,27 @@ calls! { relay;
     }
     /// Up to `capacity` bytes of standard input.
     2 read_input(capacity: usize) -> io::Result<Vec<u8>> {
-        let mut buffer = vec![0; capacity.min(64 * 1024)];
-        console::system::read_input(&mut buffer).map(|read| {
-            buffer.truncate(read);
-            buffer
+        // The interruption is the read's answer: the worker sees the signal, the relay goes on.
+        // On Windows the read itself passes over the events that are no key, which a look at
+        // the queue would stop at: it reads as before. A read of nothing waits for nothing, and
+        // input set not to wait is read at once, which then fails in the system's words.
+        #[cfg(unix)]
+        let waited = if capacity == 0 || !console::system::input_waits() {
+            Ok(())
+        } else {
+            until_input_or_signal(console::system::input_within, signalled)
+        };
+        #[cfg(not(unix))]
+        let waited = io::Result::Ok(());
+        waited.and_then(|()| {
+            let mut buffer = vec![0; capacity.min(64 * 1024)];
+            if buffer.is_empty() {
+                return Ok(buffer);
+            }
+            console::system::read_input(&mut buffer).map(|read| {
+                buffer.truncate(read);
+                buffer
+            })
         })
     }
     /// Whether input comes within `milliseconds`.
@@ -346,6 +399,45 @@ pub(super) fn read_any_message(bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A signal recorded after the worker looked at the signals, while the parent waits for its
+    /// input, ends the wait at the next step instead of waiting for a key; input ends it at once.
+    #[test]
+    fn a_signal_between_the_look_and_the_read_ends_the_wait() {
+        let steps = std::cell::Cell::new(0);
+        let waited = until_input_or_signal(
+            |milliseconds| {
+                assert_eq!(milliseconds, SIGNAL_LOOK_MS);
+                steps.set(steps.get() + 1);
+                Ok(false)
+            },
+            || steps.get() == 2,
+        );
+        assert_eq!(
+            waited.map_err(|error| error.kind()),
+            Err(io::ErrorKind::Interrupted)
+        );
+        assert_eq!(steps.get(), 2);
+        assert!(until_input_or_signal(|_| Ok(true), || false).is_ok());
+        // A signal that comes as input arrives is answered before the read.
+        let looks = std::cell::Cell::new(0);
+        let late = until_input_or_signal(
+            |_| Ok(true),
+            || {
+                looks.set(looks.get() + 1);
+                looks.get() == 2
+            },
+        );
+        assert_eq!(
+            late.map_err(|error| error.kind()),
+            Err(io::ErrorKind::Interrupted)
+        );
+        let broken = until_input_or_signal(|_| Err(io::ErrorKind::BrokenPipe.into()), || false);
+        assert_eq!(
+            broken.map_err(|error| error.kind()),
+            Err(io::ErrorKind::BrokenPipe)
+        );
+    }
 
     /// A fixed run of pseudo-random numbers (xorshift), the same on every run.
     struct Numbers(u64);

@@ -15,7 +15,7 @@ resolver = "3"
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/hobby-eng/mnemocode"
 publish = false
@@ -95,7 +95,7 @@ miniz_oxide = "=0.9.1"
 jpeg-encoder = "=0.7.1"
 zune-jpeg = "=0.5.15"
 # WebP pictures of a cross-stitch pattern (owner, 2026-11-04): image-rs's pure-Rust decoder.
-image-webp = "=0.2.4"
+image-webp = "=0.2.5"
 # Cards: PDF, fonts, raster, colour maths
 pdf-writer = "=0.15.0"
 skrifa = "=0.50.0"
@@ -106,17 +106,17 @@ libm = "=0.2.16"
 zeroize = { version = "=1.9.2", features = ["zeroize_derive"] }
 # The protections of a process that holds a secret, and its secret memory: isolation, locked and
 # wiped buffers, workers. The program's main protection.
-secret-protection-core = "=0.3.1"
+secret-protection-core = "=0.4.0"
 # Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), and each
 # block of a hidden QR record.
-reed-solomon-core = "=0.3.0"
+reed-solomon-core = "=0.4.0"
 # Host services
 getrandom = "=0.4.3"
 libc = "=0.2.191"
-windows-sys = "=0.61.2"
+windows-sys = "=0.101.0"
 wasm-bindgen = "=0.2.129"
 # Tests only: the recorded TS answers are JSON (vectors/ts-0.1.0/).
-serde_json = "=1.0.154"
+serde_json = "=1.0.156"
 portable-pty = "=0.9.0"
 
 # RUST-12, as mhfe.

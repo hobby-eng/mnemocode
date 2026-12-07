@@ -221,6 +221,15 @@ impl Session {
 
     /// What the program exits with, and all it wrote, once it has ended; the terminal stays.
     pub(crate) fn wait_end(&mut self) -> (u32, String) {
+        self.wait_end_after("")
+    }
+
+    /// As [`Session::end`], naming `what` came before, such as a signal, where it does not end.
+    pub(crate) fn end_after(mut self, what: &str) -> (u32, String) {
+        self.wait_end_after(what)
+    }
+
+    fn wait_end_after(&mut self, what: &str) -> (u32, String) {
         let deadline = Instant::now() + PATIENCE;
         loop {
             if let Some(status) = self.child.try_wait().expect("the program") {
@@ -230,7 +239,8 @@ impl Session {
             }
             assert!(
                 Instant::now() < deadline,
-                "still running: {}",
+                "still running{}{what}: {}",
+                if what.is_empty() { "" } else { " after " },
                 self.written()
             );
             thread::sleep(Duration::from_millis(10));

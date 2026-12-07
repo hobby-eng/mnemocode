@@ -48,7 +48,7 @@ On the private screen, the fields for Shamir shares, forgotten words and encoded
 
 Escape at a secret-input prompt cancels the current action. When started from the menu, it returns to that menu; it does not quit MnemoCode. In the questions of a menu task, Escape returns to the main menu at every question, and Shift+Tab goes back to the question before; at the seed phrase of Encode, Embroidery and Split it goes back to the last question, where the folder for the files can no longer change. At the first question of a command that the menu started, Shift+Tab goes back to the menu's last question, its answer kept; such a command ends with exit code 3. Ctrl+C also cancels. A standalone cancelled command ends with exit code 130.
 
-Control and text-direction characters in displayed paths are replaced with U+FFFD; the actual filesystem names are unchanged. A command preview containing such characters is omitted, with a warning.
+Characters in displayed paths that could change the terminal, such as control and text-direction characters, are shown escaped as `\u{…}`; the actual filesystem names are unchanged. A command preview containing such characters is omitted, with a warning.
 
 An argument that is not Unicode text is refused by its place, and so is a start from a folder whose path is not Unicode text, rather than read as another name. A home folder whose name is not Unicode text is not taken for `~`.
 

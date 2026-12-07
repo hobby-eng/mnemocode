@@ -385,8 +385,9 @@ did for the engine alone (16 KiB, more than five times the 2,936 bytes measured,
 self-check, the known answers of each part's secret work on public data (the bip39 crate's seed,
 k256, scrypt, the QR reader, and with their increments the searches and card drawing), run in the
 test profile on a painted stack, and a row that leaves data as deep as the scrub reaches is
-refused; the hidden QR reader goes deepest, some 149 KiB against 256 KiB, as reed-solomon-core
-clears 128 KiB below its own frame and leaves that clearing's bookkeeping at the bottom. Zeros are
+refused. On 2026-12-07, with reed-solomon-core 0.4.0, the deepest row went 72,808 bytes down,
+against 256 KiB; with 0.3.0 the hidden QR reader went deepest, some 149 KiB, where that crate's
+clearing of 128 KiB below its own frame ended, its bookkeeping left at the bottom. Zeros are
 no data: the share engine scrubs by itself, so that its own depth does not show, and whatever it
 or reed-solomon-core leaves past the scrub's reach still does. The scrub also removes the crate's stack copies (entropy bits, PBKDF2 pads
 and HMAC states, returned arrays), which it never wipes. A page wipes the `Uint8Array`s it passes

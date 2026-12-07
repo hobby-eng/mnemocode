@@ -170,12 +170,21 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
     if command.name != "qr-hide" {
         commands::hidden_qr::validate(&parsed)?;
     }
+    // A refusal that the start recorded, as for a copy without the hardened runtime on macOS,
+    // stops a secret command before anything is made for its outputs, the folders that the
+    // check of the outputs makes above them included.
+    if command.secret
+        && let Some(reason) = protection.refusal()
+    {
+        return Err(gate::Unprotected(reason).into());
+    }
+    // The known answers before anything is made for the outputs, the folders above them
+    // included: a damaged build stops at once.
+    self_test::assert_core()?;
     // Before the seed phrase is read: the outputs checked, each file reserved and each folder made,
     // the rest given up. A command whose answers name its outputs rules its writes once they are
     // answered.
     let checked = output::checked_outputs(&mut parsed)?;
-    // The known answers before anything is made for the outputs: a damaged build stops at once.
-    self_test::assert_core()?;
     let answers_name_folders = command.asks_outputs.is_some_and(|asks| asks(&parsed));
     let mut needs = if command.secret && !answers_name_folders {
         // The command's own options first, so that a mistyped one leaves no file behind.

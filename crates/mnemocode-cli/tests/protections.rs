@@ -80,6 +80,46 @@ fn the_report_says_what_the_isolation_holds() {
     }
 }
 
+/// A copy signed without the hardened runtime refuses a secret command before anything is made for
+/// its outputs, the missing folders above a file included, where it reserved them first.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_copy_without_the_hardened_runtime_makes_nothing_before_it_refuses() {
+    use std::fs;
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("plain-copy");
+    let _absent = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder");
+    let copy = folder.join("mnemocode");
+    fs::copy(PROGRAM, &copy).expect("a copy");
+    let signed = Command::new("codesign")
+        .args(["--sign", "-", "--force"])
+        .arg(&copy)
+        .status();
+    assert!(signed.is_ok_and(|status| status.success()), "codesign");
+    let phrase = format!("{} about\n", ["abandon"; 11].join(" "));
+    fs::write(folder.join("phrase.txt"), phrase).expect("the public phrase");
+    let output = terminal::colour::plain(&mut Command::new(&copy))
+        .args([
+            "encode",
+            "--mnemonic-file",
+            "phrase.txt",
+            "--mode",
+            "direct",
+            "--format",
+            "unicode",
+            "--output",
+            "cards/2026/public.txt",
+        ])
+        .current_dir(&folder)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the copy runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    assert!(errors.contains("hardened runtime"), "{errors}");
+    assert!(!folder.join("cards").exists(), "{errors}");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_command_under_a_tracer_asks_for_no_secret() {
@@ -105,11 +145,20 @@ fn a_command_under_a_tracer_asks_for_no_secret() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_command_gives_up_its_controlling_terminal() {
-    let mut session = Session::start(PROGRAM, &["self-test"]);
-    session.wait_for("no controlling terminal");
-    session.wait_for("PASS");
+    let session = Session::start(PROGRAM, &["self-test"]);
     let (status, written) = session.end();
     assert_eq!(status, 0, "{written}");
+    // The report wraps its rows at the terminal's width: read as words, its colours left out.
+    let mut shown = String::new();
+    let mut rest = written.as_str();
+    while let Some((before, after)) = rest.split_once("\x1b[") {
+        shown.push_str(before);
+        rest = after.split_once('m').map_or("", |(_, tail)| tail);
+    }
+    shown.push_str(rest);
+    let words = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("no controlling terminal"), "{words}");
+    assert!(words.contains("✓ Passed:"), "{words}");
 }
 
 #[test]

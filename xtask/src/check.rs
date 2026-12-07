@@ -6,7 +6,9 @@
 use std::path::Path;
 use std::process::Command;
 
-use crate::{Failure, action_pins, code_rules, copies, markdown, notices, run_tool, wasm};
+use crate::{
+    Failure, action_pins, code_rules, copies, markdown, notices, run_tool, toolchain_pins, wasm,
+};
 
 /// Clippy with `arguments`, warnings refused; a clippy.toml path that does not resolve, which
 /// -D warnings lets pass, refused too.
@@ -151,6 +153,7 @@ pub(crate) fn run(root: &Path) -> Result<(), Failure> {
     markdown::run(root)?;
     notices::run(root, true)?;
     action_pins::run(root, std::env::var_os("GITHUB_ACTIONS").is_none())?;
+    toolchain_pins::run(root)?;
     wasm::build_all(root)?;
     wasm::verify(root)?;
     audit(root, false)?;
