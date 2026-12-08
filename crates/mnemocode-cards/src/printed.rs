@@ -260,8 +260,14 @@ fn is_share_reference(text: &str) -> bool {
                 .parse::<u8>()
                 .is_ok_and(|number| (1..=16).contains(&number))
     };
-    let parts: Vec<&str> = text.split('-').collect();
-    matches!(parts[..], [set, group, member]
+    // Held to the longest reference first, and taken part by part, so that no long text is split
+    // whole (AUD-019-SEC002).
+    if text.len() > "FFFF-16-16".len() {
+        return false;
+    }
+    let mut parts = text.split('-');
+    matches!((parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(set), Some(group), Some(member), None)
         if set.len() == 4
             && set.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
             && place(group)
@@ -470,6 +476,8 @@ mod tests {
                 "{reference:?}"
             );
         }
+        // A reference of many parts is refused by its length, never split whole (AUD-019-SEC002).
+        assert!(!is_share_reference(&"4BBF-1-2".repeat(1000)));
         for other in [
             format!("{document}\u{1b}[2J"),
             document.to_uppercase(),
