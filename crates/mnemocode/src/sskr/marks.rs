@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::forms::{ShareFormat, byteword_units};
 use super::repair::units::{
@@ -109,6 +109,29 @@ impl fmt::Debug for ReadingUnits {
     }
 }
 
+/// Wiped when let go, a clone and an early refusal too (AUD-020-SEC001).
+impl Drop for ReadingUnits {
+    fn drop(&mut self) {
+        self.values.zeroize();
+        self.read_bits.zeroize();
+        self.candidates.zeroize();
+    }
+}
+
+impl Zeroize for ReadBits {
+    fn zeroize(&mut self) {
+        self.value.zeroize();
+        self.mask.zeroize();
+    }
+}
+
+/// Wiped when let go, as the units it goes with.
+impl Drop for CodeConstraints {
+    fn drop(&mut self) {
+        self.pairs.zeroize();
+    }
+}
+
 impl ReadingUnits {
     /// Units of `format` with `values`, nothing else known.
     fn plain(format: ShareFormat, values: Vec<Option<u32>>) -> Self {
@@ -199,7 +222,7 @@ fn own_count_read(format: ShareFormat, values: &[Option<u32>]) -> Option<usize> 
     let mixed = format.mixed()?;
     let header_units = mixed.unit_count(CRC32_BYTES + SHARE_HEADER_BYTES);
     let header: Option<Vec<u32>> = values.get(..header_units)?.iter().copied().collect();
-    own_unit_count(mixed, &header?)
+    own_unit_count(mixed, &Zeroizing::new(header?))
 }
 
 /// Adds every supported mixed prefix of `units`, the validated units after it complete decoys; a
@@ -291,7 +314,8 @@ fn add_unicode_model(models: &mut Vec<UnitModel>, text: &str) {
     let Some(values) = unit_values(ShareFormat::Unicode, &codes, is_marked) else {
         return;
     };
-    let candidates: Vec<Option<Vec<u32>>> = codes
+    let mut units = ReadingUnits::plain(ShareFormat::Unicode, values);
+    let mut candidates: Zeroizing<Vec<Option<Vec<u32>>>> = codes
         .iter()
         .map(|code| {
             read_in_part(code).then(|| {
@@ -301,13 +325,13 @@ fn add_unicode_model(models: &mut Vec<UnitModel>, text: &str) {
                     .collect()
             })
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .into();
     if candidates.iter().flatten().any(Vec::is_empty) {
         return;
     }
-    let mut units = ReadingUnits::plain(ShareFormat::Unicode, values);
     if candidates.iter().any(Option::is_some) {
-        units.candidates = Some(candidates);
+        units.candidates = Some(std::mem::take(&mut *candidates));
     }
     add_unit_model(
         models,
@@ -340,7 +364,7 @@ fn add_color_model(models: &mut Vec<UnitModel>, text: &str) {
 /// A Color Unicode code as read, or a run of marks.
 #[derive(Clone, PartialEq, Eq)]
 enum CodePiece {
-    Code(String),
+    Code(Zeroizing<String>),
     Marks(usize),
 }
 
@@ -353,10 +377,10 @@ impl fmt::Debug for CodePiece {
 
 /// `scalars` with each run of ? together as one piece.
 fn code_pieces(scalars: &[String]) -> Vec<CodePiece> {
-    let mut pieces: Vec<CodePiece> = Vec::new();
+    let mut pieces: Vec<CodePiece> = Vec::with_capacity(scalars.len());
     for code in scalars {
         match pieces.last_mut() {
-            _ if code != "?" => pieces.push(CodePiece::Code(code.clone())),
+            _ if code != "?" => pieces.push(CodePiece::Code(Zeroizing::new(code.clone()))),
             Some(CodePiece::Marks(marks)) => *marks += 1,
             _ => pieces.push(CodePiece::Marks(1)),
         }
@@ -385,12 +409,12 @@ fn run_lengths(marks: usize, start: usize) -> Vec<usize> {
 
 /// The value of the color whose two codes are `pair` run together, if they write one.
 fn color_unicode_value(pair: &[String]) -> Option<u32> {
-    ShareFormat::ColorsUnicode.unit_value(&pair.concat())
+    ShareFormat::ColorsUnicode.unit_value(&Zeroizing::new(pair.concat()))
 }
 
 /// Whether some color fits `pair`, each ? taken as the lowest code.
 fn some_color_fits(pair: &[String]) -> bool {
-    let lowest: Vec<String> = pair
+    let lowest: Zeroizing<Vec<String>> = pair
         .iter()
         .map(|code| {
             if code == "?" {
@@ -399,7 +423,8 @@ fn some_color_fits(pair: &[String]) -> bool {
                 code.clone()
             }
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .into();
     color_unicode_value(&lowest).is_some()
 }
 
@@ -442,7 +467,7 @@ fn decoys_from_each(scalars: &[String], own_known: bool) -> Vec<bool> {
 
 /// One way to read Color Unicode codes with marks: the codes of each color, and whether decoys
 /// follow.
-type Pairing = (Vec<Vec<String>>, bool);
+type Pairing = (Zeroizing<Vec<Vec<String>>>, bool);
 
 /// The search of [`color_unicode_pairings`].
 struct Pairings<'a> {
@@ -460,20 +485,28 @@ struct Pairings<'a> {
     _scalars: &'a [String],
 }
 
+/// The codes placed so far wiped when the search ends, however it ends.
+impl Drop for Pairings<'_> {
+    fn drop(&mut self) {
+        self.codes.zeroize();
+    }
+}
+
 impl Pairings<'_> {
     /// Whether the colors the codes from `from` on touch each fit some color.
     fn colors_fit(&self, from: usize) -> bool {
         let per = COLOR_UNICODE_POINTS_PER_COLOR;
         let mut color = from / per;
         while color * per < self.codes.len() {
-            let pair: Vec<String> = (0..per)
+            let pair: Zeroizing<Vec<String>> = (0..per)
                 .map(|half| {
                     self.codes
                         .get(color * per + half)
                         .cloned()
                         .unwrap_or_else(|| "?".to_owned())
                 })
-                .collect();
+                .collect::<Vec<_>>()
+                .into();
             if !some_color_fits(&pair) {
                 return false;
             }
@@ -483,12 +516,12 @@ impl Pairings<'_> {
     }
 
     fn read(&mut self, decoys: bool) -> Result<(), AmbiguousMarks> {
-        let pairs = self
+        let pairs: Vec<Vec<String>> = self
             .codes
             .chunks(COLOR_UNICODE_POINTS_PER_COLOR)
             .map(<[String]>::to_vec)
             .collect();
-        self.readings.push((pairs, decoys));
+        self.readings.push((Zeroizing::new(pairs), decoys));
         if self.readings.len() > MAX_MARK_WIDTH_READINGS {
             return Err(AmbiguousMarks);
         }
@@ -508,6 +541,7 @@ impl Pairings<'_> {
         } else {
             Ok(())
         };
+        self.codes[start..].iter_mut().for_each(Zeroize::zeroize);
         self.codes.truncate(start);
         result
     }
@@ -546,7 +580,8 @@ impl Pairings<'_> {
             return Ok(());
         };
         let marks = match current {
-            CodePiece::Code(code) => {
+            CodePiece::Code(mut code) => {
+                let code = std::mem::take(&mut *code);
                 return self.with_placed(vec![code], &mut |this| this.place(piece + 1));
             }
             CodePiece::Marks(marks) => marks,
@@ -586,10 +621,12 @@ fn color_unicode_pairings(scalars: &[String]) -> Result<Vec<Pairing>, AmbiguousM
     let pieces = code_pieces(scalars);
     let first_mark = scalars.iter().position(|code| code == "?");
     let leading = &scalars[..first_mark.unwrap_or(scalars.len())];
-    let leading_values: Vec<Option<u32>> = leading[..leading.len() - leading.len() % per]
+    let leading_values: Zeroizing<Vec<Option<u32>>> = leading
+        [..leading.len() - leading.len() % per]
         .chunks(per)
         .map(color_unicode_value)
-        .collect();
+        .collect::<Vec<_>>()
+        .into();
     let own = own_count_read(ShareFormat::ColorsUnicode, &leading_values);
     let color_counts: Vec<usize> = mixed_unit_counts(super::forms::Mixed::Colors)
         .into_iter()
@@ -616,13 +653,13 @@ fn color_unicode_pairings(scalars: &[String]) -> Result<Vec<Pairing>, AmbiguousM
         most,
         scalar_at,
         last_mark,
-        codes: Vec::new(),
+        codes: Vec::with_capacity(scalars.len() * per),
         readings: Vec::new(),
         steps: 0,
         _scalars: scalars,
     };
     search.place(0)?;
-    Ok(search.readings)
+    Ok(std::mem::take(&mut search.readings))
 }
 
 /// Colors written as Unicode codes run together, two per color: each mark may stand for one code
@@ -640,21 +677,22 @@ fn add_color_unicode_models(models: &mut Vec<UnitModel>, text: &str) -> Result<(
     {
         return Ok(());
     }
-    for (pairs, decoys) in color_unicode_pairings(&scalars)? {
+    for (mut pairs, decoys) in color_unicode_pairings(&scalars)? {
+        let constraints = CodeConstraints {
+            pairs: std::mem::take(&mut *pairs),
+            prefix: false,
+        };
         let joined: Zeroizing<Vec<String>> =
-            Zeroizing::new(pairs.iter().map(|pair| pair.concat()).collect());
+            Zeroizing::new(constraints.pairs.iter().map(|pair| pair.concat()).collect());
         let Some(values) = unit_values(ShareFormat::ColorsUnicode, &joined, is_marked) else {
             continue;
         };
-        let structures = structures_of(ShareFormat::ColorsUnicode, pairs.len());
+        let structures = structures_of(ShareFormat::ColorsUnicode, constraints.pairs.len());
         models.push(UnitModel {
             units: ReadingUnits {
                 format: ShareFormat::ColorsUnicode,
                 values,
-                code_constraints: Some(CodeConstraints {
-                    pairs,
-                    prefix: false,
-                }),
+                code_constraints: Some(constraints),
                 read_bits: None,
                 candidates: None,
                 decoys,
@@ -702,15 +740,20 @@ fn add_color_unicode_digit_model(models: &mut Vec<UnitModel>, text: &str) {
     {
         return;
     }
-    let pairs: Vec<Vec<String>> = codes
-        .chunks(COLOR_UNICODE_POINTS_PER_COLOR)
-        .map(<[String]>::to_vec)
-        .collect();
-    let mut values = Vec::new();
-    let mut candidates = Vec::new();
-    for pair in &pairs {
+    let constraints = CodeConstraints {
+        pairs: codes
+            .chunks(COLOR_UNICODE_POINTS_PER_COLOR)
+            .map(<[String]>::to_vec)
+            .collect(),
+        prefix: true,
+    };
+    // Each owner made at its full size and wiping, whatever ends the reading.
+    let count = constraints.pairs.len();
+    let mut units = ReadingUnits::plain(ShareFormat::ColorsUnicode, Vec::with_capacity(count));
+    let mut candidates = Zeroizing::new(Vec::with_capacity(count));
+    for pair in &constraints.pairs {
         if pair.iter().any(|code| is_marked(code)) {
-            values.push(None);
+            units.values.push(None);
             let narrow = pair.iter().any(|code| read_in_part(code))
                 && !pair.iter().any(|code| whole_mark(code));
             let fitting = if narrow { colors_fitting(pair) } else { None };
@@ -722,18 +765,14 @@ fn add_color_unicode_digit_model(models: &mut Vec<UnitModel>, text: &str) {
             let Some(value) = color_unicode_value(pair) else {
                 return;
             };
-            values.push(Some(value));
+            units.values.push(Some(value));
             candidates.push(None);
         }
     }
-    let mut units = ReadingUnits::plain(ShareFormat::ColorsUnicode, values);
     if candidates.iter().any(Option::is_some) {
-        units.candidates = Some(candidates);
+        units.candidates = Some(std::mem::take(&mut *candidates));
     }
-    units.code_constraints = Some(CodeConstraints {
-        pairs,
-        prefix: true,
-    });
+    units.code_constraints = Some(constraints);
     add_unit_model(models, units, true);
 }
 
@@ -948,9 +987,9 @@ mod tests {
         assert_eq!(
             code_pieces(&strings(&["E000", "?", "?", "E001"])),
             vec![
-                CodePiece::Code("E000".into()),
+                CodePiece::Code(Zeroizing::new("E000".into())),
                 CodePiece::Marks(2),
-                CodePiece::Code("E001".into())
+                CodePiece::Code(Zeroizing::new("E001".into()))
             ]
         );
         assert_eq!(

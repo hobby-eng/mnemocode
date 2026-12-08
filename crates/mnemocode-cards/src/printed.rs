@@ -11,6 +11,7 @@ use std::fmt::{self, Write as _};
 
 use mnemocode::secret::{SecretBytes, SecretText};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroize;
 
 /// The keyword of a PNG `iTXt` chunk that holds XMP.
 pub const PNG_KEYWORD: &str = "XML:com.adobe.xmp";
@@ -47,13 +48,23 @@ impl std::fmt::Debug for Kept {
     }
 }
 
+/// The codes wiped when let go, where the zeroing allocator is not in use too (AUD-020-SEC002).
+impl Drop for Kept {
+    fn drop(&mut self) {
+        for (label, colour) in &mut self.swatches {
+            label.zeroize();
+            colour.zeroize();
+        }
+    }
+}
+
 /// The document ID of a set of cards whose codes, numbered as their cards label them, are
 /// `numbered`: the same for every file of the set, another for any other set.
 #[must_use]
-pub fn document_id(numbered: &[String]) -> String {
+pub fn document_id(numbered: &[impl AsRef<str>]) -> String {
     let mut hash = Sha256::new();
     for code in numbered {
-        hash.update(code.as_bytes());
+        hash.update(code.as_ref().as_bytes());
         hash.update(b"\n");
     }
     let digest = hash.finalize();

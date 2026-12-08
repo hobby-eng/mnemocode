@@ -148,7 +148,8 @@
           "sha2",
           "unicode-normalization",
           "unicode-properties",
-          "unicode-script"
+          "unicode-script",
+          "zeroize"
         ]
       },
       "devDependencies": [

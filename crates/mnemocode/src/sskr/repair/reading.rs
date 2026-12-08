@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use super::super::forms::{ShareFormat, read_share};
 use super::super::gf2::{Bits, bit_fields, linearize, solve, unit_vectors};
 use super::super::marks::{AmbiguousMarks, CodeConstraints, ReadBits, ReadingUnits, unit_models};
@@ -114,13 +116,14 @@ impl MarkedReading {
     }
 
     /// The unit values with `bits` at the marks.
-    pub(crate) fn values_at(&self, bits: &Bits) -> Vec<u32> {
-        let mut values: Vec<u32> = self
+    pub(crate) fn values_at(&self, bits: &Bits) -> Zeroizing<Vec<u32>> {
+        let mut values: Zeroizing<Vec<u32>> = self
             .units
             .values
             .iter()
             .map(|value| value.unwrap_or(0))
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         let width = self.unit_bits();
         for (order, &hole) in self.holes.iter().enumerate() {
             values[hole] = bits.field(order * width, width) as u32;
@@ -215,7 +218,7 @@ impl MarkedReading {
             &pairs[..]
         };
         checked.iter().enumerate().all(|(index, pair)| {
-            let written = self.units.format.unit_text(values[index]);
+            let written = Zeroizing::new(self.units.format.unit_text(values[index]));
             let codes: Vec<&str> = (0..written.len() / 4)
                 .map(|half| &written[half * 4..half * 4 + 4])
                 .collect();
@@ -237,7 +240,7 @@ impl MarkedReading {
             return None;
         }
         let format = self.units.format;
-        let read = read_share(&format.units_written(values)).ok()?;
+        let read = read_share(&Zeroizing::new(format.units_written(values))).ok()?;
         if read.format != format {
             return None;
         }
@@ -367,7 +370,7 @@ impl ReadingSpace {
     }
 
     /// The unit values at `bits`.
-    pub(crate) fn values_at(&self, bits: &Bits) -> Vec<u32> {
+    pub(crate) fn values_at(&self, bits: &Bits) -> Zeroizing<Vec<u32>> {
         self.reading.values_at(bits)
     }
 

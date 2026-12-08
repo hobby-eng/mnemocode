@@ -14,6 +14,7 @@ use skrifa::metrics::GlyphMetrics;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
+use zeroize::Zeroize;
 
 use crate::assets::UI_FONT;
 
@@ -257,6 +258,19 @@ pub struct Page {
 impl fmt::Debug for Page {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         redacted(f, "Page")
+    }
+}
+
+/// The text it draws, the codes among it, wiped when let go, where the zeroing allocator is not in
+/// use too (AUD-020-SEC002).
+impl Drop for Page {
+    fn drop(&mut self) {
+        for step in &mut self.steps {
+            if let Step::Text { glyphs, text, .. } = step {
+                glyphs.zeroize();
+                text.zeroize();
+            }
+        }
     }
 }
 
