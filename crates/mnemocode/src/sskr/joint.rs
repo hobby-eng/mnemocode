@@ -234,15 +234,23 @@ fn unreadable_share_message(name: usize, marks: usize, text: &str) -> String {
 /// The combinations a search of `branches` tries, counted exactly: 2 to the open bits of each,
 /// added up, at most `u128::MAX` (AUD-019-FUN005).
 fn combinations_of(branches: &[Branch]) -> u128 {
-    branches
-        .iter()
-        .map(|branch| {
-            u32::try_from(branch.open_bits())
-                .ok()
-                .and_then(|bits| 1_u128.checked_shl(bits))
-                .unwrap_or(u128::MAX)
-        })
-        .fold(0, u128::saturating_add)
+    powers_of_two(branches.iter().map(Branch::open_bits))
+}
+
+/// The sum of 2 to each of `bits`, in whole numbers, at most `u128::MAX`.
+fn powers_of_two(bits: impl Iterator<Item = usize>) -> u128 {
+    bits.map(|bits| {
+        u32::try_from(bits)
+            .ok()
+            .and_then(|bits| 1_u128.checked_shl(bits))
+            .unwrap_or(u128::MAX)
+    })
+    .fold(0, u128::saturating_add)
+}
+
+/// Whether `combinations` are more than one search tries.
+fn too_open(combinations: u128) -> bool {
+    combinations > u128::from(MAX_REPAIR_COMBINATIONS)
 }
 
 /// The value of a field when every branch agrees on it.
@@ -262,7 +270,7 @@ fn plan_of(
 ) -> JointPlan {
     let open_bits = branches.iter().map(Branch::open_bits).max().unwrap_or(0);
     let exact = combinations_of(&branches);
-    let too_open = exact > u128::from(MAX_REPAIR_COMBINATIONS);
+    let too_open = too_open(exact);
     // In floating point only for the estimates of time and false matches.
     let combinations = exact as f64;
     let marks: Vec<usize> = shares.iter().map(|share| share.marks).collect();
@@ -696,6 +704,18 @@ mod tests {
             Verdict::NoFit(NoFitKind::ShareUnreadable)
         );
         assert_eq!(unreadable.assessment.unfit, Some(1));
+    }
+
+    /// The combinations of a search and its limit are whole numbers: 2^40 - 1 and 2^40 are within
+    /// it, 2^40 + 1 is past it, and a power past any count stops at the largest (AUD-019-FUN005).
+    #[test]
+    fn the_limit_of_a_search_is_held_in_whole_numbers() {
+        let below = powers_of_two(0..40);
+        assert_eq!(below, (1 << 40) - 1);
+        assert!(!too_open(below));
+        assert!(!too_open(powers_of_two([40].into_iter())));
+        assert!(too_open(powers_of_two([40, 0].into_iter())));
+        assert_eq!(powers_of_two([200, 1].into_iter()), u128::MAX);
     }
 
     #[test]
