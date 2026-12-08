@@ -41,6 +41,8 @@ pub enum PdfError {
     Font(String),
     /// The sink refused the bytes.
     Write(io::Error),
+    /// A page's private data longer than its reader takes.
+    PrivateTooLarge,
 }
 
 impl fmt::Display for PdfError {
@@ -48,6 +50,11 @@ impl fmt::Display for PdfError {
         match self {
             Self::Font(reason) => write!(f, "The card font could not be embedded: {reason}."),
             Self::Write(error) => error.fmt(f),
+            Self::PrivateTooLarge => write!(
+                f,
+                "A page's private data may take at most {} bytes, as many as its reader reads.",
+                piece::MOST_PRIVATE
+            ),
         }
     }
 }
@@ -59,6 +66,7 @@ impl Refusal for PdfError {
         match self {
             Self::Font(_) => "export.pdf-documents.font-not-embedded",
             Self::Write(_) => "export.pdf-documents.not-written",
+            Self::PrivateTooLarge => "export.pdf-documents.private-data-too-large",
         }
     }
 }
@@ -500,6 +508,10 @@ impl<W: Write> PdfPages<W> {
         piece: Option<(&str, &[u8])>,
     ) -> Result<(), PdfError> {
         let private = match piece {
+            // Refused before anything is written, as its reader would not read it back.
+            Some((_, data)) if data.len() > piece::MOST_PRIVATE => {
+                return Err(PdfError::PrivateTooLarge);
+            }
             Some((application, data)) => {
                 let id = self.ids.next();
                 let compressed = SecretBytes::large("a page's private data", deflated(data));
@@ -711,6 +723,30 @@ impl WipingBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Private data longer than its reader takes is refused before anything of the page is written
+    /// (AUD-024-API001).
+    #[test]
+    fn private_data_past_its_reader_is_refused() {
+        let page = Page {
+            width: 10.0,
+            height: 10.0,
+            steps: Vec::new(),
+            kept: None,
+        };
+        let mut pdf = PdfPages::new(Vec::new()).unwrap();
+        let written = pdf.output.length;
+        let large = vec![0; piece::MOST_PRIVATE + 1];
+        assert!(matches!(
+            pdf.add_with_piece(&page, Some(("app", &large))),
+            Err(PdfError::PrivateTooLarge)
+        ));
+        assert_eq!(pdf.output.length, written);
+        assert!(
+            pdf.add_with_piece(&page, Some(("app", &large[1..])))
+                .is_ok()
+        );
+    }
 
     /// A sink that refuses its first write and takes the rest.
     struct RefusesOnce(bool);
