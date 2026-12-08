@@ -223,6 +223,8 @@ pub(crate) fn parse_arguments(items: &[String]) -> Result<Parsed, ArgsError> {
                 if !BOOLEAN_OPTIONS.contains(&key) {
                     return Err(ArgsError::RequiresValue(option_subject(key)));
                 }
+                // A value given to it before is refused, not replaced (AUD-019-API003).
+                assert_flag(&parsed, key)?;
                 parsed.insert(key.to_owned(), Given::On);
                 index += 1;
             }
@@ -590,6 +592,16 @@ mod tests {
             parse_arguments(&strings(&["--sskr", "yes"])).map(|_| ()).map_err(|error| error.to_string()),
             Err("The SSKR mode setting is an on-or-off choice and does not accept a separate value.".to_owned())
         );
+        // Given again without a value, it does not wipe out the value given before.
+        for order in [["--sskr", "yes", "--sskr"], ["--sskr", "--sskr", "yes"]] {
+            assert!(
+                matches!(
+                    parse_arguments(&strings(&order)),
+                    Err(ArgsError::FlagWithValue(_))
+                ),
+                "{order:?}"
+            );
+        }
     }
 
     #[test]
