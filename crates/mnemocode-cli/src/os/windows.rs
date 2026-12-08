@@ -343,9 +343,65 @@ pub(super) fn remove_on_close(handle: std::os::windows::io::BorrowedHandle<'_>) 
     Ok(())
 }
 
+/// Whether the primary token of this process reads back at low integrity or below; none where it
+/// cannot be read. secret-protection-core confirms low integrity for the whole process only where
+/// it can also read every thread's token, which it cannot always do; this is the process's own
+/// token, which a thread runs with unless it impersonates another, and MnemoCode's threads
+/// impersonate none (AUD-017-SEC003).
+pub(super) fn primary_is_low() -> Option<bool> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Security::{
+        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
+        TOKEN_QUERY, TokenIntegrityLevel,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    /// SECURITY_MANDATORY_LOW_RID.
+    const LOW_RID: u32 = 0x1000;
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: the pseudo handle of this process needs no closing; the call writes one handle.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
+        return None;
+    }
+    // SAFETY: a handle the call opened, owned here and closed once when dropped.
+    let token = unsafe { OwnedHandle::from_raw_handle(token.cast()) };
+    // A TOKEN_MANDATORY_LABEL and the SID it points to, well within 128 bytes, aligned for it.
+    let mut buffer = [0_u64; 16];
+    let size = u32::try_from(size_of_val(&buffer)).ok()?;
+    let mut length = 0_u32;
+    // SAFETY: the call writes at most `size` bytes into the buffer, and the length it needed.
+    let read = unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenIntegrityLevel,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut length,
+        )
+    };
+    if read == 0 {
+        return None;
+    }
+    // SAFETY: the call filled a TOKEN_MANDATORY_LABEL at the buffer's start, whose SID lies in
+    // the buffer too; its last sub-authority is the level.
+    let rid = unsafe {
+        let label = &*buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>();
+        let sid = label.Label.Sid;
+        let last = u32::from(*GetSidSubAuthorityCount(sid)).checked_sub(1)?;
+        *GetSidSubAuthority(sid, last)
+    };
+    Some(rid <= LOW_RID)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The process token's level reads back, whatever it is: the secret path holds the process to it
+    /// where secret-protection-core cannot confirm low integrity for every thread (AUD-017-SEC003).
+    #[test]
+    fn the_process_token_level_reads_back() {
+        assert!(primary_is_low().is_some());
+    }
 
     #[test]
     fn a_worker_names_only_paths_on_local_drives() {
