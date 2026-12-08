@@ -24,6 +24,7 @@ use crate::content::{ColorCards, ContentError};
 use crate::details::CompanySector;
 use crate::scene::{FitError, Page, Picture, UiFont};
 use crate::settings::{PageSize, SHEET_SIZES_TEXT};
+use crate::sheet::frame::separate_card_index;
 use crate::sheet::{SheetError, SheetShape};
 
 // A page read back keeps as many codes as a sheet lays out (printed.rs).
@@ -446,6 +447,9 @@ impl CardTemplate {
         if fragment.is_some() && !self.draws_separate_cards() {
             return Err(TemplateError::SheetsOnly);
         }
+        // A share whose QR code holds it whole prints only as a sheet: settled once, for the
+        // drawing and for the codes its metadata keeps alike (AUD-019-API004).
+        let fragment = separate_card_index(cards, fragment)?;
         let mut page = match self.style {
             CardStyle::Business(style) => render_business_cards(
                 drawing,
