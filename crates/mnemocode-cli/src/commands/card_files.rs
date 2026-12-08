@@ -73,6 +73,10 @@ pub(crate) enum CardsError {
     Several(String),
     /// They hold nothing of the kind asked for, named.
     NoneOfKind(&'static str),
+    /// A picture named on its own that holds no backup or share.
+    PictureHoldsNothing,
+    /// A picture named on its own where shares are asked for that holds something else.
+    PictureHoldsNoShare,
 }
 
 impl std::fmt::Display for CardsError {
@@ -88,6 +92,14 @@ impl std::fmt::Display for CardsError {
                 f,
                 "These files hold no {kind}: give another folder, or --find another kind."
             ),
+            Self::PictureHoldsNothing => write!(
+                f,
+                "This picture holds no backup or share that MnemoCode reads: no cards, and no QR code that holds one, as a blank QR code holds nothing."
+            ),
+            Self::PictureHoldsNoShare => write!(
+                f,
+                "This picture holds no share: only shares are restored here; where it holds a backup, Decode reads it."
+            ),
         }
     }
 }
@@ -101,6 +113,8 @@ impl Refusal for CardsError {
             Self::Incomplete(_) => "cli.card-files.incomplete",
             Self::Several(_) => "cli.card-files.several",
             Self::NoneOfKind(_) => "cli.card-files.none-of-kind",
+            Self::PictureHoldsNothing => "cli.card-files.picture-holds-nothing",
+            Self::PictureHoldsNoShare => "cli.card-files.picture-holds-no-share",
         }
     }
 }
@@ -109,6 +123,15 @@ impl From<InputError> for CardsError {
     fn from(error: InputError) -> Self {
         Self::File(Box::new(error))
     }
+}
+
+/// Whether the file at `path` starts as a PNG or a JPEG.
+fn is_picture(path: &Path) -> bool {
+    local_resolved(path).is_ok_and(|resolved| {
+        STARTS[1..]
+            .iter()
+            .any(|start| os::file_starts_with(&resolved, start))
+    })
 }
 
 /// Takes in the file at `path`, read only where it starts as a PDF, a PNG or a JPEG.
@@ -233,7 +256,13 @@ fn ask_words_of(item: &Item, words_given: bool) -> Result<(), Ended> {
 /// nothing MnemoCode reads.
 fn items_at(path: &Path) -> Result<(Vec<Item>, usize), InputError> {
     let root = local_folder(path).unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf());
-    let mut found = Collector::new();
+    // A file named on its own is read whatever its QR code holds, so that a refusal says what is
+    // wrong; among a folder's files only what looks like a backup counts (AUD-017-FUN001).
+    let mut found = if local_folder(path).is_some() {
+        Collector::new()
+    } else {
+        Collector::of_one_file()
+    };
     for file in files_at(path)? {
         take_file(&mut found, &file)?;
     }
@@ -339,6 +368,8 @@ fn read(
     words_given: bool,
 ) -> Result<Option<SecretText>, Ended> {
     let (all, other) = items_at(path)?;
+    // Whether anything was found before the kind asked for is taken out of it.
+    let held_any = !all.is_empty();
     let fits = |item: &Item| match wanted.kind() {
         None if wanted == Wanted::Shares => item.is_shares(),
         None => true,
@@ -374,6 +405,16 @@ fn read(
     }
     let complete: Vec<&Item> = items.iter().filter(|item| item.trouble.is_none()).collect();
     match (items.len(), complete.as_slice()) {
+        // A picture named on its own that holds nothing is refused here, not read as text, and one
+        // that holds a backup where shares are asked for is said so; a PDF goes on, as a pattern's
+        // legend gives its own refusal (AUD-019-FUN004).
+        (0, _) if local_folder(path).is_none() && is_picture(path) => {
+            Err(Ended::Refused(if held_any {
+                CardsError::PictureHoldsNoShare
+            } else {
+                CardsError::PictureHoldsNothing
+            }))
+        }
         (0, _) => Ok(None),
         // One of the kind asked for is taken at once; one of another kind is offered, as the list
         // below offers several, and taken only when the person chooses it.

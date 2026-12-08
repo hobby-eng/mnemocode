@@ -7,8 +7,10 @@
 use std::path::{Path, PathBuf};
 
 use mnemocode::backup::record::parse_record;
+use mnemocode::bip39::sizes::is_word_count;
 use mnemocode::forms::Form;
 use mnemocode::qr::{self, QrError};
+use mnemocode::recovery::marked::MissingCodes;
 use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
 use mnemocode::sskr::share::{Share, ShareInfo};
@@ -69,9 +71,10 @@ pub fn may_hold(bytes: &[u8]) -> bool {
 }
 
 /// What `text` holds, a legend line, a share's code or a record; a record only where `records`
-/// takes one, as from a QR code.
+/// takes one, as from a QR code, and `among_others` only one that looks like a backup, as among
+/// the files of a folder, where a QR code of a link or a contact is none (AUD-017-FUN001).
 #[must_use]
-pub fn held_in_text(text: &SecretText, records: bool) -> Held {
+pub fn held_in_text(text: &SecretText, records: bool, among_others: bool) -> Held {
     let line = text.as_str();
     if legend::is_line(line) {
         return match phrase::share_of_legend(line) {
@@ -82,9 +85,40 @@ pub fn held_in_text(text: &SecretText, records: bool) -> Held {
     }
     match read_share(line) {
         Ok(read) => Held::Share(read.share, text.clone()),
-        Err(_) if records && !line.trim().is_empty() => Held::Whole(text.clone()),
+        // A QR code of nothing but spaces holds nothing, named on its own too (AUD-018-FUN002).
+        Err(_)
+            if records && !line.trim().is_empty() && (!among_others || looks_like_backup(line)) =>
+        {
+            Held::Whole(text.clone())
+        }
         Err(_) => Held::Nothing,
     }
+}
+
+/// Whether `line`, a QR code's text that holds no share, looks like a backup: a record of
+/// MnemoCode, a damaged one included, which then says what is wrong with it; codes read as direct
+/// recovery reads them, place by place, in the number a phrase takes, with three or six repair
+/// words after them or none, checksum or not, and in colours whole; or codes with marks. A link or
+/// a contact in a QR code beside the backups is none (AUD-017-FUN001, AUD-018-FUN001).
+fn looks_like_backup(line: &str) -> bool {
+    if !matches!(parse_record(line), Ok(None)) {
+        return true;
+    }
+    let counted = |count: usize| {
+        [0, 3, 6]
+            .into_iter()
+            .any(|repair| count.checked_sub(repair).is_some_and(is_word_count))
+    };
+    // The forms that take repair words, read as Decode reads codes that may end with them.
+    let placed = [Form::English, Form::Indexes, Form::Unicode]
+        .into_iter()
+        .any(|form| form.places(line).is_ok_and(|places| counted(places.len())));
+    // The colours, read whole; the indexes read are wiped where they end (CORE-24).
+    let colored = [Form::ColorsUnicode, Form::Colors].into_iter().any(|form| {
+        form.read(line)
+            .is_ok_and(|indexes| is_word_count(zeroize::Zeroizing::new(indexes).len()))
+    });
+    placed || colored || (MissingCodes::marked(line) && !MissingCodes::forms(line).is_empty())
 }
 
 /// The text of a QR code image: its hidden record, or else what it shows.
@@ -100,11 +134,16 @@ fn qr_text(bytes: &[u8]) -> Option<SecretText> {
 /// pattern's legend line in a PDF, else a QR code's text in a PNG; none for anything else.
 #[must_use]
 pub fn read_file(bytes: &[u8]) -> (Option<FileKind>, Held) {
-    read_file_within(bytes, MOST_FILE_CODES)
+    read_file_within(bytes, MOST_FILE_CODES, false)
 }
 
-/// [`read_file`] where cards may keep at most `most_codes` codes.
-fn read_file_within(bytes: &[u8], most_codes: usize) -> (Option<FileKind>, Held) {
+/// [`read_file`] where cards may keep at most `most_codes` codes, `among_others` as
+/// [`held_in_text`] takes it.
+fn read_file_within(
+    bytes: &[u8],
+    most_codes: usize,
+    among_others: bool,
+) -> (Option<FileKind>, Held) {
     if !may_hold(bytes) || bytes.len() > MAX_FILE_BYTES {
         return (None, Held::Nothing);
     }
@@ -119,7 +158,7 @@ fn read_file_within(bytes: &[u8], most_codes: usize) -> (Option<FileKind>, Held)
     } else {
         return (None, Held::Nothing);
     };
-    match text.map(|text| held_in_text(&text, records)) {
+    match text.map(|text| held_in_text(&text, records, among_others)) {
         Some(Held::Nothing) | None => (None, Held::Nothing),
         Some(held) => (Some(kind), held),
     }
@@ -349,6 +388,9 @@ pub struct Collector {
     items: Vec<Item>,
     sets: Vec<Set>,
     other: usize,
+    /// Whether it reads one file named on its own, whose QR code is read whatever it holds, so
+    /// that its refusal names what is wrong; else the files of a folder or several picked.
+    one_file: bool,
 }
 
 impl Default for Collector {
@@ -364,6 +406,17 @@ impl Collector {
         Self::default()
     }
 
+    /// No file taken yet, for one file named on its own: its QR code is read whatever it holds, so
+    /// that its refusal names what is wrong, where among the files of a folder only one that looks
+    /// like a backup counts (AUD-017-FUN001).
+    #[must_use]
+    pub fn of_one_file() -> Self {
+        Self {
+            one_file: true,
+            ..Self::default()
+        }
+    }
+
     /// No file taken yet, the cards of all of them keeping at most `most_codes` codes.
     fn within(most_codes: usize) -> Self {
         Self {
@@ -374,13 +427,15 @@ impl Collector {
             items: Vec::new(),
             sets: Vec::new(),
             other: 0,
+            one_file: false,
         }
     }
 
     /// Takes in `file`, of `bytes`; the kind of what it holds, none where it holds nothing. Cards
     /// past the codes left are read no further than a page beyond, and count as nothing.
     pub fn add(&mut self, file: PathBuf, bytes: &[u8]) -> Option<FileKind> {
-        let (kind, held) = read_file_within(bytes, self.most_codes - self.card_codes);
+        let (kind, held) =
+            read_file_within(bytes, self.most_codes - self.card_codes, !self.one_file);
         self.add_held(file, kind, held);
         kind
     }
@@ -721,6 +776,72 @@ mod tests {
             (fifteen.clone(), Some(15)),
         ] {
             assert_eq!(words_of(&text), words, "{}", &text[..4]);
+        }
+    }
+
+    /// A folder's QR codes of a backup, of a second backup, of a share and of a backup hidden behind
+    /// a link list those, and not the QR codes of a link and of a contact beside them; a QR code of a
+    /// link named on its own is still read, so that its refusal names what is wrong. Damaged
+    /// records and bare codes, with repair words or not, look like backups, codes of no phrase's
+    /// length do not (AUD-017-FUN001).
+    #[test]
+    fn only_backups_count_among_the_qr_codes_of_a_folder() {
+        let phrase = ["abandon"; 11].join(" ") + " about";
+        let record = format!("MNC1:direct:english:{phrase}");
+        let other = format!("MNC1:direct:english:{}", ["zoo"; 11].join(" ") + " wrong");
+        let share = two_of_three(5)[0].ur();
+        let mut collector = Collector::new();
+        for (name, text) in [
+            ("backup.png", record.as_str()),
+            ("second.png", other.as_str()),
+            ("share.png", share.as_str()),
+            ("link.png", "https://example.com/menu"),
+            ("contact.png", "BEGIN:VCARD\nFN:Public Name\nEND:VCARD"),
+        ] {
+            collector.add(PathBuf::from(name), &qr::png(text).unwrap());
+        }
+        let hidden = qr::hidden::png("https://example.com/menu", &record).unwrap();
+        collector.add(PathBuf::from("hidden.png"), &hidden);
+        let items = collector.finish(Path::new(""));
+        let files: Vec<&PathBuf> = items.iter().flat_map(|item| &item.files).collect();
+        assert_eq!(items.len(), 4, "{files:?}");
+        for name in ["backup.png", "hidden.png", "second.png", "share.png"] {
+            assert!(files.contains(&&PathBuf::from(name)), "{name}: {files:?}");
+        }
+        let mut one = Collector::of_one_file();
+        assert_eq!(
+            one.add(
+                PathBuf::from("link.png"),
+                &qr::png("https://example.com/menu").unwrap()
+            ),
+            Some(FileKind::Qr)
+        );
+        // Nothing but spaces is nothing, named on its own too (AUD-018-FUN002).
+        let blank = qr::png("   ").unwrap();
+        assert_eq!(
+            Collector::of_one_file().add(PathBuf::from("blank.png"), &blank),
+            None
+        );
+        // English codes with repair words after them, plain and hidden behind a link, count as
+        // they read directly (AUD-018-FUN001).
+        let repaired = ["abandon"; 30].join(" ");
+        let mut folder = Collector::new();
+        folder.add(PathBuf::from("plain.png"), &qr::png(&repaired).unwrap());
+        let hidden = qr::hidden::png("https://example.com/menu", &repaired).unwrap();
+        folder.add(PathBuf::from("hidden.png"), &hidden);
+        assert_eq!(folder.finish(Path::new("")).len(), 2);
+        let fifteen = ["abandon"; 15].join(" ");
+        let marked = format!("{} ?", ["abandon"; 11].join(" "));
+        for (text, backup) in [
+            ("MNC1:nothing:english:abandon", true),
+            (phrase.as_str(), true),
+            (fifteen.as_str(), true),
+            (repaired.as_str(), true),
+            (marked.as_str(), true),
+            ("abandon abandon abandon", false),
+            ("https://example.com/menu", false),
+        ] {
+            assert_eq!(looks_like_backup(text), backup, "{text}");
         }
     }
 
