@@ -255,8 +255,9 @@ pub struct LineRecord {
 }
 
 impl LineRecord {
-    /// The record of the phrase: `MNC1:seedshift:indexes:…` for a masked one, which Decode turns
-    /// back into the phrase with the dates, or `MNC1:direct:indexes:…`.
+    /// The word numbers of the phrase the legend holds, with no header: the legend does not say
+    /// whether or how it was masked, so the host gives the mode and any dates when it decodes them
+    /// (AUD-023-DOC001).
     #[must_use]
     pub const fn record(&self) -> &SecretText {
         &self.record

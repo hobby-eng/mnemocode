@@ -173,6 +173,6 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
         ),
     ],
     notes: Some(&[
-        "Compare the fingerprint, or better an address or a public key of the wallet, to pick the right one of two seedshift-legacy phrases. The right dates always give back the original phrase; wrong dates give a wrong but valid phrase.",
+        "Compare the fingerprint, or better an address or a public key of the wallet, to pick the right one of two seedshift-legacy phrases. The right dates always give back the original phrase. With MnemoCode Seedshift wrong dates give a wrong but valid phrase; with the Original Seedshift they can give words whose checksum fails, which Decode marks. A valid checksum does not prove the dates right.",
     ]),
 };
