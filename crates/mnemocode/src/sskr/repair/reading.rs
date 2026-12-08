@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::super::forms::{ShareFormat, read_share};
 use super::super::gf2::{Bits, bit_fields, linearize, solve, unit_vectors};
@@ -174,16 +174,21 @@ impl MarkedReading {
         let Some(candidates) = candidates.filter(|_| !tried.is_empty()) else {
             return vec![self.clone()];
         };
-        let lists: Vec<Vec<u32>> = tried
+        // The values tried, wiped where they end (AUD-020-SEC001).
+        let lists: Zeroizing<Vec<Vec<u32>>> = tried
             .iter()
             .map(|&place| candidates[place].clone().unwrap_or_default())
-            .collect();
-        every_pick(&lists, usize::MAX)
-            .unwrap_or_default()
-            .into_iter()
+            .collect::<Vec<_>>()
+            .into();
+        let picks = Zeroizing::new(every_pick(&lists, usize::MAX).unwrap_or_default());
+        picks
+            .iter()
             .map(|values| {
-                let chosen: Vec<(usize, u32)> = tried.iter().copied().zip(values).collect();
-                self.with_values(&chosen)
+                let mut chosen: Vec<(usize, u32)> =
+                    tried.iter().copied().zip(values.iter().copied()).collect();
+                let reading = self.with_values(&chosen);
+                chosen.iter_mut().for_each(|(_, value)| value.zeroize());
+                reading
             })
             .collect()
     }

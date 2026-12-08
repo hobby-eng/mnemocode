@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mnemocode::random::Random;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::{BusinessStyle, CardDrawing, PhysicalStyle, TemplateError};
 use crate::content::ColorCards;
@@ -453,6 +454,15 @@ struct Context<'a> {
     artwork: RefCell<HashMap<(PhysicalStyle, String), Rc<Picture>>>,
 }
 
+/// The codes that key the artwork wiped with it (AUD-020-SEC002).
+impl Drop for Context<'_> {
+    fn drop(&mut self) {
+        for ((_, mut code), _) in self.artwork.get_mut().drain() {
+            code.zeroize();
+        }
+    }
+}
+
 impl Context<'_> {
     /// The design that card `index` shows.
     const fn design_of(&self, index: usize) -> PhysicalStyle {
@@ -493,7 +503,7 @@ impl Context<'_> {
     /// details, sized to the box.
     fn draw_face(&self, page: &mut Page, place: MmRect, index: usize) -> Result<(), TemplateError> {
         let font = &self.drawing.font;
-        let code = self.cards.codes.colors[index].to_uppercase();
+        let code = Zeroizing::new(self.cards.codes.colors[index].to_uppercase());
         page.clipped_artwork(&self.artwork_of(index, &code)?, place);
         let scale = place.width / BUSINESS_CARD_WIDTH;
         let design = design_of(self.design_of(index));

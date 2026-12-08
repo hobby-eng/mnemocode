@@ -45,6 +45,14 @@ pub struct Rgb {
     pub blue: f64,
 }
 
+impl Zeroize for Rgb {
+    fn zeroize(&mut self) {
+        self.red.zeroize();
+        self.green.zeroize();
+        self.blue.zeroize();
+    }
+}
+
 /// A colour.
 #[must_use]
 pub const fn rgb(red: f64, green: f64, blue: f64) -> Rgb {
@@ -101,6 +109,22 @@ pub enum Segment {
     Curve(f64, f64, f64, f64, f64, f64),
     /// Closes the part of the path.
     Close,
+}
+
+/// Its points wiped, as a path can trace a QR code's modules.
+impl Zeroize for Segment {
+    fn zeroize(&mut self) {
+        match self {
+            Self::Move(x, y) | Self::Line(x, y) => {
+                x.zeroize();
+                y.zeroize();
+            }
+            Self::Curve(a, b, c, d, e, f) => {
+                [a, b, c, d, e, f].into_iter().for_each(Zeroize::zeroize)
+            }
+            Self::Close => {}
+        }
+    }
 }
 
 /// A path.
@@ -161,6 +185,17 @@ pub struct Picture {
     pub height: u32,
     /// Its pixels.
     pub pixels: Pixels,
+}
+
+/// Its pixels wiped when the last page lets it go: artwork recoloured for a card shows its colour
+/// (AUD-020-SEC002).
+impl Drop for Picture {
+    fn drop(&mut self) {
+        if let Pixels::Rgb { data, alpha } = &mut self.pixels {
+            data.zeroize();
+            alpha.zeroize();
+        }
+    }
 }
 
 /// How a fill is laid over what is below it.
@@ -261,14 +296,28 @@ impl fmt::Debug for Page {
     }
 }
 
-/// The text it draws, the codes among it, wiped when let go, where the zeroing allocator is not in
-/// use too (AUD-020-SEC002).
+/// The paths, colours and text it draws, the codes among them, wiped when let go, where the zeroing
+/// allocator is not in use too (AUD-020-SEC002).
 impl Drop for Page {
     fn drop(&mut self) {
         for step in &mut self.steps {
-            if let Step::Text { glyphs, text, .. } = step {
-                glyphs.zeroize();
-                text.zeroize();
+            match step {
+                Step::Clip { path, .. } => path.zeroize(),
+                Step::Fill { path, color, .. } | Step::Stroke { path, color, .. } => {
+                    path.zeroize();
+                    color.zeroize();
+                }
+                Step::Text {
+                    glyphs,
+                    text,
+                    color,
+                    ..
+                } => {
+                    glyphs.zeroize();
+                    text.zeroize();
+                    color.zeroize();
+                }
+                _ => {}
             }
         }
     }

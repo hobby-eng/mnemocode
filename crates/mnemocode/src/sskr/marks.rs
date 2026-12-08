@@ -319,8 +319,9 @@ fn add_unicode_model(models: &mut Vec<UnitModel>, text: &str) {
         .iter()
         .map(|code| {
             read_in_part(code).then(|| {
-                unicode_codes_fitting(code)
-                    .into_iter()
+                Zeroizing::new(unicode_codes_fitting(code))
+                    .iter()
+                    .copied()
                     .map(u32::from)
                     .collect()
             })
