@@ -265,11 +265,11 @@ pub(crate) fn transform_mode(parsed: &Parsed, recorded: Option<Mode>) -> Result<
 }
 
 /// The words of the seed phrase that --words gives: of codes from printed cards, which end with
-/// decoys, only those of so many words from the start are read.
+/// decoys, only those of so many words from the start are read. Cards chosen among the files found
+/// have their words asked there, and kept with what was read (card_files::FileRead).
 pub(crate) fn phrase_words(parsed: &Parsed) -> Result<Option<usize>, Stop> {
-    // Cards chosen among the files found have their words asked there.
     if value(parsed, "words").is_none() {
-        return Ok(super::card_files::chosen_words());
+        return Ok(None);
     }
     let words = integer_option(parsed, "words", WORD_COUNT_RANGE, None, None)? as usize;
     if !WORD_COUNTS.contains(&words) {
@@ -363,12 +363,12 @@ pub(crate) fn backup_from_options(
     seedshift_only: bool,
     mode_known: impl FnOnce(Mode) -> Result<(), Stop>,
 ) -> Result<Backup, Stop> {
-    let text = encoded_input(parsed)?;
+    let (text, file) = super::card_files::reading(|| encoded_input(parsed))?;
     // A set of shares, from a text, a folder or a pattern's PDF, is refused as one share is.
     if BackupReading::share_kind(text.as_str())? == Some(ShareKind::Share) {
         return Err(ReadingError::Share(SHARE_READER.to_owned()).into());
     }
-    let words = phrase_words(parsed)?;
+    let words = phrase_words(parsed)?.or(file.and_then(|read| read.words));
     let repair = repair_option(parsed)?;
     let reading = BackupReading::of(
         text.as_str(),

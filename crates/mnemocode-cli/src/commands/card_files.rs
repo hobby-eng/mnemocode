@@ -181,58 +181,61 @@ fn files_at(path: &Path) -> Result<Vec<PathBuf>, InputError> {
     Ok(files)
 }
 
-/// One backup or set of shares found, as the list shows it.
-/// The words of the phrase whose cards were chosen, asked as the cards end with decoys.
-static CHOSEN_WORDS: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(None);
+/// What a file read for an answer was: printed cards of MnemoCode, whose last codes are decoys,
+/// with the words said for them; or another file, such as a QR code or a pattern, which holds all
+/// its codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FileRead {
+    /// Printed cards, which hold no repair words: the encoder refuses them beside cards
+    /// (AUD-017-UI002).
+    pub(crate) cards: bool,
+    /// The words of the phrase whose cards were read, where the person said them there.
+    pub(crate) words: Option<usize>,
+}
 
-/// Whether the backup read last came from printed cards of MnemoCode, whose last codes are decoys:
-/// such cards hold no repair words, which the encoder refuses beside them (AUD-017-UI002).
-static FROM_CARDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The file read last, until the answer it was read for takes it.
+static LAST_READ: std::sync::Mutex<Option<FileRead>> = std::sync::Mutex::new(None);
 
-/// Whether the backup read last came from a file of something other than cards, such as a QR code
-/// or a pattern, which holds all its codes and no decoys.
-static FROM_OTHER_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Forgets the words said for cards read before, and that cards were read: another attempt reads
-/// another backup.
-pub(crate) fn forget_chosen_words() {
-    *CHOSEN_WORDS
+/// The file read last, taken: it goes with the one answer it was read for, so that no later answer
+/// is cut by the words said for it (AUD-008-FUN004). None where none was read.
+pub(crate) fn take_last_read() -> Option<FileRead> {
+    LAST_READ
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    FROM_CARDS.store(false, std::sync::atomic::Ordering::SeqCst);
-    FROM_OTHER_FILE.store(false, std::sync::atomic::Ordering::SeqCst);
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
 }
 
-/// Whether the backup read last came from printed cards, which hold no repair words.
-pub(crate) fn from_cards() -> bool {
-    FROM_CARDS.load(std::sync::atomic::Ordering::SeqCst)
+/// `read`, with the file of cards, QR codes or patterns it read, if any; what an earlier read left
+/// is dropped first.
+pub(crate) fn reading<T, E>(
+    read: impl FnOnce() -> Result<T, E>,
+) -> Result<(T, Option<FileRead>), E> {
+    let _earlier = take_last_read();
+    let value = read()?;
+    Ok((value, take_last_read()))
 }
 
-/// Whether the backup read last came from a file of something other than cards: all its codes are
-/// its own, whatever a count said for printed cards (AUD-019-FUN001).
-pub(crate) fn from_other_file() -> bool {
-    FROM_OTHER_FILE.load(std::sync::atomic::Ordering::SeqCst)
+/// Notes `read` as the file read last.
+fn noted(read: FileRead) {
+    *LAST_READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(read);
 }
 
-/// The text of `item`, taken to be read, and whether it came from printed cards.
-fn taken(item: &Item) -> SecretText {
-    FROM_CARDS.store(item.cards.is_some(), std::sync::atomic::Ordering::SeqCst);
-    FROM_OTHER_FILE.store(item.cards.is_none(), std::sync::atomic::Ordering::SeqCst);
+/// The text of `item`, taken to be read, noted with the `words` said for its cards.
+fn taken(item: &Item, words: Option<usize>) -> SecretText {
+    noted(FileRead {
+        cards: item.cards.is_some(),
+        words,
+    });
     item.text()
 }
 
-/// How many words the phrase has whose cards were read, where the person said it.
-pub(crate) fn chosen_words() -> Option<usize> {
-    *CHOSEN_WORDS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Asks how many words the phrase of the cards of `item` has, where it is a backup's cards and no
-/// length is known yet: its last cards are decoys.
-fn ask_words_of(item: &Item, words_given: bool) -> Result<(), Ended> {
+/// How many words the phrase of the cards of `item` has, asked where it is a backup's cards and no
+/// length is known yet, as its last cards are decoys; none otherwise.
+fn ask_words_of(item: &Item, words_given: bool) -> Result<Option<usize>, Ended> {
     if item.cards.is_none() || words_given {
-        return Ok(());
+        return Ok(None);
     }
     let choices: Vec<Choice<usize>> = mnemocode::bip39::sizes::WORD_COUNTS
         .into_iter()
@@ -253,12 +256,7 @@ fn ask_words_of(item: &Item, words_given: bool) -> Result<(), Ended> {
         &choices,
         Some(&explanation),
     ) {
-        Ok(Some(words)) => {
-            *CHOSEN_WORDS
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(words);
-            Ok(())
-        }
+        Ok(Some(words)) => Ok(Some(words)),
         Ok(None) => Err(Ended::Stopped(Stop::Cancelled)),
         Err(stop) => Err(Ended::Stopped(stop)),
     }
@@ -331,7 +329,15 @@ pub(crate) fn answered_files(path: &Path) -> Result<Option<SecretText>, InputErr
         .map_err(|error| InputError::Files(Box::new(error)))?
     {
         Some(codes) => Ok(Some(codes)),
-        None => crate::input::pattern_legend(path),
+        // A pattern holds all its codes, as a QR code does.
+        None => crate::input::pattern_legend(path).inspect(|line| {
+            if line.is_some() {
+                noted(FileRead {
+                    cards: false,
+                    words: None,
+                });
+            }
+        }),
     }
 }
 
@@ -441,9 +447,10 @@ fn read(
                     crate::terminal::notice_lines(&said, crate::terminal::NoticeKind::Info),
                     crate::terminal::Lifetime::Question,
                 );
-                ask_words_of(only, words_given)?;
+                let words = ask_words_of(only, words_given)?;
+                return Ok(Some(taken(only, words)));
             }
-            Ok(Some(taken(only)))
+            Ok(Some(taken(only, None)))
         }
         (_, []) => Err(Ended::Refused(CardsError::Incomplete(
             items
@@ -493,8 +500,8 @@ fn read(
                 Some(&explanation),
             ) {
                 Ok(Some(place)) => {
-                    ask_words_of(&items[place], words_given)?;
-                    Ok(Some(taken(&items[place])))
+                    let words = ask_words_of(&items[place], words_given)?;
+                    Ok(Some(taken(&items[place], words)))
                 }
                 Ok(None) => Err(Ended::Stopped(Stop::Cancelled)),
                 Err(stop) => Err(Ended::Stopped(stop)),
