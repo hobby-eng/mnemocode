@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use mnemocode::backup::record::parse_record;
+use mnemocode::bip39::sizes::is_word_count;
 use mnemocode::forms::Form;
 use mnemocode::qr::{self, QrError};
 use mnemocode::secret::SecretText;
@@ -82,9 +83,28 @@ pub fn held_in_text(text: &SecretText, records: bool) -> Held {
     }
     match read_share(line) {
         Ok(read) => Held::Share(read.share, text.clone()),
-        Err(_) if records && !line.trim().is_empty() => Held::Whole(text.clone()),
+        Err(_) if records && looks_like_backup(line) => Held::Whole(text.clone()),
         Err(_) => Held::Nothing,
     }
+}
+
+/// Whether `line`, a QR code's text that holds no share, looks like a backup: a record of
+/// MnemoCode, a damaged one included, which then says what is wrong with it; or codes of a form
+/// in the number a phrase takes, with three or six repair words after them or none, checksum or
+/// not. A link or a contact in a QR code beside the backups is none (AUD-017-FUN001).
+fn looks_like_backup(line: &str) -> bool {
+    if !matches!(parse_record(line), Ok(None)) {
+        return true;
+    }
+    Form::ALL.into_iter().any(|form| {
+        form.read(line).is_ok_and(|indexes| {
+            // The indexes read are wiped where they end (CORE-24).
+            let count = zeroize::Zeroizing::new(indexes).len();
+            [0, 3, 6]
+                .into_iter()
+                .any(|repair| count.checked_sub(repair).is_some_and(is_word_count))
+        })
+    })
 }
 
 /// The text of a QR code image: its hidden record, or else what it shows.
@@ -721,6 +741,37 @@ mod tests {
             (fifteen.clone(), Some(15)),
         ] {
             assert_eq!(words_of(&text), words, "{}", &text[..4]);
+        }
+    }
+
+    /// A folder of one backup's QR code beside QR codes of a link and of a contact lists the
+    /// backup alone; a damaged record and bare codes, with repair words or not, still count, and
+    /// codes of no phrase's length do not (AUD-017-FUN001).
+    #[test]
+    fn only_backups_count_among_the_qr_codes_of_a_folder() {
+        let phrase = ["abandon"; 11].join(" ") + " about";
+        let record = format!("MNC1:direct:english:{phrase}");
+        let mut collector = Collector::new();
+        for (name, text) in [
+            ("backup.png", record.as_str()),
+            ("link.png", "https://example.com/menu"),
+            ("contact.png", "BEGIN:VCARD\nFN:Public Name\nEND:VCARD"),
+        ] {
+            let png = qr::png(text).unwrap();
+            collector.add(PathBuf::from(name), &png);
+        }
+        let items = collector.finish(Path::new(""));
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].files, [PathBuf::from("backup.png")]);
+        let fifteen = ["abandon"; 15].join(" ");
+        for (text, backup) in [
+            ("MNC1:nothing:english:abandon", true),
+            (phrase.as_str(), true),
+            (fifteen.as_str(), true),
+            ("abandon abandon abandon", false),
+            ("https://example.com/menu", false),
+        ] {
+            assert_eq!(looks_like_backup(text), backup, "{text}");
         }
     }
 
