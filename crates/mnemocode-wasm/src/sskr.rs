@@ -114,7 +114,8 @@ impl SplitShares {
     #[wasm_bindgen(js_name = keepingNote)]
     pub fn keeping_note(&self, packaging: JsValue) -> Result<String, JsValue> {
         let packaging = Packaging::named(&name(&packaging)).map_err(|refusal| refused(&refusal))?;
-        self.keeping_note_of(packaging)
+        // Under the scrub: the note compares the shares' payloads (AUD-017 review).
+        after_secret(|| self.keeping_note_of(packaging))
     }
 }
 
