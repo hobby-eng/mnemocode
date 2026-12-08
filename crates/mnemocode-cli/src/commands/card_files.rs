@@ -75,7 +75,7 @@ pub(crate) enum CardsError {
     NoneOfKind(&'static str),
     /// A picture named on its own that holds no backup or share.
     PictureHoldsNothing,
-    /// A picture named on its own where shares are asked for that holds a backup instead.
+    /// A picture named on its own where shares are asked for that holds something else.
     PictureHoldsNoShare,
 }
 
@@ -98,7 +98,7 @@ impl std::fmt::Display for CardsError {
             ),
             Self::PictureHoldsNoShare => write!(
                 f,
-                "This picture holds a backup, not a share: only shares are restored here, and Decode reads the backup."
+                "This picture holds no share: only shares are restored here; where it holds a backup, Decode reads it."
             ),
         }
     }
