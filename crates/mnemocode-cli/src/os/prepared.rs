@@ -105,8 +105,8 @@ const MOST_NUMBERED: usize = 999;
 const MOST_MADE: usize = 4096;
 const MOST_MADE_PATH_BYTES: usize = 16 << 20;
 
-/// The folders made above outputs, which no cleanup removes but the bounds count: how many, and the
-/// bytes of their paths (AUD-020-SEC005).
+/// The folders made above outputs and those a worker had made, which no cleanup removes but the
+/// bounds count: how many, and the bytes of their paths (AUD-020-SEC005).
 #[derive(Debug, Default)]
 struct Above {
     made: usize,
@@ -138,8 +138,8 @@ fn room_for(paths: &[&Path]) -> Result<(), FileError> {
     }
 }
 
-/// Makes the folder `path` above an output with `make`, counted against the same bounds as what is
-/// made for the results.
+/// Makes the folder `path` above an output, or one a worker asks for, with `make`, counted against
+/// the same bounds as what is made for the results.
 pub(super) fn make_above(
     path: &Path,
     make: impl FnOnce(&Path) -> io::Result<()>,
