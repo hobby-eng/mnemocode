@@ -113,7 +113,8 @@ pub fn chart(hidden: &Hidden, fabric: Fabric) -> Result<SecretBytes, ChartError>
     let font = UiFont::load();
     let pattern = hidden.pattern();
     let accent = accent(pattern);
-    let sheet = sheet_for(pattern.width(), pattern.height(), fabric.count());
+    let sheet = sheet_for(pattern.width(), pattern.height(), fabric.count())
+        .ok_or(ChartError::Fabric(fabric))?;
     let pages = [
         cover::page(pattern, &font, fabric, accent),
         key_page(hidden, &font, fabric, accent),

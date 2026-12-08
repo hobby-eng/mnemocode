@@ -213,9 +213,12 @@ pub struct Sheet {
 /// The sheet of a pattern of `w` by `h` stitches on fabric of `count`: the smallest of [`SHEETS`]
 /// that holds it at its size on the fabric with [`PRINT_MARGIN`] around it, turned as the pattern
 /// is, or beyond A0 a sheet of its own size. A pattern fitted into a sheet by [`width_in`] gets
-/// that sheet, and its chart is drawn on it.
+/// that sheet, and its chart is drawn on it. None for a fabric of no stitches (AUD-022-API002).
 #[must_use]
-pub fn sheet_for(w: usize, h: usize, count: u64) -> Sheet {
+pub fn sheet_for(w: usize, h: usize, count: u64) -> Option<Sheet> {
+    if count == 0 {
+        return None;
+    }
     let side = stitch_side(count);
     let (across, down) = (
         w as f64 * side + 2.0 * PRINT_MARGIN,
@@ -234,18 +237,18 @@ pub fn sheet_for(w: usize, h: usize, count: u64) -> Sheet {
             .into_iter()
             .find(|&(width, height)| holds(width, height))
         {
-            return Sheet {
+            return Some(Sheet {
                 name: Some(format.name),
                 width,
                 height,
-            };
+            });
         }
     }
-    Sheet {
+    Some(Sheet {
         name: None,
         width: across,
         height: down,
-    }
+    })
 }
 
 /// The whole stitches that `millimetres` of fabric of `count` stitches an inch hold.
@@ -396,6 +399,11 @@ fn width_within(size: (usize, usize), (width, height): (f64, f64), count: u64) -
 mod tests {
     use super::*;
 
+    /// The sheet of a fabric that has stitches.
+    fn sheet(w: usize, h: usize, count: u64) -> Sheet {
+        sheet_for(w, h, count).unwrap()
+    }
+
     const A4: Format = SHEETS[2];
 
     #[test]
@@ -505,7 +513,7 @@ mod tests {
                 (500, 40),
             ] {
                 for size in offered_sizes(picture, fabric) {
-                    let sheet = sheet_for(size.across, size.down, fabric.count());
+                    let sheet = sheet(size.across, size.down, fabric.count());
                     assert_eq!(
                         sheet.name,
                         Some(size.format.name),
@@ -584,7 +592,7 @@ mod tests {
                 let Some(across) = width_in(size, *format, count) else {
                     continue;
                 };
-                let sheet = sheet_for(across, height_of(size, across).unwrap(), count);
+                let sheet = sheet(across, height_of(size, across).unwrap(), count);
                 assert!(
                     sheet.width.min(sheet.height) <= format.short,
                     "{} {size:?} {count}: {sheet:?}",
@@ -594,19 +602,21 @@ mod tests {
         }
         // 104 by 107 stitches on Aida 14, 18.9 by 19.4 cm, on A4 upright; a wide chart turns it.
         assert_eq!(
-            sheet_for(104, 107, 14),
+            sheet(104, 107, 14),
             Sheet {
                 name: Some("A4"),
                 width: 210.0,
                 height: 297.0
             }
         );
-        assert_eq!(sheet_for(152, 101, 14).name, Some("A4"));
-        assert!(sheet_for(152, 101, 14).width > sheet_for(152, 101, 14).height);
+        assert_eq!(sheet(152, 101, 14).name, Some("A4"));
+        assert!(sheet(152, 101, 14).width > sheet(152, 101, 14).height);
         // 400 by 600 on Aida 14 is 72.6 by 108.9 cm, which A0 holds; 500 by 800, 90.7 by 145.1 cm,
         // takes a sheet of its own.
-        assert_eq!(sheet_for(400, 600, 14).name, Some("A0"));
-        let own = sheet_for(500, 800, 14);
+        assert_eq!(sheet(400, 600, 14).name, Some("A0"));
+        // A fabric of no stitches has no sheet (AUD-022-API002).
+        assert!(sheet_for(10, 10, 0).is_none());
+        let own = sheet(500, 800, 14);
         assert_eq!(own.name, None);
         assert!((own.width - (500.0 * 25.4 / 14.0 + 20.0)).abs() < 1e-9);
     }
