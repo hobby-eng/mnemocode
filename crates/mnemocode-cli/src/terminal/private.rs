@@ -322,6 +322,10 @@ pub(crate) const CLOSING_ROWS: usize = 2;
 /// The last line of the summary of a command whose result was read and cleared.
 const CLEARED: &str = "The screen with the result was cleared.";
 
+/// The leave of the private screen alone, no clearing: after an enter the terminal refused, when
+/// nothing was shown there and the main screen should stay as it was.
+const LEAVE_ONLY: &str = "\x1b[?1049l";
+
 /// Writes `text`, the switch of the private screen at `point` ("enter", "leave"); the tests' builds
 /// take it as refused where they ask to (os::signals).
 fn switch(text: &str, point: &str) -> std::io::Result<()> {
@@ -359,9 +363,10 @@ impl PrivateScreen {
         os::mark_private_screen(os::Stream::Error, true);
         os::abort_in_tests("enter");
         if let Err(error) = switch(ENTER_ALTERNATE_SCREEN, "enter") {
-            // A part of the switch may have been taken: left at once, and the mark kept where that
-            // is refused too, for the command's end to leave it.
-            if switch(LEAVE_ALTERNATE_SCREEN, "leave").is_ok() {
+            // A part of the switch may have been taken: left at once, the main screen as it was,
+            // since nothing was shown on the private one; the mark is kept where that is refused
+            // too, for the command's end to leave it.
+            if switch(LEAVE_ONLY, "leave").is_ok() {
                 os::mark_private_screen(os::Stream::Error, false);
             }
             return Err(error);
