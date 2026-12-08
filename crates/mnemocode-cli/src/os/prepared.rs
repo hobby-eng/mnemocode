@@ -155,6 +155,12 @@ pub(super) fn make_above(
     above().made_within(made.len(), bytes, path, make)
 }
 
+/// Whether one more of `path` fits the bounds: a folder made only to look, before it is made
+/// (AUD-022-SEC004).
+pub(super) fn has_room_for(path: &Path) -> bool {
+    room_for(&[path]).is_ok()
+}
+
 /// Counts `path`, made and left after a refusal, against the bounds, as it stays on the disk
 /// (AUD-022-SEC004).
 pub(super) fn charge_left(path: &Path) {

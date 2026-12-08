@@ -167,8 +167,20 @@ pub(crate) fn folders_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
 /// folder that is removed at once, as a look at the permissions would not see them.
 pub(crate) fn may_write(folder: &Path) -> bool {
     in_parent!(parent::may_write(folder.to_path_buf()));
-    match make_staging(&folder.join(".mnemocode-check-")) {
-        Ok(staging) => remove_staging(&staging, false).is_ok(),
+    // Admitted against the bound of what a command makes before it is made; one whose removal
+    // fails is counted, as it stays (AUD-022-SEC004).
+    let probe = folder.join(".mnemocode-check-");
+    if !super::prepared::has_room_for(&probe) {
+        return false;
+    }
+    match make_staging(&probe) {
+        Ok(staging) => {
+            let removed = remove_staging(&staging, false).is_ok();
+            if !removed {
+                super::prepared::charge_left(&staging);
+            }
+            removed
+        }
         // Its refusal is not shown: a folder it left is named when the command ends.
         Err(error) => {
             made::keep_unidentified(&error);
