@@ -807,7 +807,14 @@ fn keeping_notes_say_what_ts_says() {
         };
         let outcome =
             packaging.and_then(|packaging| share_keeping_note(&shares, packaging, masked));
+        // A set of several groups now has its quorum named, which TS left out (AUD-022-FUN001);
+        // keeping.rs tests that note.
+        let grouped = shares
+            .first()
+            .is_some_and(|share| share.info().group_count > 1);
         match outcome {
+            // Only the words of a note TS accepted differ: a refusal of TS's stays one (AUD-023).
+            Ok(_) if grouped => assert!(entry["note"].is_string(), "{entry}"),
             Ok(note) => assert_eq!(note, text(&entry["note"]), "{entry}"),
             Err(error) => assert_eq!(refused(&error), entry["refused"], "{entry}"),
         }

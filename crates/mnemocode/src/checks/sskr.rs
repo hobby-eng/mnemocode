@@ -22,7 +22,7 @@ use crate::sskr::repair::read_repairable_share;
 use crate::sskr::restore::ShareSet;
 use crate::sskr::set::read_set;
 use crate::sskr::share::Share;
-use crate::sskr::split::{split, split_backup};
+use crate::sskr::split::{split, split_backup, split_groups};
 use crate::sskr::text::standard_bytewords;
 use crate::sskr::typed::{CompleteOutcome, ShareInput, TroubleKind, share_word_hints};
 use crate::text::hex::{bytes_of_hex, hex_of_bytes};
@@ -75,6 +75,29 @@ pub(super) const SPLIT: Row = Row::new(
     "published split, masked backup, marked restore; refusals",
     split_and_restore,
 );
+
+/// The split into groups row, in the full self-test.
+pub(super) const GROUPS: Row = Row::new(
+    "Share groups",
+    "split into groups with a group of one share, restored by quorums; refusals",
+    split_into_groups,
+);
+
+/// The groups of the split the groups row makes: 2 of 3, 1 of 1 and 3 of 5, two of them needed.
+const SPLIT_GROUPS: [Group; 3] = [
+    Group {
+        threshold: 2,
+        count: 3,
+    },
+    Group {
+        threshold: 1,
+        count: 1,
+    },
+    Group {
+        threshold: 3,
+        count: 5,
+    },
+];
 
 /// A public test-only seed in place of randomness.
 pub(super) struct FixedSeed(pub(super) &'static str);
@@ -417,11 +440,93 @@ fn repair(tier: Tier) -> Result<(), CheckFailure> {
     )
 }
 
-fn split_and_restore(tier: Tier) -> Result<(), CheckFailure> {
-    if tier == Tier::Startup {
+/// The phrase split into [`SPLIT_GROUPS`]: each share in its group and place, restored by enough
+/// shares of two groups, refused with one group whole; no published vector gives a seeded split's
+/// shares (module documentation).
+fn split_into_groups(tier: Tier) -> Result<(), CheckFailure> {
+    let Some(phrase) = phrase_to_split(tier)? else {
         return Ok(());
+    };
+    let shares = ok(split_groups(
+        &phrase,
+        2,
+        &SPLIT_GROUPS,
+        &mut FixedSeed(TEST_SEED),
+    ))?;
+    let places: Vec<(usize, usize, usize, usize)> = shares
+        .iter()
+        .map(|share| {
+            let info = share.info();
+            (
+                info.group_threshold,
+                info.group_index,
+                info.member_threshold,
+                info.member_index,
+            )
+        })
+        .collect();
+    let expected = [
+        (2, 0, 2, 0),
+        (2, 0, 2, 1),
+        (2, 0, 2, 2),
+        (2, 1, 1, 0),
+        (2, 2, 3, 0),
+        (2, 2, 3, 1),
+        (2, 2, 3, 2),
+        (2, 2, 3, 3),
+        (2, 2, 3, 4),
+    ];
+    expect_same(
+        places.as_slice(),
+        &expected[..],
+        "Shares of a split into groups",
+    )?;
+    let urs: Vec<String> = shares
+        .iter()
+        .map(|share| share.ur().as_str().to_owned())
+        .collect();
+    let quorum =
+        |picked: &[usize]| -> Vec<&str> { picked.iter().map(|&at| urs[at].as_str()).collect() };
+    for picked in [&[0, 2, 3][..], &[3, 4, 6, 8], &[1, 2, 5, 6, 7]] {
+        let set = ok(ShareSet::restore(&quorum(picked), None))?;
+        expect_same(
+            set.phrase().text().as_str(),
+            SET_PHRASE,
+            "Split into groups restored by two groups",
+        )?;
     }
-    let phrase = ok(Phrase::parse(SET_PHRASE))?;
+    expect_same(
+        &ShareSet::restore(&quorum(&[0, 1, 4, 5]), None).is_ok(),
+        &false,
+        "Split into groups with one group whole",
+    )?;
+    expect_refused(
+        split_groups(
+            &phrase,
+            1,
+            &[Group {
+                threshold: 1,
+                count: 2,
+            }],
+            &mut FixedSeed(TEST_SEED),
+        ),
+        "sskr.split.groups",
+        "A group of two shares with a threshold of 1",
+    )
+}
+
+/// The phrase the split rows split; none at startup, which runs neither.
+fn phrase_to_split(tier: Tier) -> Result<Option<Phrase>, CheckFailure> {
+    if tier == Tier::Startup {
+        return Ok(None);
+    }
+    ok(Phrase::parse(SET_PHRASE)).map(Some)
+}
+
+fn split_and_restore(tier: Tier) -> Result<(), CheckFailure> {
+    let Some(phrase) = phrase_to_split(tier)? else {
+        return Ok(());
+    };
     let shares = ok(split(&phrase, 2, 3, &mut FixedSeed(TEST_SEED)))?;
     let urs: Vec<String> = shares
         .iter()

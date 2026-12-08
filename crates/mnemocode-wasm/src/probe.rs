@@ -161,6 +161,9 @@ extern "C" {
     /// Lets the gate look at the stack that the entry of `step` left.
     #[wasm_bindgen(js_namespace = globalThis, js_name = probeEntryReturned)]
     fn entry_returned(step: &str);
+    /// A page's `Uint32Array` of `values`, as `splitGroups` takes it.
+    #[wasm_bindgen(js_namespace = globalThis, js_name = probeNumbers)]
+    fn numbers(values: &[u32]) -> crate::sskr::GroupNumbers;
 }
 
 /// One walk through the entries. Where it is `telling`, it says each secret it meets: one line, `b`
@@ -547,6 +550,21 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
         js("words"),
     );
     met.refused("split in no mode", split);
+    // A split into groups, a group of one share and two of three, both needed: restored by the
+    // first three shares, which hold both groups.
+    let groups =
+        SplitShares::split_groups(js(given.phrase), 2.0, &numbers(&[1, 1, 2, 3]), js("words"));
+    if let Some(split) = met.ok("split into groups", groups) {
+        let shares = met.gave("shares of a split into groups", split.shares());
+        met.shares(&shares);
+        drop(split);
+        met.returned("drop of a split");
+        restored_entries(&shares, 3, met);
+    }
+    let groups = SplitShares::split_groups(js(given.phrase), 1.0, &numbers(&[1, 2]), js("ur"));
+    met.refused("split into a group of two with a threshold of 1", groups);
+    let groups = SplitShares::split_groups(js(given.phrase), 1.0, &numbers(&[1; 34]), js("ur"));
+    met.refused("split into seventeen groups", groups);
     if let Some(shares) = marked_entries(given.phrase, met)
         && let Some(codes) = masked_codes(given, "english", met)
         && let Some(numbers) = masked_codes(given, "indexes", met)
