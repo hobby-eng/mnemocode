@@ -628,7 +628,7 @@ fn checked_backup(
             return Ok(Err(Again(None)));
         };
         let reading = if repairable {
-            match with_repair_words(reading, text, &mut settled, (question, words.cut))? {
+            match with_repair_words(reading, text, &mut settled, (question, words))? {
                 Ok(reading) => reading,
                 Err(again) => return Ok(Err(again)),
             }
@@ -689,15 +689,16 @@ fn checked_backup(
     }
 }
 
-/// `reading` put right by its repair words: those its record names, those --repair names, or those
-/// the person says the codes end with, asked where their count allows it and `words`, the count
-/// that cuts the codes, is none; the mode is asked first then. --repair agrees with an MNC2 record,
-/// an MNC1 record takes none, and a count it does not fit is typed again (given.rs).
+/// `reading` put right by its repair words: those its record names, those --repair names, held to
+/// the words said for the source (AUD-020-FUN001), or those the person says the codes end with,
+/// asked where their count allows it and no count cuts the codes; the mode is asked first then.
+/// --repair agrees with an MNC2 record, an MNC1 record takes none, and a count it does not fit is
+/// typed again (given.rs).
 fn with_repair_words(
     reading: BackupReading,
     text: &str,
     settled: &mut Settled,
-    (question, words): (BackupQuestion<'_>, Option<usize>),
+    (question, words): (BackupQuestion<'_>, AnswerWords),
 ) -> Result<Result<BackupReading, Again>, Stop> {
     let given = repair_option(question.parsed)?;
     if let Some(report) = reading.repair() {
@@ -721,14 +722,14 @@ fn with_repair_words(
         (None, None) => return Ok(Ok(reading)),
     };
     let layout = if let Some(redundancy) = given {
-        match again_of(layout_given(text, form, words, redundancy))? {
+        match again_of(layout_given(text, form, words.said, redundancy))? {
             Ok(layout) => layout,
             Err(again) => return Ok(Err(again)),
         }
     } else {
         // Codes said to be of printed cards, by their word count, hold no repair words: none is
         // asked for, as for cards read from their files (AUD-017-UI002).
-        if words.is_some() {
+        if words.cut.is_some() {
             return Ok(Ok(reading));
         }
         let Some(layout) = asked_layout(text, form)? else {

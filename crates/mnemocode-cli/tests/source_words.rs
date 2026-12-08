@@ -156,11 +156,10 @@ fn cards_named_where_codes_are_typed_after_a_file_have_their_words_asked() {
     cards_after_a_missing_file("source-words-typed-cards", ("2", QUESTION));
 }
 
-/// A QR code of an MNC2 record named where codes are typed is held to --words, as with --qr-file:
-/// the record of 12 words and 3 repair words is refused for 24 words, and the question comes again.
-#[test]
-fn a_record_named_where_codes_are_typed_is_held_to_the_words_given() {
-    let dir = common::folder("source-words-mnc2");
+/// A folder `name` with the public phrase's codes in direct Unicode and three repair words, and a
+/// QR code of the text `of` them makes, at backup.png: the QR code's path.
+fn repaired_qr(name: &str, of: impl FnOnce(&str) -> String) -> PathBuf {
+    let dir = common::folder(name);
     common::saved(
         &dir,
         &[
@@ -178,16 +177,72 @@ fn a_record_named_where_codes_are_typed_is_held_to_the_words_given() {
         ],
     );
     let codes = String::from_utf8(common::read(&dir, "codes.txt")).expect("text");
-    let record = format!("MNC2:direct:unicode:12+3:{}", codes.trim());
-    let qr = mnemocode::qr::png(&record).expect("a QR code");
-    std::fs::write(dir.join("backup.png"), &*qr).expect("the QR code");
-    let mut session = Session::start(PROGRAM, &["decode", "--ask-secrets", "--words", "24"]);
+    let qr = mnemocode::qr::png(&of(codes.trim())).expect("a QR code");
+    let path = dir.join("backup.png");
+    std::fs::write(&path, &*qr).expect("the QR code");
+    path
+}
+
+/// Decode at a terminal with `args`, `qr` named at the question for typed codes.
+fn qr_named(args: &[&str], qr: &Path) -> Session {
+    let mut session = Session::start(PROGRAM, args);
+    session.resize(60, 100);
     session.wait_for(QUESTION);
     session.wait_for_answer_keys();
-    session.press(&format!("{}\r", dir.join("backup.png").display()));
-    session.wait_for("The record holds 12 words and repair words after them, not 24 words.");
+    session.press(&format!("{}\r", qr.display()));
+    session
+}
+
+/// Asked again after `refusal`, the command is stopped there.
+fn refused(mut session: Session, refusal: &str) {
+    session.wait_for(refusal);
     session.wait_for(QUESTION);
     session.press("\x03");
     let (status, written) = session.end();
     assert_eq!(status, 130, "{written}");
+}
+
+/// A QR code of an MNC2 record named where codes are typed is held to --words, as with --qr-file:
+/// the record of 12 words and 3 repair words is refused for 24 words, and the question comes again.
+#[test]
+fn a_record_named_where_codes_are_typed_is_held_to_the_words_given() {
+    let qr = repaired_qr("source-words-mnc2", |codes| {
+        format!("MNC2:direct:unicode:12+3:{codes}")
+    });
+    let session = qr_named(&["decode", "--ask-secrets", "--words", "24"], &qr);
+    refused(
+        session,
+        "The record holds 12 words and repair words after them, not 24 words.",
+    );
+}
+
+/// A QR code of the codes alone named where codes are typed with --repair is held to --words as
+/// codes given with the options are (AUD-020-FUN001): 12 words and 3 repair words are refused for
+/// 24 words and read whole for 12.
+#[test]
+fn bare_codes_named_where_codes_are_typed_are_held_to_the_words_given_with_repair() {
+    let qr = repaired_qr("source-words-bare-qr", str::to_owned);
+    let args = |words| {
+        [
+            "decode",
+            "--ask-secrets",
+            "--mode",
+            "direct",
+            "--format",
+            "unicode",
+            "--repair",
+            "3",
+            "--words",
+            words,
+        ]
+    };
+    refused(
+        qr_named(&args("24"), &qr),
+        "These codes hold 12 words before the repair words, not the 24 words given.",
+    );
+    let mut session = qr_named(&args("12"), &qr);
+    session.wait_for("The repair words found every code as written.");
+    session.wait_for("12. about");
+    session.wait_for("Original fingerprint 73c5da0a");
+    ended(session);
 }
