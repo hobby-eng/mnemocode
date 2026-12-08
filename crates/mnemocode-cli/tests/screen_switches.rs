@@ -146,6 +146,19 @@ fn a_leave_refused_twice_is_said_after_how_the_command_ended() {
             assert!(cancelled < said, "{written:?}");
         }
     }
+    // An enter refused after the whole switch, whose leave is refused at once and at the end too:
+    // the refused enter is said, and then that the screen may still be up (AUD-018 review).
+    let refused = "MNEMOCODE_TEST_REFUSE_SWITCH=enter-after,leave,again";
+    let session = Session::start("env", &[refused, PROGRAM, "decode", "--ask-secrets"]);
+    let (status, written) = session.end();
+    assert_eq!(status, 1, "{written:?}");
+    let enter = written
+        .find("The terminal did not take the switch to a private screen")
+        .expect("the refused enter is said");
+    let still = written
+        .find(STILL_PRIVATE)
+        .expect("the screen still up is said");
+    assert!(enter < still, "{written:?}");
     // A command that succeeded ends on its refused leave, said once.
     let arguments = [
         REFUSED,

@@ -134,12 +134,16 @@ impl std::error::Error for ScreenNotSwitched {}
 
 impl Refusal for ScreenNotSwitched {
     fn code(&self) -> &'static str {
-        SCREEN_NOT_SWITCHED
+        if self.leaving {
+            "cli.terminal.private-screen-not-left"
+        } else {
+            "cli.terminal.private-screen-not-switched"
+        }
     }
 }
 
-/// The code of [`ScreenNotSwitched`].
-pub(crate) const SCREEN_NOT_SWITCHED: &str = "cli.terminal.private-screen-not-switched";
+/// The code of a refused leave of the private screen, which the command's end does not say again.
+pub(crate) const SCREEN_NOT_LEFT: &str = "cli.terminal.private-screen-not-left";
 
 /// What the command's end says when the terminal refused its last leave of the private screen
 /// too, after the command's own message.

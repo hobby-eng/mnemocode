@@ -19,7 +19,7 @@ mod terminal;
 use std::process::ExitCode;
 
 use crate::commands::{Run, VERSION, help, self_test};
-use crate::gate::{SCREEN_NOT_SWITCHED, SCREEN_STILL_PRIVATE, Stop};
+use crate::gate::{SCREEN_NOT_LEFT, SCREEN_STILL_PRIVATE, Stop};
 use crate::os::{Environment, Protection};
 
 /// Every block the program frees is wiped first, the copies dependencies make of a secret included.
@@ -358,8 +358,9 @@ const PANICKED: u8 = 101;
 fn in_worker(protection: &mut Protection) -> u8 {
     let end = os::run_in_worker(protection);
     // A private screen the worker left, whose leave the terminal refused, is still marked: tried
-    // once more, before the messages, as run() does; refused again, it is said here, as the worker
-    // could not.
+    // once more, before the messages, as run() does; refused again, it is said here: the worker's
+    // own message of the refused leave never reaches the terminal, as the relay passes nothing more
+    // of its after a write the terminal refused (relay/host.rs).
     let restored = os::leave_private_screen_at_end();
     let mut status = match end {
         // What stayed of what was made is removed and named here too, whatever the worker did.
@@ -417,8 +418,7 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
     // the messages. Refused again, it is said after the command's own message, unless that
     // message already said it.
     let restored = os::leave_private_screen_at_end();
-    let told =
-        matches!(&ended, Err(Stop::Refused(refusal)) if refusal.code() == SCREEN_NOT_SWITCHED);
+    let told = matches!(&ended, Err(Stop::Refused(refusal)) if refusal.code() == SCREEN_NOT_LEFT);
     let left = os::remove_left();
     let unused = os::remove_unused();
     let mut status = match ended {
