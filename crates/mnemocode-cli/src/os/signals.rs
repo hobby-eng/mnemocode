@@ -477,12 +477,8 @@ pub(crate) fn handle_signals() -> bool {
 /// Aborts where the tests' builds are asked to at the step `point` ("enter", "leave") of the
 /// private screen (`MNEMOCODE_TEST_ABORT_AT`): an abort between its mark and its write.
 pub(crate) fn abort_in_tests(point: &str) {
-    if cfg!(debug_assertions) && super::env::test_abort_at(point) {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the abort is what the tests' builds ask for, to check the cleanup it skips"
-        )]
-        std::process::abort();
+    if cfg!(debug_assertions) {
+        super::env::abort_if_asked(point);
     }
 }
 

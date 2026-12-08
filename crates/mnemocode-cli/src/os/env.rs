@@ -5,7 +5,8 @@
 
 #![expect(
     clippy::disallowed_methods,
-    reason = "the environment and the arguments are read here, in the os module, and nowhere else"
+    reason = "the environment and the arguments are read here, in the os module, and nowhere \
+              else; the abort the tests' builds ask for through them is made here too"
 )]
 
 use std::ffi::OsString;
@@ -25,9 +26,12 @@ pub(super) fn test_worker() -> bool {
     std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1")
 }
 
-/// Whether the tests ask for an abort at the step `point` of the private screen (signals.rs).
-pub(super) fn test_abort_at(point: &str) -> bool {
-    std::env::var_os("MNEMOCODE_TEST_ABORT_AT").is_some_and(|value| value == point)
+/// Aborts where the tests ask to at the step `point` of the private screen (signals.rs), to
+/// check the cleanup an abort skips.
+pub(super) fn abort_if_asked(point: &str) {
+    if std::env::var_os("MNEMOCODE_TEST_ABORT_AT").is_some_and(|value| value == point) {
+        std::process::abort();
+    }
 }
 
 /// Whether the tests ask for the signal handler `name` to be taken as refused (signals.rs).
