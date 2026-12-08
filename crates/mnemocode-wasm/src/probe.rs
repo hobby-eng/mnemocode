@@ -559,6 +559,8 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
     }
     let groups = SplitShares::split_groups(js(given.phrase), 1.0, &[1, 2], js("ur"));
     met.refused("split into a group of two with a threshold of 1", groups);
+    let groups = SplitShares::split_groups(js(given.phrase), 1.0, &[1; 34], js("ur"));
+    met.refused("split into seventeen groups", groups);
     if let Some(shares) = marked_entries(given.phrase, met)
         && let Some(codes) = masked_codes(given, "english", met)
         && let Some(numbers) = masked_codes(given, "indexes", met)

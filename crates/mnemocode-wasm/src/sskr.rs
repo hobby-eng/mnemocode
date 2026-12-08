@@ -10,7 +10,7 @@ use mnemocode::sskr::forms::{ShareFormat, check_share_qr, read_share};
 use mnemocode::sskr::keeping::{Packaging, share_keeping_note};
 use mnemocode::sskr::repair::report::{RepairReport, ReportLine};
 use mnemocode::sskr::restore::ShareSet;
-use mnemocode::sskr::share::Share;
+use mnemocode::sskr::share::{MAX_GROUPS, Share};
 use mnemocode::sskr::split::{Group, SplitError, split_backup, split_groups};
 use wasm_bindgen::prelude::*;
 
@@ -66,8 +66,9 @@ impl SplitShares {
         format: &str,
     ) -> Result<Self, JsValue> {
         let format = ShareFormat::named(format).map_err(|refusal| refused(&refusal))?;
+        // Bounded before anything is made of them (AUD-022-API001).
         let (pairs, odd) = groups.as_chunks::<2>();
-        if pairs.is_empty() || !odd.is_empty() {
+        if pairs.is_empty() || pairs.len() > MAX_GROUPS || !odd.is_empty() {
             return Err(refused(&SplitError::Groups));
         }
         let groups: Vec<Group> = pairs
@@ -123,7 +124,8 @@ impl SplitShares {
     /// `phrase` itself split into groups, `group_threshold` of them needed: `groups` holds a
     /// threshold and a count for each group in turn, within SSKR's limits (up to 16 groups of up
     /// to 16 shares; a threshold of 1 only for a group of one share). Written in `format`, each
-    /// group's shares in member order, the groups in order; restored and checked as `split`'s.
+    /// group's shares in member order, the groups in order; restored and checked as `split`'s. The
+    /// glue copies `groups` in before the bound is checked, so a page passes at most 32 numbers.
     #[wasm_bindgen(js_name = splitGroups)]
     pub fn split_groups(
         phrase: JsValue,
