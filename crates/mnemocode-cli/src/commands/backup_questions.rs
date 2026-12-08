@@ -408,8 +408,9 @@ pub(crate) fn ask_encoded_backup(question: BackupQuestion<'_>) -> Result<ReadBac
             }
             Err(stop) => return Err(stop),
         };
-        // A legend's phrase has no repair words.
-        let repairable = typed.is_none();
+        // A legend's phrase has no repair words, nor have printed cards, whose last codes are
+        // decoys (AUD-017-UI002).
+        let repairable = typed.is_none() && !super::card_files::from_cards();
         match checked_backup(&read, question, &source, repairable)? {
             // The legend goes to the restore as typed, which checks what it says of Seedshift.
             Ok(ReadBackup::Share(_, from_qr)) if let Some(typed) = typed => {

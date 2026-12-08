@@ -162,11 +162,28 @@ fn files_at(path: &Path) -> Result<Vec<PathBuf>, InputError> {
 /// The words of the phrase whose cards were chosen, asked as the cards end with decoys.
 static CHOSEN_WORDS: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(None);
 
-/// Forgets the words said for cards read before: another attempt reads another backup.
+/// Whether the backup read last came from printed cards of MnemoCode, whose last codes are decoys:
+/// such cards hold no repair words, which the encoder refuses beside them (AUD-017-UI002).
+static FROM_CARDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Forgets the words said for cards read before, and that cards were read: another attempt reads
+/// another backup.
 pub(crate) fn forget_chosen_words() {
     *CHOSEN_WORDS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    FROM_CARDS.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether the backup read last came from printed cards, which hold no repair words.
+pub(crate) fn from_cards() -> bool {
+    FROM_CARDS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The text of `item`, taken to be read, and whether it came from printed cards.
+fn taken(item: &Item) -> SecretText {
+    FROM_CARDS.store(item.cards.is_some(), std::sync::atomic::Ordering::SeqCst);
+    item.text()
 }
 
 /// How many words the phrase has whose cards were read, where the person said it.
@@ -373,7 +390,7 @@ fn read(
                 );
                 ask_words_of(only, words_given)?;
             }
-            Ok(Some(only.text()))
+            Ok(Some(taken(only)))
         }
         (_, []) => Err(Ended::Refused(CardsError::Incomplete(
             items
@@ -424,7 +441,7 @@ fn read(
             ) {
                 Ok(Some(place)) => {
                     ask_words_of(&items[place], words_given)?;
-                    Ok(Some(items[place].text()))
+                    Ok(Some(taken(&items[place])))
                 }
                 Ok(None) => Err(Ended::Stopped(Stop::Cancelled)),
                 Err(stop) => Err(Ended::Stopped(stop)),
