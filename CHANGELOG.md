@@ -27,14 +27,18 @@
 - On Windows the sandboxed process cannot have a file or folder made in a Startup folder, whose items the next logon opens, nor keep more files made for its results than any command makes; the lists it sends are bounded too.
 - On Windows what the sandboxed process writes to the console passes through secret-protection-core's filter of terminal output, in place of MnemoCode's own. It drops the sequences that could change the console, such as its title or the clipboard, and keeps one private screen for standard output and error where they share the console.
 - An argument that is not Unicode text is refused by its place, and a start from a folder whose path is not Unicode text is refused too, where either became another name with U+FFFD in it. A home folder whose name is not Unicode text is no longer taken for `~`.
-- A command that may read a secret stops before it where the system did not take the program's handlers of Ctrl+C and of the signals that end it, which clear the private screen and clean up, as an ending signal would then leave them behind. The start read them back, but went on when one was refused.
+- A command that may read a secret stops before it where the system did not take the program's handlers of Ctrl+C and of the signals that end it, which clear the private screen and clean up, as an ending signal would then leave them behind. The start read them back, but went on when one was refused. It also takes back those signals where a launcher left them blocked, and on Windows turns Ctrl+C back on where a launcher left it off, and stops before the secret where either does not hold.
+- A terminal that refuses the switch to the private screen ends the command before any secret is asked, where the command went on as if the screen were up; one that refuses the switch back ends it with that message and no summary, and the program writes the switch back once more as it ends.
+- On Windows the program itself must run at low integrity before a secret, as its sandboxed process does; a system that does not confirm it stops the command.
+- On Windows a file or folder made for the results is told from another one made at its name since by its volume and file identifier, where its creation time could pass for it; one whose identity cannot be read is left in place and named, not removed.
+- The Seedshift's word indexes, the dates in calendar order and the shifts they give are wiped where they end on every way out, and the line that names what a share's repair filled in is kept as secret text: in the library `derive_shifts` gives `Zeroizing<Vec<u16>>`, `RepairedElement::value` and `ShareRepairs::line` are `SecretText`, and such a line is the new `ReportLine::Filled`.
 
 ### Libraries
 
 - Reed–Solomon codes come from reed-solomon-core 0.4.0: the repair words, and the correction of each block of a hidden QR record, which no longer uses code of MnemoCode's own. Hidden QR records read as before.
 - The protections, and the safe display of the names, paths and messages that come from outside, come from secret-protection-core 0.4.1, which escapes more of what could change the terminal, as `\u{…}`.
 - The text rules of cards read Unicode 18.0.0's properties and scripts, the version the normalization of phrases already used: a character new in Unicode 18 is taken on a card, where it was refused.
-- The libraries are at their latest releases, but for two: `rand_core` and `rand_chacha` stay at 0.9, which the SSKR engine's `bc-rand` 0.5.0 takes; and `wasm-bindgen` stays at 0.2.129: 0.2.130 builds the JavaScript glue around a table of references, a different interface between the page and the WebAssembly file, which the checks of the files and the pages have yet to take.
+- An application that takes the Rust library by path or by Git must patch `bc-crypto` in its own root manifest, as [the library guide](docs/LIBRARY.md) now shows, or Cargo builds the crates.io one, a graph this repository does not check; the gate builds and runs such an application from its own lockfile.- The libraries are at their latest releases, but for two: `rand_core` and `rand_chacha` stay at 0.9, which the SSKR engine's `bc-rand` 0.5.0 takes; and `wasm-bindgen` stays at 0.2.129: 0.2.130 builds the JavaScript glue around a table of references, a different interface between the page and the WebAssembly file, which the checks of the files and the pages have yet to take.
 
 ### Saving
 
@@ -94,6 +98,7 @@ MnemoCode is now written in Rust. Each system gets one executable with nothing e
 - A new backup asks whether to use Seedshift and which on one screen: MnemoCode Seedshift, Original Seedshift or No Seedshift. For a form that is always masked, No Seedshift stays greyed.
 - The help of `--ask-secrets` says that standard error must be the terminal too, as its refusal does.
 - A message about a saved file or folder names it by its full path, from the root, so that it can be found wherever the program was started. 0.1.0 named it as it was typed.
+- On Windows the command a task of the menu shows is headed "The same as, in PowerShell:", since its quoting is PowerShell's.
 
 ### Original Seedshift
 
