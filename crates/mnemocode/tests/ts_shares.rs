@@ -813,7 +813,8 @@ fn keeping_notes_say_what_ts_says() {
             .first()
             .is_some_and(|share| share.info().group_count > 1);
         match outcome {
-            Ok(_) if grouped => {}
+            // Only the words of a note TS accepted differ: a refusal of TS's stays one (AUD-023).
+            Ok(_) if grouped => assert!(entry["note"].is_string(), "{entry}"),
             Ok(note) => assert_eq!(note, text(&entry["note"]), "{entry}"),
             Err(error) => assert_eq!(refused(&error), entry["refused"], "{entry}"),
         }
