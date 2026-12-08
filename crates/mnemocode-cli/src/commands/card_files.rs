@@ -233,7 +233,13 @@ fn ask_words_of(item: &Item, words_given: bool) -> Result<(), Ended> {
 /// nothing MnemoCode reads.
 fn items_at(path: &Path) -> Result<(Vec<Item>, usize), InputError> {
     let root = local_folder(path).unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf());
-    let mut found = Collector::new();
+    // A file named on its own is read whatever its QR code holds, so that a refusal says what is
+    // wrong; among a folder's files only what looks like a backup counts (AUD-017-FUN001).
+    let mut found = if local_folder(path).is_some() {
+        Collector::new()
+    } else {
+        Collector::of_one_file()
+    };
     for file in files_at(path)? {
         take_file(&mut found, &file)?;
     }
