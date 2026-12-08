@@ -1,4 +1,5 @@
-//! What the tests that replay a recording of the TS program share.
+//! What the integration tests share: mostly the readers of the TS program's recordings, and a
+//! counting source of randomness.
 
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
@@ -7,11 +8,25 @@
 use mnemocode::dates::{Date, Dates, parse_date};
 use mnemocode::forms::Form;
 use mnemocode::modes::Mode;
+use mnemocode::random::{Random, RandomError};
 use mnemocode::recovery::wallet_check::WalletCheck;
 use mnemocode::refusal::{Refusal, RefusalKind};
 use mnemocode::sskr::repair::report::{ReportLine, ShareRepairs};
 use mnemocode::wallet::evidence::Evidence;
 use serde_json::{Value, json};
+
+/// A source that counts up from its seed, for the tests: never a source of real keys.
+pub(crate) struct CountingRandom(pub(crate) u8);
+
+impl Random for CountingRandom {
+    fn fill(&mut self, bytes: &mut [u8]) -> Result<(), RandomError> {
+        for byte in bytes {
+            self.0 = self.0.wrapping_add(1);
+            *byte = self.0;
+        }
+        Ok(())
+    }
+}
 
 pub(crate) fn text(value: &Value) -> &str {
     value.as_str().expect("a string")

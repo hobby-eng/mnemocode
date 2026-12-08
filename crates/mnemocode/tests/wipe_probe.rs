@@ -12,13 +12,15 @@
 #![cfg(test)]
 #![allow(unsafe_code, reason = "the test's allocator reads the blocks it frees")]
 
+mod common;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use common::CountingRandom;
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::modes::Mode;
 use mnemocode::modes::seedshift::Indexes;
-use mnemocode::random::{Random, RandomError};
 use mnemocode::sskr::split::split_backup;
 
 /// The words of the phrase looked for.
@@ -73,19 +75,6 @@ unsafe impl GlobalAlloc for Probe {
 
 #[global_allocator]
 static PROBE: Probe = Probe;
-
-/// A source that counts up, for the shares of the test: never a source of real keys.
-struct CountingRandom(u8);
-
-impl Random for CountingRandom {
-    fn fill(&mut self, bytes: &mut [u8]) -> Result<(), RandomError> {
-        for byte in bytes {
-            self.0 = self.0.wrapping_add(1);
-            *byte = self.0;
-        }
-        Ok(())
-    }
-}
 
 /// A library path to run while freed blocks are looked at.
 type Work<'a> = Box<dyn FnOnce() + 'a>;
