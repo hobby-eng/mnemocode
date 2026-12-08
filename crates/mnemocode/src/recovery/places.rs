@@ -160,7 +160,12 @@ impl WordSearch {
             .enumerate()
             .map(|(place, word)| word_place_of(word, place + 1))
             .collect::<Result<Vec<Indexes>, PlaceError>>()?;
-        if places.iter().all(|place| place.as_slice().len() == 1) {
+        // A place written as ?, a prefix with * or words joined by | is a mark, even where it
+        // allows one word, which the search checks as it checks any (AUD-017-FUN002).
+        if !written
+            .iter()
+            .any(|word| word == "?" || word.ends_with('*') || word.contains('|'))
+        {
             return Err(PlaceError::NoPlaceMarked);
         }
         Ok(Self::UnknownWords(places))
@@ -471,6 +476,18 @@ mod tests {
             WordSearch::unknown_words(TWELVE).unwrap_err(),
             PlaceError::NoPlaceMarked
         );
+        // A mark that allows one word is still a mark: a unique prefix and words joined by | that
+        // are one (AUD-017-FUN002).
+        for marked in [
+            TWELVE.replacen("about", "abou*", 1),
+            TWELVE.replacen("about", "about|about", 1),
+        ] {
+            let WordSearch::UnknownWords(places) = WordSearch::unknown_words(&marked).unwrap()
+            else {
+                panic!("unknown words");
+            };
+            assert!(places.iter().all(|place| place.as_slice().len() == 1));
+        }
         let missing = WordSearch::missing_word(&TWELVE.replacen("abandon ", "", 1)).unwrap();
         assert_eq!(missing.word_count(), 12);
         assert_eq!(missing.combinations(), 12 * 2048);

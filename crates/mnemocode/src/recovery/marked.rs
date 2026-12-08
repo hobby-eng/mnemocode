@@ -370,16 +370,20 @@ pub struct MissingCodes {
 }
 
 impl MissingCodes {
-    /// The codes of `placements`, refused where none is marked or a search takes too many.
-    fn new(placements: Rc<Placements>, form: Form, mode: Mode) -> Result<Self, MarkedError> {
+    /// The codes of `placements`, refused where none was `marked` or a search takes too many. A
+    /// mark makes a search even where the code it marks allows one word, which the search then
+    /// checks as it checks any (AUD-017-FUN002).
+    fn new(
+        placements: Rc<Placements>,
+        form: Form,
+        mode: Mode,
+        marked: bool,
+    ) -> Result<Self, MarkedError> {
         let word_count = placements.first().map_or(0, Vec::len);
         if !is_word_count(word_count) {
             return Err(MarkedError::Count(word_count));
         }
-        if placements
-            .iter()
-            .any(|places| places.iter().all(|place| place.as_slice().len() == 1))
-        {
+        if !marked {
             return Err(MarkedError::NoCodeMarked);
         }
         // Counted and bounded as the word search counts and bounds its places, every placement
@@ -419,7 +423,8 @@ impl MissingCodes {
 
     /// Reads the marked codes of `text` in `form`, taken with `mode`.
     pub fn read(text: &str, form: Form, mode: Mode) -> Result<Self, MarkedError> {
-        Self::new(Rc::new(placements_of(text, form)?), form, mode)
+        let marked = Self::marked(text);
+        Self::new(Rc::new(placements_of(text, form)?), form, mode, marked)
     }
 
     /// The same codes taken with another mode.
@@ -601,6 +606,10 @@ mod tests {
             MissingCodes::read(TWELVE, Form::English, Mode::Direct).unwrap_err(),
             MarkedError::NoCodeMarked
         );
+        // A mark that allows one code is still a search, of that one (AUD-017-FUN002).
+        let unique = TWELVE.replacen("about", "abou*", 1);
+        let codes = MissingCodes::read(&unique, Form::English, Mode::Direct).unwrap();
+        assert_eq!(codes.expected(), 1);
         let all = ["?"; 12].join(" ");
         assert_eq!(
             MissingCodes::read(&all, Form::English, Mode::Direct).unwrap_err(),
