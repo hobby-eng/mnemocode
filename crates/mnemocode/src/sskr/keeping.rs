@@ -137,25 +137,36 @@ fn groups_quorum(infos: &[ShareInfo], goal: &str) -> String {
         (true, _) => format!("all {count} needed"),
         (false, _) => format!("any {threshold} of them needed"),
     };
+    let mut complete = 0;
     let groups: Vec<String> = (0..count)
         .map(|group| {
-            let members: Vec<&ShareInfo> = infos
+            let members = infos
                 .iter()
                 .filter(|info| info.group_index == group)
-                .collect();
+                .count();
             let number = group + 1;
-            match members.first() {
+            match infos.iter().find(|info| info.group_index == group) {
                 None => format!("group {number} has no share here"),
-                Some(first) => format!(
-                    "group {number} needs {} of the {} here",
-                    first.member_threshold,
-                    counted(members.len() as u64, "share")
-                ),
+                Some(first) => {
+                    complete += usize::from(members >= first.member_threshold);
+                    format!(
+                        "group {number} needs {} of its shares ({members} here)",
+                        first.member_threshold
+                    )
+                }
             }
         })
         .collect();
+    // Too few complete groups are said so, as too few shares of one group are.
+    let lead = if complete >= threshold {
+        format!("These shares belong to {count} groups, {needed} {goal}")
+    } else {
+        format!(
+            "These shares are fewer than needed {goal}: they belong to {count} groups, {needed}"
+        )
+    };
     format!(
-        "These shares belong to {count} groups, {needed} {goal}, each with enough of its own shares: {}",
+        "{lead}, each with enough of its own shares: {}",
         groups.join(", ")
     )
 }
@@ -256,11 +267,11 @@ mod tests {
             .collect();
         assert_eq!(
             share_keeping_note(&shares, Packaging::File, false).unwrap(),
-            "These shares belong to 2 groups, both needed for recovery, each with enough of its own shares: group 1 needs 2 of the 3 shares here, group 2 needs 3 of the 5 shares here; the file holds every share. Store the shares apart."
+            "These shares belong to 2 groups, both needed for recovery, each with enough of its own shares: group 1 needs 2 of its shares (3 here), group 2 needs 3 of its shares (5 here); the file holds every share. Store the shares apart."
         );
         assert_eq!(
-            share_keeping_note(&shares[..2], Packaging::Files, false).unwrap(),
-            "These shares belong to 2 groups, both needed for recovery, each with enough of its own shares: group 1 needs 2 of the 2 shares here, group 2 has no share here; each file is one share. Store the shares apart."
+            share_keeping_note(&shares[..1], Packaging::Files, false).unwrap(),
+            "These shares are fewer than needed for recovery: they belong to 2 groups, both needed, each with enough of its own shares: group 1 needs 2 of its shares (1 here), group 2 has no share here; each file is one share. Store the shares apart."
         );
     }
 }

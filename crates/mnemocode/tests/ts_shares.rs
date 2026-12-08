@@ -799,14 +799,6 @@ fn keeping_notes_say_what_ts_says() {
             .map(|ur| read_share(ur).unwrap().share)
             .collect();
         let masked = entry["masked"].as_bool().unwrap();
-        // A set of several groups now has its quorum named, which TS left out (AUD-022-FUN001);
-        // keeping.rs tests that note.
-        if shares
-            .first()
-            .is_some_and(|share| share.info().group_count > 1)
-        {
-            continue;
-        }
         // TS names no share before it reads the packaging; a type here settles the packaging first.
         let packaging = if shares.is_empty() {
             Ok(Packaging::File)
@@ -815,7 +807,13 @@ fn keeping_notes_say_what_ts_says() {
         };
         let outcome =
             packaging.and_then(|packaging| share_keeping_note(&shares, packaging, masked));
+        // A set of several groups now has its quorum named, which TS left out (AUD-022-FUN001);
+        // keeping.rs tests that note.
+        let grouped = shares
+            .first()
+            .is_some_and(|share| share.info().group_count > 1);
         match outcome {
+            Ok(_) if grouped => {}
             Ok(note) => assert_eq!(note, text(&entry["note"]), "{entry}"),
             Err(error) => assert_eq!(refused(&error), entry["refused"], "{entry}"),
         }

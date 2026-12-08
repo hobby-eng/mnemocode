@@ -125,7 +125,7 @@ impl SplitShares {
     /// threshold and a count for each group in turn, within SSKR's limits (up to 16 groups of up
     /// to 16 shares; a threshold of 1 only for a group of one share). Written in `format`, each
     /// group's shares in member order, the groups in order; restored and checked as `split`'s. The
-    /// glue copies `groups` in before the bound is checked, so a page passes at most 32 numbers.
+    /// glue copies `groups` in before the bound is checked: a page should pass at most 32 numbers.
     #[wasm_bindgen(js_name = splitGroups)]
     pub fn split_groups(
         phrase: JsValue,
