@@ -156,6 +156,12 @@ fn take_file(found: &mut Collector, path: &Path) -> Result<(), InputError> {
 /// The files at `path`: the file itself, or those of a folder and of every folder inside it, up to
 /// [`MOST_DEPTH`] down and [`MOST_FILES`] in all.
 fn files_at(path: &Path) -> Result<Vec<PathBuf>, InputError> {
+    files_within(path, MOST_FILES)
+}
+
+/// [`files_at`] with `most` files in all: a folder of one more is refused before any is read, as a
+/// backup beyond them would not be seen and one alone would be taken (AUD-023-FUN001).
+fn files_within(path: &Path, most: usize) -> Result<Vec<PathBuf>, InputError> {
     let Some(folder) = local_folder(path) else {
         return Ok(vec![path.to_path_buf()]);
     };
@@ -164,9 +170,8 @@ fn files_at(path: &Path) -> Result<Vec<PathBuf>, InputError> {
     let mut folders = vec![(folder, 0)];
     while let Some((folder, depth)) = folders.pop() {
         files.extend(os::files_ending(&folder, &ENDINGS).map_err(unreadable)?);
-        if files.len() >= MOST_FILES {
-            files.truncate(MOST_FILES);
-            break;
+        if files.len() > most {
+            return Err(InputError::TooManyFiles(most));
         }
         if depth < MOST_DEPTH {
             for inner in os::folders_in(&folder)
@@ -509,5 +514,37 @@ fn read(
                 Err(stop) => Err(Ended::Stopped(stop)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of as many files as are read is read whole; one more is refused before any file is
+    /// read, also below its first level (AUD-023-FUN001).
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the files of the folder it reads"
+    )]
+    fn a_folder_of_more_files_than_are_read_is_refused() {
+        crate::os::in_temporary_folder("mnemocode-most-files-", |folder| {
+            let inner = folder.join("inner");
+            std::fs::create_dir(&inner).unwrap();
+            for name in [
+                folder.join("a.png"),
+                folder.join("b.pdf"),
+                inner.join("c.jpg"),
+            ] {
+                std::fs::write(name, b"").unwrap();
+            }
+            assert_eq!(files_within(folder, 3).unwrap().len(), 3);
+            assert!(matches!(
+                files_within(folder, 2),
+                Err(InputError::TooManyFiles(2))
+            ));
+        })
+        .unwrap();
     }
 }

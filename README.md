@@ -275,7 +275,7 @@ For scripts, `--old-mode`, `--old-format` and `--old-dates-file` describe the in
 
 ## 3. Decode
 
-Read pasted codes, a text file, a QR PNG, the legend of a [cross-stitch pattern](#embroidery) or the files of [printed cards](#cards-and-qr-codes), or give a folder: Decode reads it with the folders inside it and lists every backup and set of shares it finds, with the kind of codes and the files, and you choose one (**Autodetect** in the menu; `--find` narrows the search). A folder is searched up to 6 levels down, its files ending in .pdf, .png, .jpg or .jpeg, at most 1,024; a single file of a share finds the rest of its set in its folder. With Seedshift, enter the original dates to recover the original words. For damaged codes or dates, use the corresponding [recovery option](#6-recovery).
+Read pasted codes, a text file, a QR PNG, the legend of a [cross-stitch pattern](#embroidery) or the files of [printed cards](#cards-and-qr-codes), or give a folder: Decode reads it with the folders inside it and lists every backup and set of shares it finds, with the kind of codes and the files, and you choose one (**Autodetect** in the menu; `--find` narrows the search). A folder is searched up to 6 levels down, its files ending in .pdf, .png, .jpg or .jpeg, at most 1,024 (a folder of more is refused); a single file of a share finds the rest of its set in its folder. With Seedshift, enter the original dates to recover the original words. For damaged codes or dates, use the corresponding [recovery option](#6-recovery).
 
 The [Encode examples](#make-a-backup-and-read-it-back) read records back directly; the [card and QR examples](#cards-and-qr-codes) give the mode and format needed for a headerless QR. To read Unicode codes copied into your own text file:
 

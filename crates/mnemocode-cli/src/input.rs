@@ -50,6 +50,8 @@ pub(crate) enum InputError {
     PdfWithoutLegend,
     /// Files whose backup could not be read, as the reader of an answer's files refused them.
     Files(Box<dyn Refusal>),
+    /// A folder of more files to read than the most that are read: how many that is.
+    TooManyFiles(usize),
 }
 
 impl std::fmt::Display for InputError {
@@ -77,6 +79,10 @@ impl std::fmt::Display for InputError {
                 "This PDF keeps no legend that MnemoCode can read, as when another program saved it again: type the rows of its floss key instead.",
             ),
             Self::Files(error) => error.fmt(f),
+            Self::TooManyFiles(most) => write!(
+                f,
+                "This folder holds more than {most} files ending in .pdf, .png, .jpg or .jpeg, with the folders inside it: give the folder of the backup, or move the files out that are no backup, as one beyond them would not be seen."
+            ),
         }
     }
 }
@@ -95,6 +101,7 @@ impl Refusal for InputError {
             Self::Terminal(_) => TERMINAL_FAILED,
             Self::PdfWithoutLegend => "cli.input.pdf-without-legend",
             Self::Files(error) => error.code(),
+            Self::TooManyFiles(_) => "cli.input.folder-too-many-files",
         }
     }
 }
