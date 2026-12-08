@@ -32,7 +32,7 @@ use made::{
     FILLING, forget, made_identity, made_while_filling, note, remove_any, remove_made,
     remove_own_file, remove_staging,
 };
-pub(super) use made::{Identity, identity_of, identity_of_file};
+pub(super) use made::{Identity, identity_of, identity_of_file, may_remain};
 // In a worker the files are the parent's, which runs each public call here (relay.rs).
 use super::relay::{in_parent, parent, remote};
 

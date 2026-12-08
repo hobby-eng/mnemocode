@@ -44,6 +44,12 @@ impl std::fmt::Display for Unidentified {
 
 impl std::error::Error for Unidentified {}
 
+/// Whether something may still be at `path`: all but a look that says nothing is there, so that
+/// one that cannot be looked at is named, not passed over (AUD-022-SEC003).
+pub(in crate::os) fn may_remain(path: &Path) -> bool {
+    !fs::symlink_metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
 /// Keeps the folder that `error` says was left, to be named when the program ends: for a check
 /// whose refusal is not shown (AUD-022-SEC003).
 pub(super) fn keep_unidentified(error: &io::Error) {
@@ -182,7 +188,12 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
     };
     let mut left: Vec<PathBuf> = UNIDENTIFIED
         .lock()
-        .map(|mut unknown| unknown.drain(..).filter(|folder| folder.exists()).collect())
+        .map(|mut unknown| {
+            unknown
+                .drain(..)
+                .filter(|folder| may_remain(folder))
+                .collect()
+        })
         .unwrap_or_default();
     for (folder, made) in temporary.drain(..) {
         // Each is noted, once made, with the identity it was made with. One that can no longer be
@@ -193,7 +204,7 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
             Some(_) => continue,
             None => false,
         };
-        if (!removable || remove_any(&folder).is_err()) && folder.exists() {
+        if (!removable || remove_any(&folder).is_err()) && may_remain(&folder) {
             left.push(folder);
         }
     }
@@ -294,6 +305,27 @@ mod tests {
             let mut unknown = UNIDENTIFIED.lock().unwrap();
             assert!(unknown.contains(&made));
             unknown.retain(|left| *left != made);
+        })
+        .unwrap();
+    }
+
+    /// A path that cannot be looked at may still hold something, and is named; one that is gone
+    /// is not (AUD-022-SEC003).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_looked_at_may_remain() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::os::in_temporary_folder("mnemocode-may-remain-", |folder| {
+            let closed = folder.join("closed");
+            fs::create_dir(&closed).unwrap();
+            assert!(!may_remain(&closed.join("gone")));
+            fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+            // An account that reads past permissions, such as root, sees that it is gone.
+            let looked = fs::symlink_metadata(closed.join("gone"));
+            let expected = !looked.is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+            assert_eq!(may_remain(&closed.join("gone")), expected);
+            assert!(!closed.join("gone").exists());
+            fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
         })
         .unwrap();
     }

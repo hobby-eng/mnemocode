@@ -15,7 +15,7 @@ use std::io::{self, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::files::{FileError, Identity, identity_of, identity_of_file, private_file};
+use super::files::{FileError, Identity, identity_of, identity_of_file, may_remain, private_file};
 #[cfg(target_os = "macos")]
 use super::macos::owners_ignored;
 
@@ -548,19 +548,19 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
         // and named (AUD-017 review); one that is gone needs nothing.
         let removable = match identity_of(&entry.path) {
             Some(now) if now == entry.identity => true,
-            None if entry.path.exists() => false,
+            None if may_remain(&entry.path) => false,
             _ => continue,
         };
         match entry.made {
             Made::File(file) if !entry.used => {
                 let removed = removable && remove_reserved(&file, &entry.path);
                 drop(file);
-                if !removed && entry.path.exists() {
+                if !removed && may_remain(&entry.path) {
                     left.push(Left::EmptyFile(entry.path));
                 }
             }
             Made::Folder { .. } | Made::Task { .. } if holds_nothing(&entry.path) => {
-                if (!removable || fs::remove_dir(&entry.path).is_err()) && entry.path.exists() {
+                if (!removable || fs::remove_dir(&entry.path).is_err()) && may_remain(&entry.path) {
                     left.push(Left::EmptyFolder(entry.path));
                 }
             }
