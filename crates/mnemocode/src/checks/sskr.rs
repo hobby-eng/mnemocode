@@ -444,10 +444,9 @@ fn repair(tier: Tier) -> Result<(), CheckFailure> {
 /// shares of two groups, refused with one group whole; no published vector gives a seeded split's
 /// shares (module documentation).
 fn split_into_groups(tier: Tier) -> Result<(), CheckFailure> {
-    if tier == Tier::Startup {
+    let Some(phrase) = phrase_to_split(tier)? else {
         return Ok(());
-    }
-    let phrase = ok(Phrase::parse(SET_PHRASE))?;
+    };
     let shares = ok(split_groups(
         &phrase,
         2,
@@ -516,11 +515,18 @@ fn split_into_groups(tier: Tier) -> Result<(), CheckFailure> {
     )
 }
 
-fn split_and_restore(tier: Tier) -> Result<(), CheckFailure> {
+/// The phrase the split rows split; none at startup, which runs neither.
+fn phrase_to_split(tier: Tier) -> Result<Option<Phrase>, CheckFailure> {
     if tier == Tier::Startup {
-        return Ok(());
+        return Ok(None);
     }
-    let phrase = ok(Phrase::parse(SET_PHRASE))?;
+    ok(Phrase::parse(SET_PHRASE)).map(Some)
+}
+
+fn split_and_restore(tier: Tier) -> Result<(), CheckFailure> {
+    let Some(phrase) = phrase_to_split(tier)? else {
+        return Ok(());
+    };
     let shares = ok(split(&phrase, 2, 3, &mut FixedSeed(TEST_SEED)))?;
     let urs: Vec<String> = shares
         .iter()
