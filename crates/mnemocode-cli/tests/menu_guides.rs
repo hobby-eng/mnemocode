@@ -209,16 +209,42 @@ fn a_qr_code_given_for_cards_keeps_all_its_words() {
 /// keeps all its words: the count is for cards, which end with decoys (AUD-019-FUN001).
 #[test]
 fn a_qr_code_named_for_typed_codes_keeps_all_its_words() {
-    let folder = encoded_in("menu-typed-qr", ["--qr", "backup.png"]);
+    let (folder, mut session) = at_typed_codes_of_cards("menu-typed-qr");
+    session.press(&format!("{}\r", folder.join("backup.png").display()));
+    session.wait_for("Do these codes end with repair words?");
+    read_whole_and_quit(session, false);
+}
+
+/// The menu's Decode at the question for typed codes, 12 words said for printed cards and the
+/// codes not masked, with the public 24-word phrase's QR code in a new folder `name`.
+fn at_typed_codes_of_cards(name: &str) -> (std::path::PathBuf, Session) {
+    let folder = encoded_in(name, ["--qr", "backup.png"]);
     let mut session = decode_from("2");
     session.wait_for("How many words does the seed phrase have?");
-    // 12 words, from printed cards; then not masked, as the menu asks for typed codes.
     session.press("2");
     session.wait_for("Was Seedshift used when it was encoded?");
     session.press("1");
     session.wait_for("Enter the encoded seed phrase");
     session.wait_for_answer_keys();
-    session.press(&format!("{}\r", folder.join("backup.png").display()));
-    session.wait_for("Do these codes end with repair words?");
-    read_whole_and_quit(session, false);
+    (folder, session)
+}
+
+/// A file refused at the question for typed codes leaves nothing of itself behind: codes of
+/// printed cards typed next are cut to the word count said for them (AUD-019 review of FUN001).
+#[test]
+fn codes_typed_after_a_refused_file_keep_the_count_of_their_cards() {
+    let (folder, mut session) = at_typed_codes_of_cards("menu-typed-refused");
+    let record = format!("MNC9:direct:unicode:{}6027", "7684".repeat(23));
+    let qr = mnemocode::qr::png(&record).expect("a QR code");
+    std::fs::write(folder.join("newer.png"), &*qr).expect("the QR code");
+    session.press(&format!("{}\r", folder.join("newer.png").display()));
+    session.wait_for("Enter the encoded seed phrase");
+    session.wait_for_answer_keys();
+    session.press(&format!("{}6027\r", "7684".repeat(23)));
+    session.wait_for("BIP39 checksum invalid");
+    assert!(
+        !session.written().contains("24. art"),
+        "{}",
+        session.written()
+    );
 }

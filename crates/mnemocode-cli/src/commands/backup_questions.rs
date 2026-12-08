@@ -307,7 +307,10 @@ impl BackupSource<'_> {
             )
         };
         let typed = super::asking::secret_until(&ask, |text: &str| {
-            parse_record(text).map(|_| SecretText::copy_of("the codes", text))
+            parse_record(text)
+                .map(|_| SecretText::copy_of("the codes", text))
+                // A file refused here was not taken: what was noted of it goes (AUD-019 review).
+                .inspect_err(|_| super::card_files::forget_chosen_words())
         })?;
         if !self.shares {
             return Ok(typed);
@@ -560,7 +563,7 @@ fn checked_backup(
             return Ok(Err(Again(None)));
         };
         let reading = if repairable {
-            match with_repair_words(reading, text, &mut settled, question)? {
+            match with_repair_words(reading, text, &mut settled, (question, typed_file))? {
                 Ok(reading) => reading,
                 Err(again) => return Ok(Err(again)),
             }
@@ -583,7 +586,7 @@ fn checked_backup(
             Err(error @ BackupError::Mode(ModeError::MissingChecksum(_))) => {
                 // Codes of cards end with decoys: with another length, other codes are the phrase's,
                 // whether or not a length was given.
-                let words = length.or(phrase_words(question.parsed)?);
+                let words = length.or(phrase_words(question.parsed)?.filter(|_| !typed_file));
                 let mut choices = vec![Choice::new(
                     "It was the Original Seedshift",
                     AfterChecksum::Legacy,
@@ -625,12 +628,13 @@ fn checked_backup(
 /// the person says the codes end with, asked where their count allows it; the mode is asked first
 /// then, as the repair words depend on it. Codes without repair words come back as they are.
 /// --repair follows the command line's rule (given.rs): it agrees with an MNC2 record, an MNC1
-/// record takes none, and a count it does not fit is typed again.
+/// record takes none, and a count it does not fit is typed again. `typed_file`: the codes came from
+/// a file named where codes are typed, which the words said for printed cards do not cut.
 fn with_repair_words(
     reading: BackupReading,
     text: &str,
     settled: &mut Settled,
-    question: BackupQuestion<'_>,
+    (question, typed_file): (BackupQuestion<'_>, bool),
 ) -> Result<Result<BackupReading, Again>, Stop> {
     let given = repair_option(question.parsed)?;
     if let Some(report) = reading.repair() {
@@ -654,12 +658,17 @@ fn with_repair_words(
         (None, None) => return Ok(Ok(reading)),
     };
     let layout = if let Some(redundancy) = given {
-        let words = phrase_words(question.parsed)?;
+        let words = phrase_words(question.parsed)?.filter(|_| !typed_file);
         match again_of(layout_given(text, form, words, redundancy))? {
             Ok(layout) => layout,
             Err(again) => return Ok(Err(again)),
         }
     } else {
+        // Codes said to be of printed cards, by their word count, hold no repair words: none is
+        // asked for, as for cards read from their files (AUD-017-UI002, AUD-019 review).
+        if phrase_words(question.parsed)?.is_some() && !typed_file {
+            return Ok(Ok(reading));
+        }
         let Some(layout) = asked_layout(text, form)? else {
             return Ok(Err(Again(None)));
         };
