@@ -484,10 +484,21 @@ fn report_left(left: Vec<std::path::PathBuf>, unused: Vec<os::LeftPrepared>) {
             os::LeftPrepared::PartlyFilled(path) => {
                 ("The folder", path, "holds part of a save that failed")
             }
+            os::LeftPrepared::Unchecked(path) => (
+                "The folder",
+                path,
+                "could not be checked and was left as it is: look at it and delete it if it is the one made",
+            ),
+        };
+        // Each but an unchecked one is the program's own, to be deleted.
+        let advice = if matches!(left, os::LeftPrepared::Unchecked(_)) {
+            ""
+        } else {
+            ": delete it"
         };
         terminal::notice(
             &format!(
-                "{what} {}, made for the files before the seed phrase was read, {end}: delete it.",
+                "{what} {}, made for the files before the seed phrase was read, {end}{advice}.",
                 terminal::printable(&path.to_string_lossy())
             ),
             terminal::NoticeKind::Warning,
