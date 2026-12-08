@@ -3,6 +3,8 @@
 
 use std::rc::Rc;
 
+use zeroize::Zeroizing;
+
 use super::{
     MAX_LISTED, MarkedSearchError, MissingCodesFound, MissingCodesResult, MissingCodesRow,
     listed_row, listed_text, several_sets, texts,
@@ -177,11 +179,12 @@ impl WaySearch {
         let (form, mode) = (self.codes.form(), self.codes.mode());
         match &mut self.test {
             Test::Encoded { fingerprint } => {
-                let indexes: Vec<usize> = codes
+                let indexes: Zeroizing<Vec<usize>> = codes
                     .as_slice()
                     .iter()
                     .map(|&code| usize::from(code))
-                    .collect();
+                    .collect::<Vec<usize>>()
+                    .into();
                 // Codes of the original Seedshift program need not keep the checksum: such a
                 // filling has no fingerprint, so it is not the one.
                 let matched = match Phrase::of_indexes(&indexes) {
@@ -196,7 +199,7 @@ impl WaySearch {
             }
             Test::Wallet { wallet, dates } => {
                 let backup = Backup::of(codes.as_slice(), form, mode)?;
-                let dates: Vec<Date> = dates.iter().collect();
+                let dates: Zeroizing<Vec<Date>> = Zeroizing::new(dates.iter().collect());
                 *work = work.saturating_sub(1);
                 for phrase in phrases_of(&backup, &dates)? {
                     let answer = wallet.check(&phrase)?;
@@ -264,7 +267,7 @@ impl WaySearch {
         };
         // The codes are decoded with every date, the known ones too: the guessed ones alone give
         // another phrase (AUD-012-FUN001). Checked here, so that no host decodes another wallet.
-        let dates: Vec<Date> = first.all_dates.iter().collect();
+        let dates: Zeroizing<Vec<Date>> = Zeroizing::new(first.all_dates.iter().collect());
         let matched = first.phrase.text();
         let decoded = phrases_of(&backup, &dates)?;
         if !decoded
@@ -294,7 +297,7 @@ impl WaySearch {
         if self.passed > MAX_LISTED {
             return Err(overflow);
         }
-        let dates: Vec<Date> = dates.iter().collect();
+        let dates: Zeroizing<Vec<Date>> = Zeroizing::new(dates.iter().collect());
         let mut rows = Vec::new();
         for backup in &self.found {
             for phrase in phrases_of(backup, &dates)? {
@@ -410,7 +413,7 @@ impl Search for WaySearch {
                     .map(|place| public.index(place).unwrap_or(0) as u16)
                     .collect();
                 let backup = Backup::of(&indexes, self.codes.form(), self.codes.mode())?;
-                let dates: Vec<Date> = dates.iter().collect();
+                let dates: Zeroizing<Vec<Date>> = Zeroizing::new(dates.iter().collect());
                 std::hint::black_box(phrases_of(&backup, &dates)?);
             }
             (Test::WalletAndDates(way), 0) => wallet_sample(&way.wallet)?,
