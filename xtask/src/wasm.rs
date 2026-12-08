@@ -473,31 +473,61 @@ fn write_manifest(
 /// The files of a page, beside modules.json, in order.
 const PAGE_FILES: [&str; 3] = ["mnemocode.d.ts", "mnemocode.js", "mnemocode.wasm"];
 
-/// What is wrong with the folder of the page `name`: a file other than a page's, one that is not a
-/// regular file, or a modules.json other than the one its files and `profile` make, whatever field
-/// differs: version, build id, profile, modules, units, files, or one more (AUD-017-BLD006).
+/// What is wrong with the folder of the page `name`: a folder on its way from dist that is a link
+/// or no folder, a file other than a page's, one that is not a regular file, or a modules.json
+/// other than the one its files and `profile` make, whatever field differs: version, build id,
+/// profile, modules, units, files, or one more (AUD-017-BLD006). Nothing is read before the
+/// folders and files are found to be what they should, so that no link is followed and no pipe
+/// waited on, and the archive gets what was checked (AUD-018-BLD003).
 fn manifest_problems(root: &Path, name: &str, profile: &Profile) -> Result<Vec<String>, Failure> {
-    let folder = root.join("dist/wasm").join(name);
+    let mut folder = root.to_path_buf();
+    let mut shown = String::new();
+    for part in ["dist", "wasm"].into_iter().chain(name.split('/')) {
+        folder.push(part);
+        shown = if shown.is_empty() {
+            part.to_owned()
+        } else {
+            format!("{shown}/{part}")
+        };
+        if !std::fs::symlink_metadata(&folder).is_ok_and(|found| found.is_dir()) {
+            return Ok(vec![format!("{name}: {shown} is a link or no folder")]);
+        }
+    }
     let files = page_files(&folder)?;
     if files != PAGE_FILES {
         return Ok(vec![format!(
             "{name}: the folder holds {files:?}, a page {PAGE_FILES:?}"
         )]);
     }
-    let mut problems = Vec::new();
-    for file in PAGE_FILES.into_iter().chain([MANIFEST]) {
-        if !std::fs::symlink_metadata(folder.join(file))?.is_file() {
-            problems.push(format!("{name}: {file} is not a regular file"));
-        }
+    let irregular: Vec<String> = PAGE_FILES
+        .into_iter()
+        .chain([MANIFEST])
+        .filter(|file| {
+            !std::fs::symlink_metadata(folder.join(file)).is_ok_and(|found| found.is_file())
+        })
+        .map(|file| format!("{name}: {file} is not a regular file"))
+        .collect();
+    if !irregular.is_empty() {
+        return Ok(irregular);
     }
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(folder.join(MANIFEST))?)
         .map_err(|error| Failure(format!("{name}: {MANIFEST}: {error}")))?;
     if manifest != expected_manifest(root, &folder, name, profile)? {
-        problems.push(format!(
+        return Ok(vec![format!(
             "{name}: {MANIFEST} is not the one its files and wasm-profiles.json make"
-        ));
+        )]);
     }
-    Ok(problems)
+    Ok(Vec::new())
+}
+
+/// What a release archives of the page `name`, under dist/wasm: its folder, then its files in the
+/// order of their names.
+fn page_members(name: &str) -> Vec<String> {
+    let mut files: Vec<&str> = PAGE_FILES.into_iter().chain([MANIFEST]).collect();
+    files.sort_unstable();
+    std::iter::once(name.to_owned())
+        .chain(files.into_iter().map(|file| format!("{name}/{file}")))
+        .collect()
 }
 
 /// The folders of pages under dist/wasm that no profile names, as an earlier build leaves.
@@ -527,21 +557,22 @@ fn stale_pages(root: &Path, all: &[(String, Profile)]) -> Result<Vec<String>, Fa
     Ok(stale)
 }
 
-/// The pages a release packs, each checked as `verify` checks its folder, refused where one is not
-/// or a folder of no profile lies beside them; the test profiles' gates are left out.
+/// What a release packs of the pages, under dist/wasm: each page's folder and its files, each
+/// checked as `verify` checks its folder; refused where one is not, or a folder of no profile lies
+/// beside them. The test profiles' gates are left out.
 pub(crate) fn verified_pages(root: &Path) -> Result<Vec<String>, Failure> {
     let all = profiles(root)?;
     let mut problems: Vec<String> = stale_pages(root, &all)?
         .into_iter()
         .map(|name| format!("dist/wasm/{name}: no profile names it"))
         .collect();
-    let mut pages = Vec::new();
+    let mut members = Vec::new();
     for (name, profile) in all.iter().filter(|(name, _)| !name.starts_with("test/")) {
         problems.extend(manifest_problems(root, name, profile)?);
-        pages.push(name.clone());
+        members.extend(page_members(name));
     }
     if problems.is_empty() {
-        Ok(pages)
+        Ok(members)
     } else {
         Err(Failure(problems.join("; ")))
     }
@@ -723,7 +754,13 @@ fn verify_profile(
     problems: &mut Vec<String>,
 ) -> Result<(), Failure> {
     let folder = root.join("dist/wasm").join(name);
-    problems.extend(manifest_problems(root, name, profile)?);
+    // A page whose folders or files are not what they should be is named and read no further
+    // (AUD-018-BLD003).
+    let found = manifest_problems(root, name, profile)?;
+    if !found.is_empty() {
+        problems.extend(found);
+        return Ok(());
+    }
     let glue = std::fs::read_to_string(folder.join("mnemocode.js"))?;
     if let Some(code) = network_code_in(&glue) {
         problems.push(format!("{name}: the glue holds network code ({code})"));
@@ -890,6 +927,37 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+        std::fs::remove_file(page.join("old.js")).unwrap();
+        // A link on the way to a page, or in place of one of its files, is named before anything
+        // is read through it (AUD-018-BLD003).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(&page, root.join("dist/wasm/edition/linked")).unwrap();
+            assert_eq!(
+                manifest_problems(&root, "edition/linked", &profile).unwrap(),
+                ["edition/linked: dist/wasm/edition/linked is a link or no folder"]
+            );
+            std::fs::remove_file(root.join("dist/wasm/edition/linked")).unwrap();
+            std::fs::rename(page.join(MANIFEST), root.join(MANIFEST)).unwrap();
+            symlink(root.join(MANIFEST), page.join(MANIFEST)).unwrap();
+            assert_eq!(
+                manifest_problems(&root, "edition/page", &profile).unwrap(),
+                ["edition/page: modules.json is not a regular file"]
+            );
+            std::fs::remove_file(page.join(MANIFEST)).unwrap();
+            std::fs::rename(root.join(MANIFEST), page.join(MANIFEST)).unwrap();
+        }
+        assert_eq!(
+            page_members("edition/page"),
+            [
+                "edition/page",
+                "edition/page/mnemocode.d.ts",
+                "edition/page/mnemocode.js",
+                "edition/page/mnemocode.wasm",
+                "edition/page/modules.json",
+            ]
         );
         std::fs::create_dir_all(root.join("dist/wasm/edition/gone")).unwrap();
         let all = vec![("edition/page".to_owned(), profile)];

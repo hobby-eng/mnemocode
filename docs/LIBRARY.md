@@ -86,7 +86,7 @@ cargo xtask wasm build multi-chain/key-derivation
 cargo xtask wasm build multi-chain/discovery-scanner
 ```
 
-Use the generated glue and its matching `.wasm` from the same build; do not mix versions. `cargo xtask release pages` packages every page profile but the test ones, each folder checked first as `wasm verify` checks its `modules.json`, and refuses a folder of a page no profile names. `cargo xtask wasm verify` checks the profiles, imports, glue and startup behaviour. Available binding modules are:
+Use the generated glue and its matching `.wasm` from the same build; do not mix versions. `cargo xtask release pages` packages every page profile but the test ones, each folder checked first as `wasm verify` checks its `modules.json`, and refuses a folder of a page no profile names, a link on the way to a page and a file that is not a regular one; the archive holds the folders and files checked, and its listing is compared with them. `cargo xtask wasm verify` checks the profiles, imports, glue and startup behaviour. Available binding modules are:
 
 | Feature              | Binding source    | Purpose                                              |
 | -------------------- | ----------------- | ---------------------------------------------------- |

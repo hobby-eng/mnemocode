@@ -190,11 +190,23 @@ pub(crate) fn pack_pages(root: &Path) -> Result<(), Failure> {
     let folder = root.join(RELEASE_FOLDER);
     fs::create_dir_all(&folder)?;
     for name in DISTRIBUTION_NOTICES {
-        fs::copy(root.join(name), root.join("dist/wasm").join(name))?;
+        // Made new, so that a link at the name is not written through, and checked as a file.
+        let copy = root.join("dist/wasm").join(name);
+        match fs::remove_file(&copy) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        fs::copy(root.join(name), &copy)?;
+        if !fs::symlink_metadata(&copy)?.is_file() {
+            return Err(Failure(format!("dist/wasm/{name} is not a regular file")));
+        }
     }
     let file = format!("release/{archive}");
+    // Only the members named, each checked: a folder adds none of what lies in it
+    // (AUD-018-BLD003).
     let mut arguments = vec![
         "--create",
+        "--no-recursion",
         "--sort=name",
         "--mtime=@0",
         "--owner=0",
@@ -212,6 +224,16 @@ pub(crate) fn pack_pages(root: &Path) -> Result<(), Failure> {
         .collect();
     arguments.extend(members.iter().map(String::as_str));
     run_tool(&root.join("dist"), "tar", &arguments)?;
+    let listed = output_of(&root.join("dist"), "tar", &["--list", "--file", &file])?;
+    let archived: Vec<&str> = listed
+        .lines()
+        .map(|member| member.trim_end_matches('/'))
+        .collect();
+    if archived != members {
+        return Err(Failure(format!(
+            "{archive} holds {archived:?}, not the members checked {members:?}"
+        )));
+    }
     let sum = checksum_line(&fs::read(folder.join(&archive))?, &archive);
     fs::write(folder.join(format!("{archive}.sha256")), sum)?;
     println!("Built {RELEASE_FOLDER}/{archive}");
