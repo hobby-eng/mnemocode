@@ -325,8 +325,22 @@ pub fn parse(text: &str) -> Result<Vec<Row>, LegendError> {
     if tokens.len() > MAX_ROWS {
         return Err(LegendError::TooManyRows);
     }
+    // The rows read before a refusal are wiped with it, as a whole legend's are where it ends
+    // (AUD-019-SEC001).
     let mut rows = Vec::with_capacity(tokens.len());
-    let first_named = fields(tokens[0]).map(|(_, thread, _)| thread.is_some());
+    let read = rows_into(&tokens, &mut rows);
+    if read.is_err() {
+        wipe_rows(&mut rows);
+    }
+    read.map(|()| rows)
+}
+
+/// The rows of `tokens` into `rows`, in order; refused at the first that is no row as the first is.
+fn rows_into(tokens: &[&str], rows: &mut Vec<Row>) -> Result<(), LegendError> {
+    let first_named = tokens
+        .first()
+        .and_then(|token| fields(token))
+        .map(|(_, thread, _)| thread.is_some());
     for (index, token) in tokens.iter().enumerate() {
         let place = index + 1;
         // Every row as the first is: with a DMC number, or every row without one.
@@ -351,7 +365,7 @@ pub fn parse(text: &str) -> Result<Vec<Row>, LegendError> {
         };
         rows.push(row);
     }
-    Ok(rows)
+    Ok(())
 }
 
 /// The digits that a row of `stitches` carries, as the number its count is divided by: 100 from

@@ -278,10 +278,15 @@ fn grey_pixels(bytes: &[u8]) -> Result<(SecretBytes, usize, usize), QrError> {
     Ok((grey, width, height))
 }
 
+/// The longest text a QR code holds: 7,089 digits, numeric mode at version 40, level L.
+const MOST_QR_TEXT: usize = 7089;
+
 /// The text of the first of `grids` that decodes; none where none does.
 fn first_text<G: rqrr::BitGrid>(grids: &[rqrr::Grid<G>]) -> Option<Result<SecretText, QrError>> {
     grids.iter().find_map(|grid| {
-        let mut bytes = Vec::new();
+        // Room for the longest text a QR code holds, so that the writer never grows it and leaves
+        // no part behind (AUD-019-SEC001).
+        let mut bytes = Vec::with_capacity(MOST_QR_TEXT);
         let decoded = grid.decode_to(&mut bytes);
         let text = decoded.ok().map(|_| {
             strict_utf8(&bytes, "The QR code")

@@ -396,9 +396,10 @@ fn wrapped_share(parts: &[String], start: usize) -> Option<(String, usize)> {
             continue;
         }
         for separator in [" ", ""] {
-            let text = lines.join(separator);
+            // A join that is no share is wiped as it goes (AUD-019-SEC001).
+            let mut text = zeroize::Zeroizing::new(lines.join(separator));
             if read_share(&text).is_ok() {
-                return Some((text, end + 1));
+                return Some((std::mem::take(&mut *text), end + 1));
             }
         }
     }
@@ -507,13 +508,18 @@ impl ShareInput {
     /// The parts of a share file or paste, empty lines left out and wrapped shares joined;
     /// unreadable parts stay in place. Refuses more parts than a set has shares.
     pub fn parts_of_text(text: &str) -> Result<Vec<String>, SetError> {
-        let parts: Vec<String> = without_byte_order_mark(text)
-            .split(separates_shares)
-            .map(|part| trim(part).to_owned())
-            .filter(|part| !part.is_empty())
-            .collect();
+        // The parts are copies of the shares' text: wiped where they end, also on a refusal; the
+        // shares joined from them are the caller's (AUD-019-SEC001).
+        let parts: zeroize::Zeroizing<Vec<String>> = zeroize::Zeroizing::new(
+            without_byte_order_mark(text)
+                .split(separates_shares)
+                .map(trim)
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        );
         if parts.is_empty() {
-            return Ok(parts);
+            return Ok(Vec::new());
         }
         // Bounds the work below: wrapped or not, the parts make no more shares than a set has.
         check_share_count(parts.len().div_ceil(MAX_WRAPPED_LINES))?;
