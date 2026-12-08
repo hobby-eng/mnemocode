@@ -619,21 +619,9 @@ fn collect_lines(tokens: TokenStream, lines: &mut BTreeSet<usize>) {
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     let mut index = 0;
     while let Some(tree) = trees.get(index) {
-        // A doc comment reaches the lexer as `#[doc = "…"]` (or `#![doc …]`): a comment.
-        if let TokenTree::Punct(punct) = tree
-            && punct.as_char() == '#'
-        {
-            let bang = matches!(trees.get(index + 1), Some(TokenTree::Punct(next)) if next.as_char() == '!');
-            let group = trees.get(index + if bang { 2 } else { 1 });
-            if let Some(TokenTree::Group(group)) = group
-                && group.delimiter() == Delimiter::Bracket
-                && matches!(group.stream().into_iter().next(), Some(TokenTree::Ident(ident)) if ident == "doc")
-                && group.span().start().line == punct.span().start().line
-                && is_doc_comment(group)
-            {
-                index += if bang { 3 } else { 2 };
-                continue;
-            }
+        if let Some(skipped) = doc_comment_at(&trees, index) {
+            index += skipped;
+            continue;
         }
         match tree {
             TokenTree::Group(group) => {
@@ -654,6 +642,28 @@ fn collect_lines(tokens: TokenStream, lines: &mut BTreeSet<usize>) {
 
 /// Whether a `doc` attribute was a comment (`///`, `//!`, `/** */`) rather than written out: the
 /// lexer gives a comment's attribute the comment's own span, which starts with a slash.
+/// How many of `trees` from `index` on a doc comment takes, as the lexer gives it: `#[doc = "…"]`
+/// for an outer one, `#![doc = "…"]` for an inner one; none where they are not one.
+pub(crate) fn doc_comment_at(trees: &[TokenTree], index: usize) -> Option<usize> {
+    let Some(TokenTree::Punct(punct)) = trees.get(index) else {
+        return None;
+    };
+    if punct.as_char() != '#' {
+        return None;
+    }
+    let bang =
+        matches!(trees.get(index + 1), Some(TokenTree::Punct(next)) if next.as_char() == '!');
+    let group = trees.get(index + if bang { 2 } else { 1 });
+    let Some(TokenTree::Group(group)) = group else {
+        return None;
+    };
+    (group.delimiter() == Delimiter::Bracket
+        && matches!(group.stream().into_iter().next(), Some(TokenTree::Ident(ident)) if ident == "doc")
+        && group.span().start().line == punct.span().start().line
+        && is_doc_comment(group))
+    .then_some(if bang { 3 } else { 2 })
+}
+
 fn is_doc_comment(group: &proc_macro2::Group) -> bool {
     group
         .span()

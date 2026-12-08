@@ -112,14 +112,6 @@ fn marker_lines(text: &str, literals: &[(LineColumn, LineColumn)]) -> BTreeSet<u
     marked
 }
 
-/// Whether `tree` and `next` are a doc comment as the lexer gives it: `#` and its bracket group.
-fn is_doc(tree: &TokenTree, next: Option<&TokenTree>) -> bool {
-    matches!((tree, next), (TokenTree::Punct(punct), Some(TokenTree::Group(group)))
-        if punct.as_char() == '#'
-            && group.delimiter() == Delimiter::Bracket
-            && matches!(group.stream().into_iter().next(), Some(TokenTree::Ident(ident)) if ident == "doc"))
-}
-
 /// The tokens of `stream` into `tokens`, each group's delimiters as tokens of their own, doc
 /// comments left out; where each literal begins and ends into `literals`.
 fn flatten(
@@ -130,9 +122,10 @@ fn flatten(
     let trees: Vec<TokenTree> = stream.into_iter().collect();
     let mut index = 0;
     while let Some(tree) = trees.get(index) {
-        // A doc comment reaches the lexer as an attribute: a comment, never code.
-        if is_doc(tree, trees.get(index + 1)) {
-            index += 2;
+        // A doc comment reaches the lexer as an attribute, outer or inner: a comment, never code, as
+        // the Rust source gate takes it (AUD-019-BLD001).
+        if let Some(skipped) = crate::rust_source::doc_comment_at(&trees, index) {
+            index += skipped;
             continue;
         }
         match tree {
@@ -428,6 +421,12 @@ fn self_test() -> Result<(), Failure> {
     )?;
     let doc = format!("/// {}\nfn a() {{}}\n", "word ".repeat(80));
     must("doc comments", 0, &[("a.rs", doc.clone()), ("b.rs", doc)])?;
+    let inner = format!("//! {}\nfn a() {{}}\n", "word ".repeat(80));
+    must(
+        "inner doc comments",
+        0,
+        &[("a.rs", inner.clone()), ("b.rs", inner)],
+    )?;
     report(
         &failed,
         "copies: the self-test failed",
