@@ -81,7 +81,15 @@ impl ShareFormat {
         let units: zeroize::Zeroizing<Vec<String>> =
             zeroize::Zeroizing::new(values.iter().map(|&value| self.unit_text(value)).collect());
         match self {
-            Self::Ur => format!("{UR_PREFIX}{}", units.concat()),
+            // Written at its full size, so that no joined copy is left behind.
+            Self::Ur => {
+                let mut text = String::with_capacity(
+                    UR_PREFIX.len() + units.iter().map(String::len).sum::<usize>(),
+                );
+                text.push_str(UR_PREFIX);
+                units.iter().for_each(|unit| text.push_str(unit));
+                text
+            }
             Self::ColorsUnicode => units.concat(),
             _ => units.join(" "),
         }

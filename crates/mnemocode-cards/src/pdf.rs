@@ -16,7 +16,7 @@ use pdf_writer::types::{BlendMode as PdfBlend, CidFontType, FontFlags, SystemInf
 use pdf_writer::writers::Catalog;
 use pdf_writer::{Chunk, Content, Filter, Name, Rect, Ref, Str};
 use subsetter::GlyphRemapper;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::scene::{Blend, Page, Path, Picture, Pixels, Segment, Step, UiFont};
 
@@ -84,18 +84,41 @@ fn deflated(data: &[u8]) -> Vec<u8> {
     compress_to_vec_zlib(data, DEFLATE_LEVEL)
 }
 
-/// The sink of a file, with how far it has come and where each object lies.
+/// The sink of a file, with how far it has come and where each object lies, and whether a write
+/// failed: then every later one fails too, as the places it keeps are wrong (AUD-023-API001).
 struct Output<W> {
     sink: W,
     length: usize,
     objects: Vec<(i32, usize)>,
+    failed: bool,
 }
 
 impl<W: Write> Output<W> {
     fn write(&mut self, bytes: &[u8]) -> Result<(), PdfError> {
-        self.sink.write_all(bytes)?;
+        if self.failed {
+            return Err(PdfError::Write(io::Error::other(
+                "an earlier write of this PDF failed",
+            )));
+        }
+        self.sink
+            .write_all(bytes)
+            .inspect_err(|_| self.failed = true)?;
         self.length += bytes.len();
         Ok(())
+    }
+
+    /// Writes the stream object `id` of `data`, with `dictionary`'s entries, straight to the sink:
+    /// no copy of secret data is kept on the way, as a chunk's would be (AUD-022-SEC001).
+    fn stream(&mut self, id: Ref, dictionary: &str, data: &[u8]) -> Result<(), PdfError> {
+        self.objects.push((id.get(), self.length));
+        let head = format!(
+            "{} 0 obj\n<<{dictionary} /Length {}>>\nstream\n",
+            id.get(),
+            data.len()
+        );
+        self.write(head.as_bytes())?;
+        self.write(data)?;
+        self.write(b"\nendstream\nendobj\n\n")
     }
 
     /// Writes the object `id` that `fill` makes.
@@ -439,6 +462,7 @@ impl<W: Write> PdfPages<W> {
             sink,
             length: 0,
             objects: Vec::new(),
+            failed: false,
         };
         output.write(FILE_HEADER)?;
         let mut ids = Ids(0);
@@ -479,9 +503,8 @@ impl<W: Write> PdfPages<W> {
             Some((application, data)) => {
                 let id = self.ids.next();
                 let compressed = SecretBytes::large("a page's private data", deflated(data));
-                self.output.object(id, |chunk| {
-                    chunk.stream(id, &compressed).filter(Filter::FlateDecode);
-                })?;
+                self.output
+                    .stream(id, "/Filter /FlateDecode", &compressed)?;
                 Some((application, id))
             }
             None => None,
@@ -491,14 +514,13 @@ impl<W: Write> PdfPages<W> {
             Some(kept) => {
                 let id = self.ids.next();
                 let packet = crate::printed::xmp(kept);
-                self.output.object(id, |chunk| {
-                    chunk.metadata(id, packet.as_bytes());
-                })?;
+                self.output
+                    .stream(id, "/Type /Metadata /Subtype /XML", packet.as_bytes())?;
                 Some(id)
             }
             None => None,
         };
-        let content = page_content(
+        let mut content = page_content(
             &mut self.output,
             &mut self.ids,
             page,
@@ -506,12 +528,11 @@ impl<W: Write> PdfPages<W> {
             &mut self.drawn,
         )?;
         let (page_id, content_id) = (self.ids.next(), self.ids.next());
-        let compressed = deflated(&content.bytes);
-        self.output.object(content_id, |chunk| {
-            chunk
-                .stream(content_id, &compressed)
-                .filter(Filter::FlateDecode);
-        })?;
+        // What the page draws, its codes among it, wiped once written.
+        let compressed = Zeroizing::new(deflated(&content.bytes));
+        content.bytes.zeroize();
+        self.output
+            .stream(content_id, "/Filter /FlateDecode", &compressed)?;
         self.kids.push(page_id);
         let (tree, font, shared) = (self.tree, self.font, &self.shared);
         self.output.object(page_id, |chunk| {
@@ -690,6 +711,38 @@ impl WipingBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sink that refuses its first write and takes the rest.
+    struct RefusesOnce(bool);
+
+    impl Write for RefusesOnce {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.0 {
+                return Ok(bytes.len());
+            }
+            self.0 = true;
+            Err(io::Error::other("full"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// After a write fails every later one fails, though the sink would take it: the places kept
+    /// of the objects would be wrong (AUD-023-API001).
+    #[test]
+    fn a_failed_write_ends_the_file() {
+        let mut output = Output {
+            sink: RefusesOnce(false),
+            length: 0,
+            objects: Vec::new(),
+            failed: false,
+        };
+        assert!(output.write(b"%PDF-1.7\n").is_err());
+        assert!(output.write(b"1 0 obj").is_err());
+        assert_eq!(output.length, 0);
+    }
 
     /// The buffer of an in-memory PDF keeps every byte as it grows, from a room of none.
     #[test]

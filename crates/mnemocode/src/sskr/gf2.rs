@@ -4,17 +4,26 @@
 
 use std::fmt;
 
+use zeroize::Zeroize;
+
 /// The bits of one word of a vector.
 const WORD_BITS: usize = 64;
 
 /// A bit vector of any length, bit i its coordinate i; part of a share's secret where it holds
-/// unit values, so its `Debug` shows nothing and the zeroing allocator wipes its words when freed.
+/// unit values, so its `Debug` shows nothing and its words are wiped when it is dropped or grows
+/// (AUD-020-SEC001).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Bits(Vec<u64>);
 
 impl fmt::Debug for Bits {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         crate::secret::redacted(f, "bits")
+    }
+}
+
+impl Drop for Bits {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 
@@ -66,20 +75,27 @@ impl Bits {
             .is_some_and(|word| word >> (bit % WORD_BITS) & 1 == 1)
     }
 
+    /// Makes room for `words` words, the new ones zero: into a larger buffer, the old one wiped.
+    fn grow(&mut self, words: usize) {
+        if self.0.len() >= words {
+            return;
+        }
+        let mut larger = Vec::with_capacity(words.max(self.0.capacity() * 2));
+        larger.extend_from_slice(&self.0);
+        larger.resize(words, 0);
+        std::mem::replace(&mut self.0, larger).zeroize();
+    }
+
     /// Sets bit `bit`.
     pub(crate) fn set(&mut self, bit: usize) {
         let word = bit / WORD_BITS;
-        if self.0.len() <= word {
-            self.0.resize(word + 1, 0);
-        }
+        self.grow(word + 1);
         self.0[word] |= 1 << (bit % WORD_BITS);
     }
 
     /// Flips every bit that `other` sets.
     pub(crate) fn xor_assign(&mut self, other: &Self) {
-        if self.0.len() < other.0.len() {
-            self.0.resize(other.0.len(), 0);
-        }
+        self.grow(other.0.len());
         for (word, &flip) in self.0.iter_mut().zip(&other.0) {
             *word ^= flip;
         }
@@ -124,9 +140,7 @@ impl Bits {
     /// Bits set in either.
     pub(crate) fn or(&self, other: &Self) -> Self {
         let mut either = self.clone();
-        if either.0.len() < other.0.len() {
-            either.0.resize(other.0.len(), 0);
-        }
+        either.grow(other.0.len());
         for (word, &more) in either.0.iter_mut().zip(&other.0) {
             *word |= more;
         }

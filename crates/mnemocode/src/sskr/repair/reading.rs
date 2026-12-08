@@ -263,7 +263,7 @@ impl MarkedReading {
             .iter()
             .map(|&index| FilledElement {
                 position: index + 1,
-                value: SecretText::copy_of("a filled element", &format.unit_text(values[index])),
+                value: SecretText::take("a filled element", format.unit_text(values[index])),
             })
             .collect();
         Some(SetShare {
