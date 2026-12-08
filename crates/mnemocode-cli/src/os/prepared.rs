@@ -42,10 +42,15 @@ impl Granted {
     }
 }
 
-/// Makes the new folder `path`, private, for the isolation to grant.
+/// Makes the new folder `path`, private, for the isolation to grant. One left by a refusal after it
+/// was made counts against the bound (AUD-022-SEC004).
 #[cfg(unix)]
 fn make(path: &Path) -> io::Result<Granted> {
-    secret_protection_core::WritableFolder::create(path)
+    secret_protection_core::WritableFolder::create(path).inspect_err(|error| {
+        if error.kind() != io::ErrorKind::AlreadyExists && path.is_dir() {
+            charge_left(path);
+        }
+    })
 }
 
 /// Makes the new folder `path`, with the access list of the folder above, labelled low integrity
@@ -152,13 +157,17 @@ pub(super) fn make_above(
 
 /// Counts `path`, made and left after a refusal, against the bounds, as it stays on the disk
 /// (AUD-022-SEC004).
-fn charge_left(path: &Path) {
-    let mut above = above();
-    above.made += 1;
-    above.bytes = above.bytes.saturating_add(path.as_os_str().len());
+pub(super) fn charge_left(path: &Path) {
+    above().charge(path);
 }
 
 impl Above {
+    /// Counts `path`, made.
+    fn charge(&mut self, path: &Path) {
+        self.made += 1;
+        self.bytes = self.bytes.saturating_add(path.as_os_str().len());
+    }
+
     /// Makes `path` with `make` where it fits beside `made` records of `bytes`, and counts it.
     fn made_within(
         &mut self,
@@ -172,8 +181,7 @@ impl Above {
             return Err(io::Error::other(FileError::TooManyMade));
         }
         make(path)?;
-        self.made += 1;
-        self.bytes = self.bytes.saturating_add(more);
+        self.charge(path);
         Ok(())
     }
 }
@@ -617,6 +625,14 @@ mod tests {
         assert!(has_room(0, MOST_MADE_PATH_BYTES - 100, 100));
         assert!(!has_room(0, MOST_MADE_PATH_BYTES - 99, 100));
         assert!(!has_room(0, usize::MAX, 1));
+    }
+
+    /// What is made and left counts as much as what is made and kept (AUD-022-SEC004).
+    #[test]
+    fn what_is_left_counts_as_made() {
+        let mut above = Above::default();
+        above.charge(Path::new("/out/qr"));
+        assert_eq!((above.made, above.bytes), (1, 7));
     }
 
     /// Each folder made above an output counts, and the one past the bound is refused before it is
