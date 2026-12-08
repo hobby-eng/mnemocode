@@ -73,6 +73,8 @@ pub(crate) enum CardsError {
     Several(String),
     /// They hold nothing of the kind asked for, named.
     NoneOfKind(&'static str),
+    /// A picture named on its own that holds no backup or share.
+    PictureHoldsNothing,
 }
 
 impl std::fmt::Display for CardsError {
@@ -88,6 +90,10 @@ impl std::fmt::Display for CardsError {
                 f,
                 "These files hold no {kind}: give another folder, or --find another kind."
             ),
+            Self::PictureHoldsNothing => write!(
+                f,
+                "This picture holds no backup or share that MnemoCode reads: no cards, and no QR code that holds one, as a blank QR code holds nothing."
+            ),
         }
     }
 }
@@ -101,6 +107,7 @@ impl Refusal for CardsError {
             Self::Incomplete(_) => "cli.card-files.incomplete",
             Self::Several(_) => "cli.card-files.several",
             Self::NoneOfKind(_) => "cli.card-files.none-of-kind",
+            Self::PictureHoldsNothing => "cli.card-files.picture-holds-nothing",
         }
     }
 }
@@ -109,6 +116,15 @@ impl From<InputError> for CardsError {
     fn from(error: InputError) -> Self {
         Self::File(Box::new(error))
     }
+}
+
+/// Whether the file at `path` starts as a PNG or a JPEG.
+fn is_picture(path: &Path) -> bool {
+    local_resolved(path).is_ok_and(|resolved| {
+        STARTS[1..]
+            .iter()
+            .any(|start| os::file_starts_with(&resolved, start))
+    })
 }
 
 /// Takes in the file at `path`, read only where it starts as a PDF, a PNG or a JPEG.
@@ -380,6 +396,11 @@ fn read(
     }
     let complete: Vec<&Item> = items.iter().filter(|item| item.trouble.is_none()).collect();
     match (items.len(), complete.as_slice()) {
+        // A picture named on its own that holds nothing is refused here, not read as text: a PDF
+        // goes on, as a pattern's legend gives its own refusal (AUD-019-FUN004).
+        (0, _) if local_folder(path).is_none() && is_picture(path) => {
+            Err(Ended::Refused(CardsError::PictureHoldsNothing))
+        }
         (0, _) => Ok(None),
         // One of the kind asked for is taken at once; one of another kind is offered, as the list
         // below offers several, and taken only when the person chooses it.
