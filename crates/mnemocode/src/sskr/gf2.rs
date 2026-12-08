@@ -80,10 +80,14 @@ impl Bits {
         if self.0.len() >= words {
             return;
         }
-        let mut larger = Vec::with_capacity(words.max(self.0.capacity() * 2));
-        larger.extend_from_slice(&self.0);
-        larger.resize(words, 0);
-        std::mem::replace(&mut self.0, larger).zeroize();
+        // Moved only when its room is short, into twice as much, so that growing a word at a time
+        // stays linear.
+        if self.0.capacity() < words {
+            let mut larger = Vec::with_capacity(words.max(self.0.capacity() * 2));
+            larger.extend_from_slice(&self.0);
+            std::mem::replace(&mut self.0, larger).zeroize();
+        }
+        self.0.resize(words, 0);
     }
 
     /// Sets bit `bit`.
@@ -297,6 +301,18 @@ pub(crate) fn linearize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A vector grown a bit at a time keeps a room of at most twice its words (CORE-53 review).
+    #[test]
+    fn growing_a_word_at_a_time_stays_linear() {
+        let mut bits = Bits::zero();
+        for bit in 0..64 * 64 {
+            bits.set(bit);
+        }
+        assert_eq!(bits.0.len(), 64);
+        assert!(bits.0.capacity() <= 128, "{}", bits.0.capacity());
+        assert_eq!(bits.top_bit(), Some(64 * 64 - 1));
+    }
 
     #[test]
     fn bits_move_and_combine() {
