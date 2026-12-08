@@ -269,7 +269,8 @@ impl UnmaskSearch {
             )?);
             return Ok(());
         }
-        let known: Vec<Date> = dates.known().iter().collect();
+        let known: zeroize::Zeroizing<Vec<Date>> =
+            zeroize::Zeroizing::new(dates.known().iter().collect());
         // The Original Seedshift's phrase may give two: the last word Encode named picks one,
         // otherwise each is checked.
         // A word that does not fit this set's last word rules out this set, not the others.

@@ -244,7 +244,7 @@ impl RestoredShares {
     /// Whether undoing `mode` with `dates` gives `phrase`.
     fn unmasks_to(&self, phrase: &Phrase, mode: Mode, dates: &Dates) -> Result<bool, CheckError> {
         let masked = Backup::read(self.phrase.text().as_str(), Form::English, mode)?;
-        let all: Vec<Date> = dates.iter().collect();
+        let all: zeroize::Zeroizing<Vec<Date>> = zeroize::Zeroizing::new(dates.iter().collect());
         Ok(masked
             .candidates(&all)?
             .iter()
@@ -386,7 +386,7 @@ fn held_phrase(original: &ShareOriginal) -> Result<Option<Phrase>, ShareCheckErr
     let Some(dates) = &original.dates else {
         return Ok(None);
     };
-    let all: Vec<Date> = dates.iter().collect();
+    let all: zeroize::Zeroizing<Vec<Date>> = zeroize::Zeroizing::new(dates.iter().collect());
     let masked = original
         .mode
         .encode(&original.phrase, &all)
