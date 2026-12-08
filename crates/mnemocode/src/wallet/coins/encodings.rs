@@ -149,8 +149,9 @@ pub fn keccak_account(public_key: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// `account` as EIP-55 writes it: the hexadecimal digits from 8 of Keccak-256 of the lower-case
-/// digits in capitals.
-pub fn eip55(account: &[u8]) -> String {
+/// digits in capitals. An account is 20 bytes, so that each digit has its digit of the hash
+/// (AUD-019-API002).
+pub fn eip55(account: &[u8; HASH160_BYTES]) -> String {
     let lower: String = account.iter().map(|byte| format!("{byte:02x}")).collect();
     let hash = Keccak256::digest(lower.as_bytes());
     lower
@@ -229,9 +230,8 @@ mod tests {
 
     #[test]
     fn eip55_capitalises_by_the_hash() {
-        let account: Vec<u8> = (0..20)
-            .map(|at| u8::try_from(at * 7).unwrap_or(0))
-            .collect();
+        let account: [u8; HASH160_BYTES] =
+            std::array::from_fn(|at| u8::try_from(at * 7).unwrap_or(0));
         let written = eip55(&account);
         assert_eq!(
             written.to_ascii_lowercase(),

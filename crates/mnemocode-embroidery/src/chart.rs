@@ -262,8 +262,13 @@ fn key_page(hidden: &Hidden, font: &UiFont, fabric: Fabric, accent: Rgb) -> Page
     );
     page.line(from, to, accent, 0.5, 1.0);
     let shade = tint(accent, 0.07);
-    let per_skein =
-        STITCHES_PER_SKEIN * fabric.count() * SKEIN_STRANDS / (SKEIN_COUNT * fabric.strands());
+    // At least one, and without overflow: the public type admits a fabric of no stitches, or of
+    // more than any, which would divide by nothing (AUD-019-API002).
+    let per_skein = (STITCHES_PER_SKEIN
+        .saturating_mul(fabric.count())
+        .saturating_mul(SKEIN_STRANDS)
+        / (SKEIN_COUNT * fabric.strands()))
+    .max(1);
     for (i, (row, thread)) in rows.iter().zip(hidden.row_threads()).enumerate() {
         let top = ROWS_TOP + pitch * i as f64;
         if i % 2 == 1 {
@@ -489,6 +494,8 @@ mod tests {
         let pdf = chart(&hidden, crate::fabric::DEFAULT_FABRIC).unwrap();
         let line = legend::line(hidden.rows()).unwrap();
         assert_eq!(legend_of_pdf(&pdf).unwrap().as_str(), line.as_str());
+        // A fabric of no stitches, which the public type admits, still draws (AUD-019-API002).
+        assert!(chart(&hidden, crate::fabric::Fabric::Aida(0)).is_ok());
         assert!(legend_of_pdf(b"%PDF-1.7 nothing").is_none());
     }
 

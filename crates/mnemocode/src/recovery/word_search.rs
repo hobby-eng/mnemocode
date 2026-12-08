@@ -310,6 +310,7 @@ impl WordCandidateSearch {
         wallet: Option<Rc<WalletCheck>>,
         limits: WordLimits,
     ) -> Result<Self, WordSearchError> {
+        search.check().map_err(WordSearchError::Place)?;
         check_searchable(search.combinations(), NARROW_WORD_SEARCH)
             .map_err(WordSearchError::Place)?;
         let max_shown = kept_count(limits.max_shown, MAX_SHOWN_CANDIDATES, "maxShown", 0)
@@ -597,5 +598,29 @@ mod tests {
         let found = search.count;
         assert!(found > 0 && count > 0);
         assert_eq!(search.shown[0].places.len(), 1);
+    }
+
+    /// A search built by hand that its readers would not make is refused before it runs: a place
+    /// without a word, a word number past the list, a mark past the places, places of no phrase's
+    /// length (AUD-019-API002).
+    #[test]
+    fn a_search_its_readers_would_not_make_is_refused() {
+        let places = |place: Vec<u16>| {
+            let mut all = vec![Indexes::new(vec![1]); 12];
+            all[3] = Indexes::new(place);
+            all
+        };
+        for search in [
+            WordSearch::UnknownWords(places(Vec::new()), vec![3]),
+            WordSearch::UnknownWords(places(vec![2048]), vec![3]),
+            WordSearch::UnknownWords(places(vec![1, 2]), vec![12]),
+            WordSearch::UnknownWords(vec![Indexes::new(vec![1, 2]); 5], vec![0]),
+            WordSearch::MissingWord(Indexes::new(vec![1; 12])),
+        ] {
+            assert!(matches!(
+                WordCandidateSearch::new(search, None, WordLimits::default()),
+                Err(WordSearchError::Place(PlaceError::PlaceCount))
+            ));
+        }
     }
 }

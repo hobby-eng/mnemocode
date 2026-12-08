@@ -222,6 +222,35 @@ impl WordSearch {
         }
     }
 
+    /// Refuses a search that its readers would not make, as one built by hand may be: places of no
+    /// phrase's length, a place without a word, a word number past the list, or a mark past the
+    /// places (AUD-019-API002).
+    pub(crate) fn check(&self) -> Result<(), PlaceError> {
+        let words = |indexes: &Indexes| {
+            indexes
+                .as_slice()
+                .iter()
+                .all(|&index| usize::from(index) < DICTIONARY_SIZE)
+        };
+        let fits = match self {
+            Self::UnknownWords(places, marked) => {
+                is_word_count(places.len())
+                    && places
+                        .iter()
+                        .all(|place| !place.as_slice().is_empty() && words(place))
+                    && marked.iter().all(|&at| at < places.len())
+            }
+            Self::MissingWord(written) => {
+                is_word_count(written.as_slice().len() + 1) && words(written)
+            }
+        };
+        if fits {
+            Ok(())
+        } else {
+            Err(PlaceError::PlaceCount)
+        }
+    }
+
     /// The places, from 0, written as a mark, which the search fills; none for a missing word,
     /// whose place each candidate has on its own.
     pub fn unknown_places(&self) -> Vec<usize> {
