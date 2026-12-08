@@ -13,6 +13,10 @@ use crate::repository::{read, sha256};
 use crate::wasm::remapped_rustflags;
 use crate::{Failure, output_of, run_tool};
 
+mod rebuild;
+
+pub(crate) use rebuild::reproducible;
+
 /// Where the files of a release are written.
 pub(crate) const RELEASE_FOLDER: &str = "dist/release";
 /// The Rust triples of the canonical container and the name of each in a file of a release.
@@ -208,54 +212,6 @@ pub(crate) fn pack_pages(root: &Path) -> Result<(), Failure> {
     let sum = checksum_line(&fs::read(folder.join(&archive))?, &archive);
     fs::write(folder.join(format!("{archive}.sha256")), sum)?;
     println!("Built {RELEASE_FOLDER}/{archive}");
-    Ok(())
-}
-
-/// Rebuilds the canonical files in the pinned container, without Docker's cache, and compares them
-/// byte for byte with those of the release folder.
-pub(crate) fn reproducible(root: &Path) -> Result<(), Failure> {
-    let rebuilt = root.join("dist/rebuilt");
-    if rebuilt.exists() {
-        fs::remove_dir_all(&rebuilt)?;
-    }
-    run_tool(
-        root,
-        "docker",
-        &[
-            "buildx",
-            "build",
-            "--no-cache",
-            "--platform",
-            "linux/amd64",
-            "--target",
-            "artifacts",
-            "--output",
-            "type=local,dest=dist/rebuilt",
-            "-f",
-            "packaging/Dockerfile.reproducible",
-            ".",
-        ],
-    )?;
-    let release = root.join(RELEASE_FOLDER);
-    let mut compared = 0;
-    for entry in fs::read_dir(rebuilt.join("release"))? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        // The checksum of one job, which SHA256SUMS takes over: a release holds no such file.
-        if name.ends_with(".sha256") {
-            continue;
-        }
-        let published = fs::read(release.join(&name))
-            .map_err(|_| Failure(format!("{name} is not in {RELEASE_FOLDER}/.")))?;
-        if fs::read(entry.path())? != published {
-            return Err(Failure(format!("{name} differs from the canonical build.")));
-        }
-        compared += 1;
-    }
-    if compared == 0 {
-        return Err(Failure("The container built nothing.".to_owned()));
-    }
-    println!("{compared} files equal, byte for byte.");
     Ok(())
 }
 
