@@ -66,13 +66,26 @@ fn windows_quoted(argument: &str) -> String {
     format!("\"{argument}\"")
 }
 
+/// `argument` without the backslashes it ends with, where it has a space and is no drive's root:
+/// the same folder, which Windows PowerShell 5.1 would otherwise pass in double quotes that the
+/// last backslash escapes, so that the program read a quote at its end (AUD-017 review).
+fn folder_without_end_separator(argument: &str) -> &str {
+    let trimmed = argument.trim_end_matches('\\');
+    if argument.contains(char::is_whitespace) && trimmed.len() > 2 && trimmed.len() < argument.len()
+    {
+        trimmed
+    } else {
+        argument
+    }
+}
+
 /// The command of MnemoCode with the arguments `run`, as it would be typed.
 fn typed_command(run: &[String], windows: bool) -> String {
     let quoted = run.iter().map(|argument| {
         if is_plain(argument, windows) {
             argument.clone()
         } else if windows {
-            windows_quoted(argument)
+            windows_quoted(folder_without_end_separator(argument))
         } else {
             posix_quoted(argument)
         }
@@ -86,6 +99,16 @@ fn typed_command(run: &[String], windows: bool) -> String {
 /// wraps the literal command.
 pub(super) fn command_display(run: &[String]) -> String {
     format!("{COMMAND_INDENT}{}", typed_command(run, cfg!(windows)))
+}
+
+/// The words above the typed command. On Windows they name PowerShell, whose quoting the line
+/// takes where cmd.exe would read an argument otherwise (AUD-017-UI001).
+pub(super) fn same_as_label(windows: bool) -> &'static str {
+    if windows {
+        "The same as, in PowerShell:"
+    } else {
+        "The same as:"
+    }
 }
 
 #[cfg(test)]
@@ -124,9 +147,63 @@ mod tests {
         assert_eq!(typed(&["a$b"], true), "mnemocode 'a$b'");
         assert_eq!(typed(&["it's $"], true), "mnemocode 'it''s $'");
         assert_eq!(typed(&["folder\\"], true), "mnemocode 'folder\\'");
+        assert_eq!(typed(&["100%"], true), "mnemocode '100%'");
+        assert_eq!(
+            typed(&["C:\\My Backups\\", "D:\\"], true),
+            "mnemocode \"C:\\My Backups\" 'D:\\'"
+        );
         assert_eq!(
             typed(&["4E00", "007", "42", "0"], true),
             "mnemocode \"4E00\" \"007\" 42 0"
         );
+        assert_eq!(same_as_label(true), "The same as, in PowerShell:");
+        assert_eq!(same_as_label(false), "The same as:");
+    }
+
+    /// PowerShell, run on the line as the menu shows it, starts a native program, git, with each
+    /// argument as it was: a path with spaces, one that ends with a backslash, shown without it as
+    /// the same folder, an apostrophe, a dollar, a percent, a backtick, a number it would read
+    /// otherwise. `powershell` is Windows PowerShell 5.1, whose passing of native arguments is the
+    /// oldest (AUD-017-UI001).
+    #[cfg(windows)]
+    #[test]
+    fn powershell_passes_each_argument_as_it_was() {
+        #![expect(
+            clippy::disallowed_methods,
+            clippy::disallowed_types,
+            reason = "the test writes a script of its own and runs PowerShell on it"
+        )]
+        let arguments = [
+            ("C:\\my cards\\a.pdf", "C:\\my cards\\a.pdf"),
+            ("C:\\My Backups\\", "C:\\My Backups"),
+            ("folder\\", "folder\\"),
+            ("it's $HOME", "it's $HOME"),
+            ("100%", "100%"),
+            ("a`b", "a`b"),
+            ("4E00", "4E00"),
+        ];
+        let line = typed(&arguments.map(|(given, _)| given), true);
+        // git prints each argument it got, single-quoted as a POSIX shell would read it.
+        let script = line.replacen("mnemocode", "git rev-parse --sq-quote", 1);
+        let path = std::env::temp_dir().join(format!("mnemocode-typed-{}.ps1", std::process::id()));
+        std::fs::write(&path, script).unwrap();
+        let output = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let _removed = std::fs::remove_file(&path);
+        let expected: String = arguments
+            .iter()
+            .map(|(_, got)| format!(" '{}'", got.replace('\'', "'\\''")))
+            .collect();
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(shown.trim_end(), expected, "{line}");
     }
 }
