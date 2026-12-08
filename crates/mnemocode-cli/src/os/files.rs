@@ -387,9 +387,9 @@ pub(crate) fn read_bounded(
     Ok(exact)
 }
 
-/// The staging folders not yet removed, and the output folders being filled with the identity
-/// each was made with; an exit at once removes them ([`remove_left`]).
-static TEMPORARY: Mutex<Vec<(PathBuf, Option<Identity>)>> = Mutex::new(Vec::new());
+/// The staging folders and files not yet removed, and the output folders being filled, each with
+/// the identity it was made with, noted once made; an exit at once removes them ([`remove_left`]).
+static TEMPORARY: Mutex<Vec<(PathBuf, Identity)>> = Mutex::new(Vec::new());
 
 /// What this program made, each path with the identity it was made with.
 type MadeHere = Vec<(PathBuf, Option<Identity>)>;
@@ -399,13 +399,13 @@ type MadeHere = Vec<(PathBuf, Option<Identity>)>;
 /// (AUD-012-FUN004).
 static FILLING: Mutex<Option<(PathBuf, MadeHere)>> = Mutex::new(None);
 
-/// Records `path`, just made, where it lies in the folder being filled.
-fn made_while_filling(path: &Path) {
+/// Records `path`, just made with the identity `made`, where it lies in the folder being filled.
+fn made_while_filling(path: &Path, made: Option<Identity>) {
     if let Ok(mut filling) = FILLING.lock()
-        && let Some((folder, made)) = filling.as_mut()
+        && let Some((folder, list)) = filling.as_mut()
         && path.parent() == Some(folder.as_path())
     {
-        made.push((path.to_path_buf(), identity_of(path)));
+        list.push((path.to_path_buf(), made));
     }
 }
 
@@ -455,10 +455,37 @@ pub(super) fn identity_of(path: &Path) -> Option<Identity> {
     }
 }
 
-fn note(path: &Path, identity: Option<Identity>) {
-    if let Ok(mut temporary) = TEMPORARY.lock() {
-        temporary.push((path.to_path_buf(), identity));
+/// The [`Identity`] of the file `file` holds, read through its handle: the one made, whatever its
+/// name holds now (AUD-018-SEC002).
+pub(super) fn identity_of_file(file: &File) -> Option<Identity> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata().ok()?;
+        Some(Identity(metadata.dev(), u128::from(metadata.ino())))
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        let (volume, id) = super::windows::file_id(file.as_handle())?;
+        Some(Identity(volume, id))
+    }
+}
+
+/// Records `path`, made with the identity `made`, for [`remove_left`]: noted only once it is made.
+fn note(path: &Path, made: Identity) {
+    if let Ok(mut temporary) = TEMPORARY.lock() {
+        temporary.push((path.to_path_buf(), made));
+    }
+}
+
+/// The identity `path` was noted with.
+fn noted(path: &Path) -> Option<Identity> {
+    let temporary = TEMPORARY.lock().ok()?;
+    temporary
+        .iter()
+        .find(|(noted, _)| noted == path)
+        .map(|(_, made)| *made)
 }
 
 fn forget(path: &Path) {
@@ -477,17 +504,13 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
     };
     let mut left = Vec::new();
     for (folder, made) in temporary.drain(..) {
-        // A folder is noted with the identity it was made with; only a staged file's name, noted
-        // before the save makes it, has none, and may hold a copy of the result. A folder that can
-        // no longer be told from another is left and named, as it may hold a copy too.
-        let removable = match made {
-            None => true,
-            Some(made) => match identity_of(&folder) {
-                Some(now) if now == made => true,
-                // Another's, made at its name since: left alone.
-                Some(_) => continue,
-                None => false,
-            },
+        // Each is noted, once made, with the identity it was made with. One that can no longer be
+        // told from another is left and named, as it may hold a copy of the result.
+        let removable = match identity_of(&folder) {
+            Some(now) if now == made => true,
+            // Another's, made at its name since: left alone.
+            Some(_) => continue,
+            None => false,
         };
         if (!removable || remove_any(&folder).is_err()) && folder.exists() {
             left.push(folder);
@@ -506,7 +529,7 @@ fn make_staging(prefix: &Path) -> io::Result<PathBuf> {
         let folder = random_name(prefix)?;
         match private_folder(&folder) {
             Ok(()) => {
-                note(&folder, Some(made_identity(&folder)?));
+                note(&folder, made_identity(&folder)?);
                 return Ok(folder);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -524,15 +547,23 @@ fn made_identity(folder: &Path) -> io::Result<Identity> {
     })
 }
 
-/// Removes the staging `folder` with all it holds, or only when it is `empty`, or the staged file
-/// at that name, which may not have been made yet; one that cannot be removed stays recorded.
+/// Removes the staging `folder` with all it holds, or only when it is `empty`, while it is still
+/// the one made, as noted; one that is not, or cannot be told from another, stays recorded and is
+/// refused, for the caller to name it (AUD-018-SEC002).
 fn remove_staging(folder: &Path, empty: bool) -> io::Result<()> {
-    match fs::symlink_metadata(folder) {
-        Ok(metadata) if metadata.is_dir() && empty => fs::remove_dir(folder)?,
-        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(folder)?,
-        Ok(_) => fs::remove_file(folder)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+    if fs::symlink_metadata(folder).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        forget(folder);
+        return Ok(());
+    }
+    if identity_of(folder).is_none() || identity_of(folder) != noted(folder) {
+        return Err(io::Error::other(
+            "the staging folder is no longer the one made",
+        ));
+    }
+    if empty {
+        fs::remove_dir(folder)?;
+    } else {
+        fs::remove_dir_all(folder)?;
     }
     forget(folder);
     Ok(())
@@ -561,17 +592,73 @@ fn random_name(prefix: &Path) -> io::Result<PathBuf> {
     Ok(PathBuf::from(name))
 }
 
-/// The name of a new staged file beside its target, `prefix` and six random characters: free now,
-/// made by the save with create_new, and recorded until [`remove_staging`]. It lies in the folder
-/// of its target, so that linking it there moves it between no folders, which a kernel's oldest
-/// Landlock refuses.
-fn staged_name(prefix: &Path) -> io::Result<PathBuf> {
+/// A new private staged file beside its target, named `prefix` and six random characters, made
+/// with create_new and noted with the identity its handle gives, until [`remove_own_file`]: only
+/// what this process made is ever removed (AUD-018-SEC002). It lies in the folder of its target,
+/// so that linking it there moves it between no folders, which a kernel's oldest Landlock refuses.
+fn staged_file(prefix: &Path) -> Result<(PathBuf, File, Identity), FileError> {
     loop {
         let staged = random_name(prefix)?;
-        if fs::symlink_metadata(&staged).is_err() {
-            note(&staged, None);
-            return Ok(staged);
+        match private_file(&staged) {
+            Ok(file) => {
+                let Some(made) = identity_of_file(&file) else {
+                    // Made, but not to be told from another: removed through its handle where the
+                    // system can, else left, and the save refused.
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::io::AsHandle;
+                        let _removed = super::windows::remove_on_close(file.as_handle());
+                    }
+                    return Err(FileError::FailedSaveLeftCopy {
+                        staging: staged,
+                        cause: Box::new(FileError::System(io::Error::other(
+                            "the file system gives no identity for the staged copy",
+                        ))),
+                    });
+                };
+                note(&staged, made);
+                return Ok((staged, file, made));
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
         }
+    }
+}
+
+/// Removes the staged file `file` made at `path` with the identity `made`: on Windows through its
+/// handle, that file whatever is at the name now; on Unix by its name, only while that is still the
+/// file made, which no descriptor can remove. One that stays is refused, for the caller to name it.
+fn remove_own_file(file: File, path: &Path, made: Identity) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        let _by_handle = made;
+        let removed = super::windows::remove_on_close(file.as_handle());
+        drop(file);
+        removed?;
+    }
+    #[cfg(not(windows))]
+    {
+        drop(file);
+        if identity_of(path) != Some(made) {
+            return Err(io::Error::other(
+                "the staged copy is no longer the one made",
+            ));
+        }
+        fs::remove_file(path)?;
+    }
+    forget(path);
+    Ok(())
+}
+
+/// Removes the staged file after a save failed with `failure`; where it stays, the failure says so.
+fn after_failed_file(file: File, staging: &Path, made: Identity, failure: FileError) -> FileError {
+    match remove_own_file(file, staging, made) {
+        Ok(()) => failure,
+        Err(_) => FileError::FailedSaveLeftCopy {
+            staging: staging.to_path_buf(),
+            cause: Box::new(failure),
+        },
     }
 }
 
@@ -601,7 +688,7 @@ pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
     }
     #[cfg(not(unix))]
     fs::DirBuilder::new().create(path)?;
-    made_while_filling(path);
+    made_while_filling(path, identity_of(path));
     Ok(())
 }
 
@@ -622,7 +709,7 @@ pub(super) fn private_file(path: &Path) -> io::Result<File> {
         options.access_mode(FILE_GENERIC_WRITE | DELETE);
     }
     let file = options.open(path)?;
-    made_while_filling(path);
+    made_while_filling(path, identity_of_file(&file));
     Ok(file)
 }
 
@@ -705,48 +792,56 @@ pub(crate) fn publish_written_file(
         super::prepared::mark_saved(path, written.is_ok());
         return written;
     }
-    publish_staged_file(path, |temporary| {
-        write(&mut private_file(temporary)?)?;
+    publish_staged_file(path, |file| {
+        write(file)?;
         Ok(true)
     })
     .map(|_| ())
 }
 
-/// One publication and cleanup path for ordinary and authenticated file writers.
+/// One publication and cleanup path for ordinary and authenticated file writers: `fill` writes the
+/// staged file this process made, which is published under `path` without replacing anything.
 fn publish_staged_file(
     path: &Path,
-    fill: impl FnOnce(&Path) -> Result<bool, FileError>,
+    fill: impl FnOnce(&mut File) -> Result<bool, FileError>,
 ) -> Result<bool, FileError> {
     let parent = path.parent().unwrap_or(Path::new("."));
-    let staging = staged_name(&parent.join(".mnemocode-export-"))?;
-    let temporary = staging.clone();
-    let checked = fill(&temporary);
-    let proceed = match checked {
+    let (staging, mut file, made) = staged_file(&parent.join(".mnemocode-export-"))?;
+    let proceed = match fill(&mut file) {
         Ok(proceed) => proceed,
-        Err(failure) => return Err(after_failed_staging(&staging, failure)),
+        Err(failure) => return Err(after_failed_file(file, &staging, made, failure)),
     };
     if !proceed {
-        remove_staging(&staging, false)?;
+        remove_own_file(file, &staging, made)?;
         return Ok(false);
     }
-    let published = stop_if_signalled().and_then(|()| match fs::hard_link(&temporary, path) {
-        Ok(()) => Ok(()),
-        Err(error) if no_hard_links(&error) => match rename_new(&temporary, path) {
-            Ok(()) => Ok(()),
+    // Whether the staged file got a second name, the published one, beside its own.
+    let published = stop_if_signalled().and_then(|()| match fs::hard_link(&staging, path) {
+        Ok(()) => Ok(true),
+        Err(error) if no_hard_links(&error) => match rename_new(&staging, path) {
+            Ok(()) => Ok(false),
             Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-                over_reservation(&temporary, path)
+                over_reservation(&staging, path).map(|()| false)
             }
             Err(error) => Err(FileError::System(error)),
         },
         Err(error) => Err(FileError::System(error)),
     });
-    if let Err(failure) = published {
-        return Err(after_failed_staging(&staging, failure));
-    }
-    made_while_filling(path);
+    let linked = match published {
+        Ok(linked) => linked,
+        Err(failure) => return Err(after_failed_file(file, &staging, made, failure)),
+    };
+    made_while_filling(path, Some(made));
     // A folder made for files before the seed phrase holds one now.
     super::prepared::mark_saved(parent, true);
-    remove_staging(&staging, false)
+    if !linked {
+        // The staged file took the name itself: nothing is left at its own, and its handle now
+        // holds the published file, which must not be removed through it.
+        drop(file);
+        forget(&staging);
+        return Ok(true);
+    }
+    remove_own_file(file, &staging, made)
         .map(|()| true)
         .map_err(|_| FileError::LeftStagingCopy {
             saved: path.to_path_buf(),
@@ -759,8 +854,10 @@ fn publish_staged_file(
 /// still that file, and a failed rename removes it only then. A name swapped between that check and
 /// the rename is not seen (SECURITY.md).
 fn over_reservation(temporary: &Path, path: &Path) -> Result<(), FileError> {
-    drop(private_file(path)?);
-    let made = identity_of(path);
+    let held = private_file(path)?;
+    // The identity of the empty file this process made, read through its handle.
+    let made = identity_of_file(&held);
+    drop(held);
     let still_own = || made.is_some() && identity_of(path) == made;
     if !still_own() {
         return Err(FileError::ReservationGone);
@@ -850,6 +947,7 @@ fn publish_folder_if<T>(
     make_folders(parent)?;
     let staging = make_staging(&parent.join(prefix))?;
     let mut reservation = None;
+    let mut moved = Vec::new();
     let result = write(&staging).and_then(|(result, proceed)| {
         if !proceed {
             remove_staging(&staging, false)?;
@@ -877,9 +975,9 @@ fn publish_folder_if<T>(
             Err(error) => return Err(error.into()),
         }
         let made = made_identity(target)?;
-        note(target, Some(made));
+        note(target, made);
         reservation = Some(made);
-        move_staged(&staging, target)?;
+        move_staged(&staging, target, &mut moved)?;
         forget(target);
         Ok(result)
     });
@@ -891,8 +989,10 @@ fn publish_folder_if<T>(
         return Err(failure);
     };
     forget(target);
-    let still_own = identity_of(target) == Some(made);
-    if !still_own || fs::remove_dir_all(target).is_ok() {
+    // Another's at the name is left alone. In this process's own, only what it moved in is
+    // removed, each while it is still the one moved, then the folder, empty; what stays is named
+    // (AUD-018-SEC002).
+    if identity_of(target) != Some(made) || remove_moved(target, &moved) {
         return Err(failure);
     }
     Err(FileError::FailedSaveLeftReservation {
@@ -901,14 +1001,33 @@ fn publish_folder_if<T>(
     })
 }
 
-/// Moves every file of `staging` into `target`, then removes `staging`: one that is not empty then
-/// fails the export.
-fn move_staged(staging: &Path, target: &Path) -> Result<(), FileError> {
+/// Moves every file of `staging` into `target`, each recorded in `moved` with its identity, then
+/// removes `staging`: one that is not empty then fails the export.
+fn move_staged(
+    staging: &Path,
+    target: &Path,
+    moved: &mut Vec<(PathBuf, Identity)>,
+) -> Result<(), FileError> {
     for entry in fs::read_dir(staging)? {
         let name = entry?.file_name();
-        fs::rename(staging.join(&name), target.join(&name))?;
+        let from = staging.join(&name);
+        let made = identity_of(&from)
+            .ok_or_else(|| io::Error::other("a staged file could not be told from another"))?;
+        let to = target.join(&name);
+        fs::rename(&from, &to)?;
+        moved.push((to, made));
     }
     Ok(remove_staging(staging, true)?)
+}
+
+/// Removes from `target` what [`move_staged`] moved in, each while it is still the one moved, then
+/// `target` itself, empty; whether all went.
+fn remove_moved(target: &Path, moved: &[(PathBuf, Identity)]) -> bool {
+    let mut all = true;
+    for (path, made) in moved {
+        all &= identity_of(path) == Some(*made) && remove_any(path).is_ok();
+    }
+    all && fs::remove_dir(target).is_ok()
 }
 
 /// Fills `target`, a new private folder made before the seed phrase, in place: `write` writes into
@@ -972,6 +1091,86 @@ mod tests {
             fs::remove_dir(&inner).unwrap();
             private_folder(&inner).unwrap();
             assert_ne!(identity_of(&inner), Some(made));
+        })
+        .unwrap();
+    }
+
+    /// The names in `folder`, sorted.
+    fn names_in(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// A save leaves its file and no staged copy; a cancelled or failed one leaves nothing; and a
+    /// file another program put at the staged copy's name meanwhile is never removed in its place
+    /// (AUD-018-SEC002).
+    #[test]
+    fn a_save_removes_only_the_staged_copy_it_made() {
+        in_temporary_folder("mnemocode-staged-", |folder| {
+            let saved = folder.join("codes.txt");
+            publish_new_file(&saved, b"public test codes").unwrap();
+            assert_eq!(names_in(folder), ["codes.txt"]);
+            let cancelled = publish_staged_file(&folder.join("cancelled.txt"), |file| {
+                file.write_all(b"public")?;
+                Ok(false)
+            });
+            assert!(matches!(cancelled, Ok(false)));
+            let failed: Result<(), FileError> =
+                publish_written_file(&folder.join("failed.txt"), |file| {
+                    file.write_all(b"public")?;
+                    Err(FileError::System(io::Error::other(
+                        "refused as the test asks",
+                    )))
+                });
+            assert!(failed.is_err());
+            assert_eq!(names_in(folder), ["codes.txt"]);
+            // Another program replaces the staged copy at its name while it is filled.
+            let replaced: Result<(), FileError> =
+                publish_written_file(&folder.join("replaced.txt"), |_| {
+                    let staged = names_in(folder)
+                        .into_iter()
+                        .find(|name| name.starts_with(".mnemocode-export-"))
+                        .unwrap();
+                    fs::remove_file(folder.join(&staged)).unwrap();
+                    fs::write(folder.join(&staged), b"another program's").unwrap();
+                    Err(FileError::System(io::Error::other(
+                        "refused as the test asks",
+                    )))
+                });
+            assert!(replaced.is_err());
+            let staged = names_in(folder)
+                .into_iter()
+                .find(|name| name.starts_with(".mnemocode-export-"))
+                .unwrap();
+            assert_eq!(
+                fs::read(folder.join(&staged)).unwrap(),
+                b"another program's"
+            );
+            fs::remove_file(folder.join(staged)).unwrap();
+        })
+        .unwrap();
+    }
+
+    /// A staging folder that another program replaced at its name is not removed, and the removal
+    /// is refused for the caller to name it; one still the one made is removed (AUD-018-SEC002).
+    #[test]
+    fn a_staging_folder_is_removed_only_while_it_is_the_one_made() {
+        in_temporary_folder("mnemocode-swapped-", |folder| {
+            let staging = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            fs::remove_dir(&staging).unwrap();
+            fs::create_dir(&staging).unwrap();
+            fs::write(staging.join("another.txt"), b"another program's").unwrap();
+            assert!(remove_staging(&staging, false).is_err());
+            assert!(staging.join("another.txt").exists());
+            forget(&staging);
+            fs::remove_dir_all(&staging).unwrap();
+            let own = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            remove_staging(&own, false).unwrap();
+            assert!(!own.exists());
         })
         .unwrap();
     }

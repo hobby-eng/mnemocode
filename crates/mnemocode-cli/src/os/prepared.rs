@@ -15,7 +15,7 @@ use std::io::{self, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::files::{FileError, Identity, identity_of, private_file};
+use super::files::{FileError, Identity, identity_of, identity_of_file, private_file};
 #[cfg(target_os = "macos")]
 use super::macos::owners_ignored;
 
@@ -142,7 +142,12 @@ const fn has_room(made: usize, bytes: usize, more: usize) -> bool {
 /// refused now, before the secret, and removed while it is still new and empty: its save and its
 /// cleanup could not tell it from another one put at its name (AUD-017 review).
 fn record(path: &Path, made: Made) -> Result<(), FileError> {
-    let Some(identity) = identity_of(path) else {
+    // A file's identity read through the handle that made it, a folder's at once (AUD-018-SEC002).
+    let made_identity = match &made {
+        Made::File(file) => identity_of_file(file),
+        Made::Folder { .. } | Made::Task { .. } => identity_of(path),
+    };
+    let Some(identity) = made_identity else {
         match &made {
             Made::File(file) => {
                 let _removed = remove_reserved(file, path);
