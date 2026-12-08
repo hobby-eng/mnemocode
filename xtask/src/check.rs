@@ -13,13 +13,23 @@ use crate::{
 /// Clippy with `arguments`, warnings refused; a clippy.toml path that does not resolve, which
 /// -D warnings lets pass, refused too.
 pub(crate) fn clippy(root: &Path, arguments: &[&str]) -> Result<(), Failure> {
+    clippy_built(root, arguments, false)
+}
+
+/// [`clippy`], `fuzzing` built with `--cfg fuzzing` as cargo-fuzz builds, in a target folder of
+/// its own, so that the other builds keep their cache.
+fn clippy_built(root: &Path, arguments: &[&str], fuzzing: bool) -> Result<(), Failure> {
     let mut all = vec!["clippy", "--locked"];
     all.extend_from_slice(arguments);
     all.extend_from_slice(&["--", "-D", "warnings"]);
-    let output = Command::new("cargo")
-        .args(&all)
-        .current_dir(root)
-        .output()?;
+    let mut command = Command::new("cargo");
+    command.args(&all).current_dir(root);
+    if fuzzing {
+        command
+            .env("RUSTFLAGS", "--cfg fuzzing")
+            .env("CARGO_TARGET_DIR", root.join("target").join("fuzzing-cfg"));
+    }
+    let output = command.output()?;
     let text = String::from_utf8_lossy(&output.stderr);
     eprint!("{text}");
     if !output.status.success() {
@@ -34,51 +44,15 @@ pub(crate) fn clippy(root: &Path, arguments: &[&str]) -> Result<(), Failure> {
 }
 
 /// Clippy on the command line's fuzz entry points and on the fuzz targets, which exist only with
-/// `--cfg fuzzing`, as cargo-fuzz builds them: in a target folder of their own, so that a break
-/// shows before a tag's fuzz run and the other builds keep their cache (AUD-014).
+/// `--cfg fuzzing`, so that a break shows before a tag's fuzz run (AUD-014).
 fn fuzz_entry_points(root: &Path) -> Result<(), Failure> {
-    let status = Command::new("cargo")
-        .args([
-            "clippy",
-            "--locked",
-            "-p",
-            "mnemocode-cli",
-            "--lib",
-            "--",
-            "-D",
-            "warnings",
-        ])
-        .env("RUSTFLAGS", "--cfg fuzzing")
-        .env("CARGO_TARGET_DIR", root.join("target").join("fuzzing-cfg"))
-        .current_dir(root)
-        .status()?;
-    if !status.success() {
-        return Err(Failure(
-            "cargo clippy of the fuzz entry points (--cfg fuzzing) failed".to_owned(),
-        ));
-    }
+    clippy_built(root, &["-p", "mnemocode-cli", "--lib"], true)?;
     // The fuzz targets themselves, a workspace of their own (AUD-016-BLD004).
-    let status = Command::new("cargo")
-        .args([
-            "clippy",
-            "--locked",
-            "--manifest-path",
-            "fuzz/Cargo.toml",
-            "--bins",
-            "--",
-            "-D",
-            "warnings",
-        ])
-        .env("RUSTFLAGS", "--cfg fuzzing")
-        .env("CARGO_TARGET_DIR", root.join("target").join("fuzzing-cfg"))
-        .current_dir(root)
-        .status()?;
-    if !status.success() {
-        return Err(Failure(
-            "cargo clippy of the fuzz targets (--cfg fuzzing) failed".to_owned(),
-        ));
-    }
-    Ok(())
+    clippy_built(
+        root,
+        &["--manifest-path", "fuzz/Cargo.toml", "--bins"],
+        true,
+    )
 }
 
 /// The gates, each stopping the run at its first failure.
