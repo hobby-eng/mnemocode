@@ -337,6 +337,13 @@ fn switch(text: &str, point: &str) -> std::io::Result<()> {
         error_raw_checked(text.get(..text.len() / 2).unwrap_or_default())?;
         return Err(std::io::Error::other("refused part way as the tests ask"));
     }
+    // The whole sequence taken, then a short write, as by a terminal that switched and failed.
+    if os::switch_refused_in_tests(&format!("{point}-after")) {
+        error_raw_checked(text)?;
+        return Err(std::io::Error::other(
+            "refused after the switch as the tests ask",
+        ));
+    }
     error_raw_checked(text)
 }
 

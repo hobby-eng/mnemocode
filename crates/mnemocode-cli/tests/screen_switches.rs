@@ -55,14 +55,15 @@ fn an_abort_at_either_edge_of_the_private_screen_leaves_it() {
 /// taken for done: a refused enter is left at once and ends the command before any secret is
 /// asked, and a refused leave is said, with no summary, and the command's end leaves the screen
 /// from its mark. The tests' builds take the switch that `MNEMOCODE_TEST_REFUSE_SWITCH` names as
-/// refused, with "-partial" after half of it is written (AUD-017-SEC001).
+/// refused, with "-partial" after half of it is written and "-after" after all of it (AUD-017-SEC001,
+/// AUD-018-SEC003).
 #[test]
 fn a_refused_switch_of_the_private_screen_is_not_taken_for_done() {
     // A worker gets none of the test's variables, as in the test of an abort above.
     if std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1") {
         return;
     }
-    for point in ["enter", "enter-partial"] {
+    for point in ["enter", "enter-partial", "enter-after"] {
         let refused = format!("MNEMOCODE_TEST_REFUSE_SWITCH={point}");
         let session = Session::start("env", &[&refused, PROGRAM, "decode", "--ask-secrets"]);
         let (status, written) = session.end();
@@ -102,6 +103,69 @@ fn a_refused_switch_of_the_private_screen_is_not_taken_for_done() {
             .expect("left the screen at the end");
         assert!(left > entered, "{point}: {written:?}");
         assert!(written[left..].contains("The terminal did not take the switch"));
+        // The end's leave was taken: nothing more is said.
+        assert!(!written.contains("which may still show what was there"));
         assert!(!written.contains("The screen with the result was cleared."));
     }
+}
+
+/// A leave of the private screen that the terminal refuses twice, at the switch and at the command's
+/// end, is said after what ended the command, which it does not replace: a cancel, an ending
+/// signal, or the refused leave itself, said once (AUD-018-SEC003).
+#[test]
+fn a_leave_refused_twice_is_said_after_how_the_command_ended() {
+    // A worker gets none of the test's variables, as in the tests above.
+    if std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1") {
+        return;
+    }
+    const REFUSED: &str = "MNEMOCODE_TEST_REFUSE_SWITCH=leave,again";
+    const STILL_PRIVATE: &str = "which may still show what was there";
+    for (ending, status) in [("\x03", 130), ("TERM", 143)] {
+        let mut session = Session::start("env", &[REFUSED, PROGRAM, "decode", "--ask-secrets"]);
+        session.wait_for_answer_keys();
+        if ending == "TERM" {
+            session.signal(ending);
+        } else {
+            session.press(ending);
+        }
+        let (ended, written) = session.end();
+        assert_eq!(ended, status, "{ending:?}: {written:?}");
+        // Neither leave was written: the screen was entered last.
+        let entered = written
+            .rfind(ENTER_PRIVATE_SCREEN)
+            .expect("entered the screen");
+        assert!(
+            !written[entered..].contains(LEAVE),
+            "{ending:?}: {written:?}"
+        );
+        let said = written
+            .find(STILL_PRIVATE)
+            .expect("the leave refused is said");
+        if status == 130 {
+            let cancelled = written.rfind("Cancelled.").expect("the cancel is said");
+            assert!(cancelled < said, "{written:?}");
+        }
+    }
+    // A command that succeeded ends on its refused leave, said once.
+    let arguments = [
+        REFUSED,
+        PROGRAM,
+        "encode",
+        "--ask-secrets",
+        "--mode",
+        "direct",
+        "--format",
+        "unicode",
+        "--backup-check",
+        "no",
+    ];
+    let (status, written) = Session::start("env", &arguments).typed_and_cleared(PHRASE);
+    assert_eq!(status, 1, "{written:?}");
+    assert_eq!(
+        written
+            .matches("The terminal did not take the switch back")
+            .count(),
+        1,
+        "{written:?}"
+    );
 }

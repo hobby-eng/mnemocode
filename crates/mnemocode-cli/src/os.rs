@@ -56,7 +56,7 @@ pub(crate) use random::SystemRandom;
 pub(crate) use relay::read_any_relayed;
 pub(crate) use relay::{WorkerEnd, run_in_worker, serve_as_worker, wants_worker};
 pub(crate) use signals::{
-    Signal, abort_in_tests, cancel, cleanup_done, forget_cancel, leave_private_screen_now,
+    Signal, abort_in_tests, cancel, cleanup_done, forget_cancel, leave_private_screen_at_end,
     leave_screen_on_panic, mark_private_screen, pending_signal, suspend_now, suspend_requested,
     switch_refused_in_tests,
 };

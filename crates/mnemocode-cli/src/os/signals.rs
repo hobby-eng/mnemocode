@@ -132,14 +132,26 @@ pub(crate) fn mark_private_screen(stream: Stream, shown: bool) {
 }
 
 /// Clears and leaves each private screen still marked, once, with one write each and neither a
-/// lock nor an allocation, so that a signal handler or a panic hook may call it.
-pub(crate) fn leave_private_screen_now() {
+/// lock nor an allocation, so that a signal handler or a panic hook may call it; whether the
+/// terminal took every leave whole.
+pub(crate) fn leave_private_screen_now() -> bool {
     let shown = PRIVATE_SCREEN.swap(0, Ordering::SeqCst);
+    let mut left = true;
     for stream in [Stream::Error, Stream::Output] {
         if shown & stream_bit(stream) != 0 {
-            system::write_once(stream, LEAVE_NOW);
+            left &= system::write_once(stream, LEAVE_NOW);
         }
     }
+    left
+}
+
+/// The command's last try at a private screen still marked, as [`leave_private_screen_now`]:
+/// whether the terminal took it. The tests' builds take it as refused at "again".
+pub(crate) fn leave_private_screen_at_end() -> bool {
+    if switch_refused_in_tests("again") {
+        return PRIVATE_SCREEN.swap(0, Ordering::SeqCst) == 0;
+    }
+    leave_private_screen_now()
 }
 
 /// Where a panic aborts, nothing is dropped: a panic hook leaves the private screen before the
@@ -152,7 +164,7 @@ pub(crate) fn leave_screen_on_panic() {
     }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        leave_private_screen_now();
+        let _left = leave_private_screen_now();
         system::give_back_console();
         previous(info);
     }));
@@ -301,7 +313,7 @@ mod system {
     /// and puts the terminal back. It is taken off as it runs and raises the signal again, which
     /// then ends the process by its default as soon as the handler returns, whoever sent it.
     extern "C" fn on_abort(number: libc::c_int) {
-        leave_private_screen_now();
+        let _left = leave_private_screen_now();
         secret_protection_core::restore_terminal_on_signal();
         // The command loses this process as it would lose its terminal: it ends too, and puts back
         // the modes it found, with the echo that this process turned off; the echo comes back
@@ -320,13 +332,15 @@ mod system {
     pub(super) const fn give_back_console() {}
 
     /// One write of `bytes` to `stream`, safe in a signal handler; what it does not take is lost.
-    pub(super) fn write_once(stream: Stream, bytes: &[u8]) {
+    /// Whether it took them whole.
+    pub(super) fn write_once(stream: Stream, bytes: &[u8]) -> bool {
         let descriptor = match stream {
             Stream::Output => libc::STDOUT_FILENO,
             Stream::Input | Stream::Error => libc::STDERR_FILENO,
         };
         // SAFETY: write reads at most `bytes.len()` bytes of the slice, which lives for the call.
-        let _written = unsafe { libc::write(descriptor, bytes.as_ptr().cast(), bytes.len()) };
+        let written = unsafe { libc::write(descriptor, bytes.as_ptr().cast(), bytes.len()) };
+        usize::try_from(written).is_ok_and(|written| written == bytes.len())
     }
 
     /// Sets `handler` for `signal` without SA_RESTART; whether it reads back as set.
@@ -434,9 +448,10 @@ mod system {
     use windows_sys::Win32::System::Threading::Sleep;
     use windows_sys::core::BOOL;
 
-    /// Writes `bytes` to `stream`, from the panic hook: Windows's abort runs no handler.
-    pub(super) fn write_once(stream: Stream, bytes: &[u8]) {
-        let _ignored = crate::os::console::system::write_all(stream, bytes);
+    /// Writes `bytes` to `stream`, from the panic hook: Windows's abort runs no handler. Whether it
+    /// took them whole.
+    pub(super) fn write_once(stream: Stream, bytes: &[u8]) -> bool {
+        crate::os::console::system::write_all(stream, bytes).is_ok()
     }
 
     /// Gives the console its code pages and modes back, from the panic hook: with atomics only, so
