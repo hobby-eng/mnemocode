@@ -39,6 +39,9 @@ jobs:
         uses: actions-rust-lang/audit@72c09e02f132669d52284a3323acdb503cfc1a24 # v1.2.7
         with:
           createIssues: false
+          # Warnings, such as an unmaintained or yanked crate, stop the run too, as for the fuzz
+          # lockfile below.
+          denyWarnings: true
       # The fuzz workspace has its own lockfile; the step above installed cargo-audit and fetched
       # the advisories, which this check reads too, so that both lockfiles meet the same ones.
       - name: Audit fuzz/Cargo.lock against RustSec
