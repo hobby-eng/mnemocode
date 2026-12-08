@@ -427,15 +427,17 @@ fn combined(
                 holds: other_holds,
                 row: other_row,
             }),
-        ) => Ok(if holds == other_holds && *entropy == *other {
-            Reading::Corrected {
-                entropy,
-                holds,
-                row: row.filter(|_| row == other_row),
-            }
-        } else {
-            Reading::Ambiguous
-        }),
+        ) => Ok(
+            if holds == other_holds && mnemocode::secret::equal_bytes(&entropy, &other) {
+                Reading::Corrected {
+                    entropy,
+                    holds,
+                    row: row.filter(|_| row == other_row),
+                }
+            } else {
+                Reading::Ambiguous
+            },
+        ),
         (Ok(Reading::Ambiguous), _) | (_, Ok(Reading::Ambiguous)) => Ok(Reading::Ambiguous),
         (Ok(corrected @ Reading::Corrected { .. }), _)
         | (_, Ok(corrected @ Reading::Corrected { .. })) => Ok(corrected),
