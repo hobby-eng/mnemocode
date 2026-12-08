@@ -895,8 +895,6 @@ mod tests {
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
-    /// A page's modules.json is taken only as its files and profile make it: a field changed, a
-    /// file more, or a page of no profile beside it is named (AUD-017-BLD006).
     /// A new folder `name` of the temporary folder with a workspace version and a page edition/page
     /// whose files hold their own names; the folder and the page's.
     fn page_root(name: &str) -> (PathBuf, PathBuf) {
@@ -915,6 +913,8 @@ mod tests {
         (root, page)
     }
 
+    /// A page's modules.json is taken only as its files and profile make it: a field changed, a
+    /// file more, or a page of no profile beside it is named (AUD-017-BLD006).
     #[test]
     fn a_page_is_checked_against_the_manifest_it_makes() {
         let (root, page) = page_root("pages");
