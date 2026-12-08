@@ -112,9 +112,13 @@ pub(crate) enum GivenError {
     RepairConflict(Option<usize>),
     /// Codes too few or too many for repair words: how many there are.
     RepairCount(usize),
-    /// Codes that hold another phrase than --words says before the repair words: the words given
-    /// and the words held.
-    RepairWords { given: usize, held: usize },
+    /// Codes that hold another phrase than --words says before the repair words: the words given,
+    /// the words held, and the repair words --repair names, either of which may be wrong.
+    RepairWords {
+        given: usize,
+        held: usize,
+        repair: usize,
+    },
 }
 
 impl fmt::Display for GivenError {
@@ -167,9 +171,13 @@ impl fmt::Display for GivenError {
                 f,
                 "These are {count} codes, which no seed phrase and these repair words make; mark an unreadable code with ? in its place."
             ),
-            Self::RepairWords { given, held } => write!(
+            Self::RepairWords {
+                given,
+                held,
+                repair,
+            } => write!(
                 f,
-                "These codes hold {held} words before the repair words, not the {given} words given."
+                "These codes hold {held} words before {repair} repair words, not the {given} words given."
             ),
         }
     }
@@ -467,7 +475,13 @@ pub(crate) fn layout_given(
     let places = form.places(text)?.len();
     let held = places.saturating_sub(redundancy.words());
     if let Some(given) = words.filter(|given| *given != held && WORD_COUNTS.contains(&held)) {
-        return Err(GivenError::RepairWords { given, held }.into());
+        let repair = redundancy.words();
+        return Err(GivenError::RepairWords {
+            given,
+            held,
+            repair,
+        }
+        .into());
     }
     let words = words.unwrap_or(held);
     let layout = Layout { words, redundancy };

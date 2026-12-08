@@ -238,7 +238,7 @@ fn bare_codes_named_where_codes_are_typed_are_held_to_the_words_given_with_repai
     };
     refused(
         qr_named(&args("24"), &qr),
-        "These codes hold 12 words before the repair words, not the 24 words given.",
+        "These codes hold 12 words before 3 repair words, not the 24 words given.",
     );
     let mut session = qr_named(&args("12"), &qr);
     session.wait_for("The repair words found every code as written.");
