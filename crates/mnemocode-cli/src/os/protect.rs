@@ -221,6 +221,9 @@ impl Protection {
             }
         };
         if self.refused.is_none() {
+            self.refused = integrity_refusal(isolation.outcome(spc::Protection::LowIntegrity));
+        }
+        if self.refused.is_none() {
             let mut own = self.worker_descriptors.clone();
             own.extend(self.awake.as_ref().and_then(spc::KeepAwake::channel));
             self.refused = channels_refusal(&own);
@@ -463,8 +466,8 @@ fn check(isolation: Isolation, required: &[spc::Protection]) -> Result<Isolation
 }
 
 /// Every protection this system can give that MnemoCode needs for a secret; `folders` where
-/// folders were granted. On Windows the process is lowered to low integrity, which keeps it from
-/// writing up to what the person's other programs own.
+/// folders were granted. On Windows the process is also lowered to low integrity, which keeps it
+/// from writing up to what the person's other programs own: [`integrity_refusal`] holds it to that.
 pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     use spc::Protection as P;
     #[cfg(target_os = "linux")]
@@ -496,7 +499,6 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
         P::NoNewPrograms,
         P::DesktopRestricted,
         P::MemoryLimited,
-        P::LowIntegrity,
     ];
     #[cfg(unix)]
     if folders {
@@ -505,6 +507,19 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     #[cfg(not(unix))]
     let _ = folders;
     list
+}
+
+/// Why the secret is refused for the integrity level Windows lowered this process to: one that
+/// reads back above low stops it. A level secret-protection-core cannot confirm, as where it cannot
+/// read every thread's token, which its own tests take on Windows too, is named in the report
+/// instead ("could not be confirmed"); the worker, in its AppContainer, must confirm it (relay
+/// host, AUD-017-SEC003). None elsewhere.
+fn integrity_refusal(outcome: Outcome) -> Option<String> {
+    (cfg!(windows) && outcome == Outcome::Refused).then(|| {
+        "MnemoCode stops before any secret: the system did not lower it to low integrity, which \
+         keeps it from writing into the account's other files."
+            .to_owned()
+    })
 }
 
 /// Why the secret is refused when the isolation could not confirm `missing`: what that leaves open,
@@ -655,28 +670,15 @@ mod tests {
         );
     }
 
-    /// Windows lowers this process to low integrity before a secret: required, so that an outcome
-    /// not confirmed, refused or unknown as an empty report's, refuses the secret before any
-    /// question or output (AUD-017-SEC003).
+    /// Windows lowers this process to low integrity: a level that reads back above low stops the
+    /// secret, one that cannot be confirmed is named in the report instead (AUD-017-SEC003).
     #[test]
-    fn low_integrity_is_required_where_windows_lowers_the_process() {
-        let required = required(false);
-        let low = required
-            .iter()
-            .filter(|protection| **protection == spc::Protection::LowIntegrity)
-            .count();
-        assert_eq!(low, usize::from(cfg!(windows)));
-        #[cfg(windows)]
-        {
-            let missing = check(Isolation::default(), &required)
-                .err()
-                .map(|missing| missing.missing)
-                .unwrap_or_default();
-            assert!(
-                missing.contains(&spc::Protection::LowIntegrity),
-                "{missing:?}"
-            );
+    fn a_level_above_low_integrity_stops_the_secret() {
+        assert_eq!(integrity_refusal(Outcome::Refused).is_some(), cfg!(windows));
+        for outcome in [Outcome::Confirmed, Outcome::Unknown, Outcome::NotRequested] {
+            assert_eq!(integrity_refusal(outcome), None, "{outcome:?}");
         }
+        assert!(!required(false).contains(&spc::Protection::LowIntegrity));
     }
 
     #[test]
