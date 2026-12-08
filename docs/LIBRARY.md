@@ -2,7 +2,31 @@
 
 The `mnemocode` crate provides the same transformations, recovery, shares and wallet checks as the command line. `mnemocode-cards` draws cards and heir sheets; `mnemocode-embroidery` makes cross-stitch patterns whose legend holds a masked phrase; `mnemocode-wasm` exposes selected features to browser hosts. These crates are built from this repository and are not published to crates.io.
 
-Use a path dependency on the checked-out crate, or pin a reviewed Git revision. Keep `Cargo.lock` and the selected features with your application. API details are in the source's rustdoc:
+Use a path dependency on the checked-out crate, or pin a reviewed Git revision. Keep `Cargo.lock` and the selected features with your application.
+
+The vendored SSKR engine's `bc-shamir` asks for `bc-crypto` 0.14.0, which this workspace replaces with its stand-in in `shims/bc-crypto`. Cargo applies only the patches of the root manifest, so your application's root manifest must patch it too; without the patch Cargo builds `bc-crypto` from crates.io, a graph this repository does not check, which pulls in `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620). For a checkout beside your application:
+
+```toml
+[dependencies]
+mnemocode = { path = "../mnemocode/crates/mnemocode" }
+
+[patch.crates-io]
+bc-crypto = { path = "../mnemocode/shims/bc-crypto" }
+```
+
+For a reviewed Git revision, name the same revision in both:
+
+```toml
+[dependencies]
+mnemocode = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
+
+[patch.crates-io]
+bc-crypto = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
+```
+
+With the path patch your `Cargo.lock` lists `bc-crypto` with no `source` line; with the Git patch its `source` is `git+https://github.com/hobby-eng/mnemocode?rev=<commit>#<full commit hash>`. A `source` of `registry+https://github.com/rust-lang/crates.io-index` is the crates.io crate: the patch was not applied. [examples/library-consumer](../examples/library-consumer) is an application of the first kind, with path dependencies: `cargo xtask check` lints and runs it from its own lockfile, which restores a published share set, and `code-rules` checks that this lockfile takes the stand-in and that each of its packages has the name, version and source that this workspace's `Cargo.lock` gives it. It compares only those identities, not the dependencies listed under each package; a lockfile records no features, which your manifest selects.
+
+API details are in the source's rustdoc:
 
 ```sh
 cargo doc --locked --no-deps -p mnemocode -p mnemocode-cards -p mnemocode-embroidery
