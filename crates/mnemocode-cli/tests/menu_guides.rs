@@ -146,6 +146,61 @@ fn codes_typed_after_cards_are_read_whole() {
     // 24 codes could also be 21 or 18 words with repair words.
     session.wait_for("Do these codes end with repair words?");
     session.press("1");
+    // Codes typed after a file have their mode asked again, as no record names it.
+    session.wait_for("Was Seedshift used when it was encoded?");
+    session.press("1");
+    session.wait_for("24. art");
+    session.wait_for("Press Enter to clear this screen.");
+    session.press("\r");
+    session.wait_for(MAIN_QUESTION);
+    session.press("q");
+    let (status, written) = session.end();
+    assert_eq!(status, 0, "{written}");
+}
+
+/// A QR code given where cards were chosen keeps all its words: how many words cards hold is asked
+/// only once the file turns out to be cards, so a public 24-word phrase in a QR code is read whole,
+/// where the count said for cards could cut it to a shorter phrase (AUD-019-FUN001).
+#[test]
+fn a_qr_code_given_for_cards_keeps_all_its_words() {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("menu-cards-qr");
+    let _absent = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let phrase = format!("{} art\n", ["abandon"; 23].join(" "));
+    std::fs::write(folder.join("phrase.txt"), phrase).expect("a phrase");
+    let made = std::process::Command::new(PROGRAM)
+        .current_dir(&folder)
+        .args([
+            "encode",
+            "--mnemonic-file",
+            "phrase.txt",
+            "--mode",
+            "direct",
+        ])
+        .args(["--format", "unicode", "--qr", "backup.png"])
+        .output()
+        .expect("the QR code");
+    assert!(made.status.success(), "{made:?}");
+    let mut session = Session::start(PROGRAM, &[]);
+    session.resize(60, 100);
+    session.wait_for(MAIN_QUESTION);
+    session.press("3");
+    session.wait_for("Where is the encoded seed phrase?");
+    session.press("6");
+    session.wait_for("Enter the folder of the cards");
+    session.press(&format!("{}\r", folder.join("backup.png").display()));
+    // All 24 codes are read: they could be 21 or 18 words with repair words, never 12 words.
+    session.wait_for("Do these codes end with repair words?");
+    assert!(
+        !session
+            .written()
+            .contains("How many words does the seed phrase have?"),
+        "{}",
+        session.written()
+    );
+    session.press("1");
+    session.wait_for("Was Seedshift used when it was encoded?");
+    session.press("1");
     session.wait_for("24. art");
     session.wait_for("Press Enter to clear this screen.");
     session.press("\r");
