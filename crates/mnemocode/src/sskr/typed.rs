@@ -523,9 +523,9 @@ impl ShareInput {
         }
         // Bounds the work below: wrapped or not, the parts make no more shares than a set has.
         check_share_count(parts.len().div_ceil(MAX_WRAPPED_LINES))?;
-        let shares = join_wrapped(&parts);
+        let mut shares = zeroize::Zeroizing::new(join_wrapped(&parts));
         check_share_count(shares.len())?;
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// Why complete shares cannot be restored together: shares of no one set and, unless `more`
@@ -615,29 +615,31 @@ impl ShareInput {
     /// The shares in a text, typed, pasted or read from a file ([`ShareInput::parts_of_text`]);
     /// none for a text without one. A seed phrase is refused as one, `subject` naming the text.
     pub fn shares_of_text(&self, text: &str, subject: &str) -> Result<Vec<String>, InputError> {
-        let shares = Self::parts_of_text(text)?;
+        // Wiped where they end, on a refusal too; the shares given back are the caller's
+        // (AUD-019-SEC001).
+        let mut shares = zeroize::Zeroizing::new(Self::parts_of_text(text)?);
         if shares.is_empty() {
-            return Ok(shares);
+            return Ok(Vec::new());
         }
         // Looked for only when nothing reads as a share: a share in word numbers may have as many
         // numbers as a phrase has words.
         if !shares.iter().any(|share| share_or_marked(share))
-            && let Some(kind) = phrase_kind(&shares.join(" "))
+            && let Some(kind) = phrase_kind(&zeroize::Zeroizing::new(shares.join(" ")))
         {
             return Err(InputError::NotShare(self.not_share(kind, subject)));
         }
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// The shares of one answer, at least one, checked to fit in a set: alone, or `adding` them to
     /// those typed.
     pub fn shares_of_answer(&self, answer: &str, adding: bool) -> Result<Vec<String>, InputError> {
-        let shares = self.shares_of_text(answer, "This is")?;
+        let mut shares = zeroize::Zeroizing::new(self.shares_of_text(answer, "This is")?);
         if shares.is_empty() {
             return Err(InputError::NoShare);
         }
         check_share_count(if adding { self.shares.len() } else { 0 } + shares.len())?;
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// Adds shares after those typed, each at the next place.

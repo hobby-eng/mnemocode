@@ -301,10 +301,12 @@ impl BackupReading {
         if parse_record(text)?.is_some() {
             return Ok(None);
         }
-        let parts = ShareInput::parts_of_text(text).map_err(ReadingError::Set)?;
+        // Copies of the text, wiped on every way out (AUD-019-SEC001).
+        let parts =
+            zeroize::Zeroizing::new(ShareInput::parts_of_text(text).map_err(ReadingError::Set)?);
         if parts.len() > 1 {
             let mut possible = None;
-            for part in &parts {
+            for part in parts.iter() {
                 match Self::share_kind(part)? {
                     Some(ShareKind::Share) => return Ok(Some(ShareKind::Share)),
                     kind => possible = possible.or(kind),
