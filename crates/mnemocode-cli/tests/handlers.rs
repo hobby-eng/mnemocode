@@ -15,9 +15,11 @@ use std::process::{Command, Stdio};
 
 /// The handlers the program installs at its start, by the names the tests' builds read.
 const HANDLERS: &[&str] = if cfg!(windows) {
-    &["console"]
+    &["console", "delivery"]
 } else {
-    &["SIGABRT", "SIGINT", "SIGQUIT", "SIGTERM", "SIGHUP"]
+    &[
+        "SIGABRT", "SIGINT", "SIGQUIT", "SIGTERM", "SIGHUP", "delivery",
+    ]
 };
 
 #[test]
