@@ -394,16 +394,12 @@ pub(super) fn refused_kind() -> io::Error {
     )
 }
 
-/// What the worker's isolation must confirm: what this process's own does, with no folder to
-/// write in, and on Windows its AppContainer: no network, low integrity.
+/// What the worker's isolation must confirm: what this process's own does, low integrity on
+/// Windows included, with no folder to write in, and on Windows its AppContainer's no network.
 fn required() -> Vec<spc::Protection> {
     let list = protect::required(false);
     #[cfg(windows)]
-    let list = [
-        list,
-        vec![spc::Protection::NoNewSockets, spc::Protection::LowIntegrity],
-    ]
-    .concat();
+    let list = [list, vec![spc::Protection::NoNewSockets]].concat();
     list
 }
 
@@ -547,6 +543,26 @@ mod tests {
     )]
 
     use super::*;
+
+    /// The worker asks for what this process does, each once, and on Windows for no network too,
+    /// low integrity among what both ask (AUD-017-SEC003).
+    #[test]
+    fn the_worker_asks_for_each_protection_once() {
+        let list = required();
+        let mut once = list.clone();
+        once.sort_by_key(ToString::to_string);
+        once.dedup();
+        assert_eq!(once.len(), list.len(), "{list:?}");
+        assert!(
+            protect::required(false)
+                .iter()
+                .all(|own| list.contains(own))
+        );
+        assert_eq!(
+            list.contains(&spc::Protection::NoNewSockets),
+            cfg!(windows) || protect::required(false).contains(&spc::Protection::NoNewSockets)
+        );
+    }
 
     /// A terminal that takes the first piece of a write and refuses the next gets nothing more of
     /// the worker's on either stream, and the filter names the private screen to leave; a pipe

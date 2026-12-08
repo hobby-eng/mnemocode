@@ -463,7 +463,8 @@ fn check(isolation: Isolation, required: &[spc::Protection]) -> Result<Isolation
 }
 
 /// Every protection this system can give that MnemoCode needs for a secret; `folders` where
-/// folders were granted.
+/// folders were granted. On Windows the process is lowered to low integrity, which keeps it from
+/// writing up to what the person's other programs own.
 pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     use spc::Protection as P;
     #[cfg(target_os = "linux")]
@@ -495,6 +496,7 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
         P::NoNewPrograms,
         P::DesktopRestricted,
         P::MemoryLimited,
+        P::LowIntegrity,
     ];
     #[cfg(unix)]
     if folders {
@@ -651,6 +653,30 @@ mod tests {
             protection.report(),
             format!("inherited descriptors closed · {WAITING}")
         );
+    }
+
+    /// Windows lowers this process to low integrity before a secret: required, so that an outcome
+    /// not confirmed, refused or unknown as an empty report's, refuses the secret before any
+    /// question or output (AUD-017-SEC003).
+    #[test]
+    fn low_integrity_is_required_where_windows_lowers_the_process() {
+        let required = required(false);
+        let low = required
+            .iter()
+            .filter(|protection| **protection == spc::Protection::LowIntegrity)
+            .count();
+        assert_eq!(low, usize::from(cfg!(windows)));
+        #[cfg(windows)]
+        {
+            let missing = check(Isolation::default(), &required)
+                .err()
+                .map(|missing| missing.missing)
+                .unwrap_or_default();
+            assert!(
+                missing.contains(&spc::Protection::LowIntegrity),
+                "{missing:?}"
+            );
+        }
     }
 
     #[test]
