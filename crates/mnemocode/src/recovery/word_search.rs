@@ -304,7 +304,8 @@ pub struct WordCandidateSearch {
 
 impl WordCandidateSearch {
     /// The search of `search`, each candidate compared with `wallet`, if any; refused for more
-    /// combinations than a search takes and a count that is no whole number of 0 or more.
+    /// combinations than a search takes, a count that is no whole number of 0 or more, and a search
+    /// that no reader makes ([`PlaceError::NotASearch`]).
     pub fn new(
         search: WordSearch,
         wallet: Option<Rc<WalletCheck>>,
