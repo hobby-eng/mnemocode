@@ -50,17 +50,19 @@ fn make(path: &Path) -> io::Result<Granted> {
 
 /// Makes the new folder `path`, with the access list of the folder above, labelled low integrity
 /// for the isolated parent to make files in (windows.rs); on a drive that keeps no access lists it
-/// has neither. A folder that cannot be labelled is removed again.
+/// has neither. A folder that cannot be labelled is left and named, as no name can prove it the one
+/// made (AUD-020-SEC004).
 #[cfg(windows)]
 fn make(path: &Path) -> io::Result<Granted> {
     super::files::private_folder(path)?;
-    match super::windows::label_low(path) {
-        Ok(keeps_access_lists) => Ok(Granted { keeps_access_lists }),
-        Err(error) => {
-            let _removed = fs::remove_dir(path);
-            Err(error)
-        }
-    }
+    super::windows::label_low(path)
+        .map(|keeps_access_lists| Granted { keeps_access_lists })
+        .map_err(|error| {
+            let shown = secret_protection_core::displayable(&path.to_string_lossy()).into_owned();
+            io::Error::other(format!(
+                "{error}; the new folder {shown} is left: delete it."
+            ))
+        })
 }
 
 /// What was made for an output or a task.
@@ -215,10 +217,7 @@ fn record_as(path: &Path, made: Made, identity: Option<Identity>) -> Result<(), 
         if removed {
             return Err(cause);
         }
-        return Err(FileError::FailedSaveLeftReservation {
-            reservation: path.to_path_buf(),
-            cause: Box::new(cause),
-        });
+        return Err(FileError::Unidentified(path.to_path_buf()));
     };
     prepared().push(Prepared {
         path: path.to_path_buf(),
@@ -588,7 +587,7 @@ mod tests {
             let made = Made::Folder { beside: None, held };
             let refused = record_as(&path, made, None).unwrap_err();
             assert!(
-                matches!(&refused, FileError::FailedSaveLeftReservation { reservation, .. } if *reservation == path),
+                matches!(&refused, FileError::Unidentified(left) if *left == path),
                 "{refused}"
             );
             assert!(path.is_dir());

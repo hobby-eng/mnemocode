@@ -57,6 +57,8 @@ pub(crate) enum FileError {
     NotIsolated,
     /// More files and folders made for the results than any command makes.
     TooManyMade,
+    /// What was just made for the results, whose identity the file system does not give: left.
+    Unidentified(PathBuf),
 }
 
 /// A path for a message: control characters replaced (CAP-CLI-SAFE-DISPLAY-TEXT).
@@ -109,6 +111,11 @@ impl fmt::Display for FileError {
             Self::TooManyMade => f.write_str(
                 "More files and folders were asked for the results than any command makes: this is a defect of the program. Please report it.",
             ),
+            Self::Unidentified(path) => write!(
+                f,
+                "The file system gives no identity for {}, just made for the results, which its cleanup needs; it is left there: delete it if it is empty.",
+                shown(path)
+            ),
         }
     }
 }
@@ -141,6 +148,7 @@ impl Refusal for FileError {
             Self::ReservationGone => "cli.file-system.reservation-gone",
             Self::NotIsolated => "cli.file-system.not-isolated",
             Self::TooManyMade => "cli.file-system.too-many-made",
+            Self::Unidentified(_) => "cli.file-system.made-without-identity",
         }
     }
 }
