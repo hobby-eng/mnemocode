@@ -24,7 +24,7 @@ mnemocode = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
 bc-crypto = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
 ```
 
-Your `Cargo.lock` then lists `bc-crypto` with no `source` line. [examples/library-consumer](../examples/library-consumer) is such an application: `cargo xtask check` lints and runs it from its own lockfile, which restores a published share set, and `code-rules` holds that lockfile to this workspace's, package for package.
+With the path patch your `Cargo.lock` lists `bc-crypto` with no `source` line; with the Git patch its `source` is `git+https://github.com/hobby-eng/mnemocode?rev=<commit>#<full commit hash>`. A `source` of `registry+https://github.com/rust-lang/crates.io-index` is the crates.io crate: the patch was not applied. [examples/library-consumer](../examples/library-consumer) is an application of the first kind, with path dependencies: `cargo xtask check` lints and runs it from its own lockfile, which restores a published share set, and `code-rules` checks that this lockfile takes the stand-in and that each of its packages has the name, version and source that this workspace's `Cargo.lock` gives it. It compares only those identities, not the dependencies listed under each package; a lockfile records no features, which your manifest selects.
 
 API details are in the source's rustdoc:
 
