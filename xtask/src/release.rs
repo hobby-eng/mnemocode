@@ -182,29 +182,35 @@ fn license_companion(root: &Path) -> Result<String, Failure> {
 pub(crate) fn pack_pages(root: &Path) -> Result<(), Failure> {
     let version = version(root)?;
     let archive = format!("mnemocode-{version}-wasm.tar");
+    // Each page checked as verify checks it, and refused, before the archive is written, where one
+    // is not or a folder of no profile lies beside them; the test profiles hold the gates' probes,
+    // which no page takes (AUD-017-BLD006).
+    let pages = crate::wasm::verified_pages(root)?;
     let folder = root.join(RELEASE_FOLDER);
     fs::create_dir_all(&folder)?;
     for name in DISTRIBUTION_NOTICES {
         fs::copy(root.join(name), root.join("dist/wasm").join(name))?;
     }
-    run_tool(
-        &root.join("dist"),
-        "tar",
-        &[
-            "--create",
-            "--sort=name",
-            "--mtime=@0",
-            "--owner=0",
-            "--group=0",
-            "--numeric-owner",
-            "--mode=u=rwX,go=rX",
-            // The test profile holds the gates' probes, which no page takes.
-            "--exclude=wasm/test",
-            "--file",
-            &format!("release/{archive}"),
-            "wasm",
-        ],
-    )?;
+    let file = format!("release/{archive}");
+    let mut arguments = vec![
+        "--create",
+        "--sort=name",
+        "--mtime=@0",
+        "--owner=0",
+        "--group=0",
+        "--numeric-owner",
+        "--mode=u=rwX,go=rX",
+        "--file",
+        &file,
+    ];
+    let members: Vec<String> = DISTRIBUTION_NOTICES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(pages)
+        .map(|member| format!("wasm/{member}"))
+        .collect();
+    arguments.extend(members.iter().map(String::as_str));
+    run_tool(&root.join("dist"), "tar", &arguments)?;
     let sum = checksum_line(&fs::read(folder.join(&archive))?, &archive);
     fs::write(folder.join(format!("{archive}.sha256")), sum)?;
     println!("Built {RELEASE_FOLDER}/{archive}");

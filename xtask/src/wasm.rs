@@ -320,7 +320,12 @@ fn left_out_problems(
 
 /// Builds every profile's file.
 pub(crate) fn build_all(root: &Path) -> Result<(), Failure> {
-    for (name, _) in profiles(root)? {
+    let all = profiles(root)?;
+    // A page of no profile that an earlier build left would be checked and packed as one.
+    for name in stale_pages(root, &all)? {
+        std::fs::remove_dir_all(root.join("dist/wasm").join(name))?;
+    }
+    for (name, _) in all {
         build(root, &name)?;
     }
     Ok(())
@@ -458,6 +463,97 @@ fn write_manifest(
     name: &str,
     profile: &Profile,
 ) -> Result<(), Failure> {
+    let manifest = expected_manifest(root, folder, name, profile)?;
+    let text =
+        serde_json::to_string_pretty(&manifest).map_err(|error| Failure(error.to_string()))?;
+    std::fs::write(folder.join(MANIFEST), format!("{text}\n"))?;
+    Ok(())
+}
+
+/// The files of a page, beside modules.json, in order.
+const PAGE_FILES: [&str; 3] = ["mnemocode.d.ts", "mnemocode.js", "mnemocode.wasm"];
+
+/// What is wrong with the folder of the page `name`: a file other than a page's, one that is not a
+/// regular file, or a modules.json other than the one its files and `profile` make, whatever field
+/// differs: version, build id, profile, modules, units, files, or one more (AUD-017-BLD006).
+fn manifest_problems(root: &Path, name: &str, profile: &Profile) -> Result<Vec<String>, Failure> {
+    let folder = root.join("dist/wasm").join(name);
+    let files = page_files(&folder)?;
+    if files != PAGE_FILES {
+        return Ok(vec![format!(
+            "{name}: the folder holds {files:?}, a page {PAGE_FILES:?}"
+        )]);
+    }
+    let mut problems = Vec::new();
+    for file in PAGE_FILES.into_iter().chain([MANIFEST]) {
+        if !std::fs::symlink_metadata(folder.join(file))?.is_file() {
+            problems.push(format!("{name}: {file} is not a regular file"));
+        }
+    }
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(folder.join(MANIFEST))?)
+        .map_err(|error| Failure(format!("{name}: {MANIFEST}: {error}")))?;
+    if manifest != expected_manifest(root, &folder, name, profile)? {
+        problems.push(format!(
+            "{name}: {MANIFEST} is not the one its files and wasm-profiles.json make"
+        ));
+    }
+    Ok(problems)
+}
+
+/// The folders of pages under dist/wasm that no profile names, as an earlier build leaves.
+fn stale_pages(root: &Path, all: &[(String, Profile)]) -> Result<Vec<String>, Failure> {
+    let wasm = root.join("dist/wasm");
+    let mut stale = Vec::new();
+    if !wasm.exists() {
+        return Ok(stale);
+    }
+    for edition in std::fs::read_dir(&wasm)? {
+        let edition = edition?;
+        if !edition.file_type()?.is_dir() {
+            continue;
+        }
+        for page in std::fs::read_dir(edition.path())? {
+            let name = format!(
+                "{}/{}",
+                edition.file_name().to_string_lossy(),
+                page?.file_name().to_string_lossy()
+            );
+            if !all.iter().any(|(known, _)| *known == name) {
+                stale.push(name);
+            }
+        }
+    }
+    stale.sort();
+    Ok(stale)
+}
+
+/// The pages a release packs, each checked as `verify` checks its folder, refused where one is not
+/// or a folder of no profile lies beside them; the test profiles' gates are left out.
+pub(crate) fn verified_pages(root: &Path) -> Result<Vec<String>, Failure> {
+    let all = profiles(root)?;
+    let mut problems: Vec<String> = stale_pages(root, &all)?
+        .into_iter()
+        .map(|name| format!("dist/wasm/{name}: no profile names it"))
+        .collect();
+    let mut pages = Vec::new();
+    for (name, profile) in all.iter().filter(|(name, _)| !name.starts_with("test/")) {
+        problems.extend(manifest_problems(root, name, profile)?);
+        pages.push(name.clone());
+    }
+    if problems.is_empty() {
+        Ok(pages)
+    } else {
+        Err(Failure(problems.join("; ")))
+    }
+}
+
+/// modules.json as the files in `folder` and `profile` make it for the page `name`.
+fn expected_manifest(
+    root: &Path,
+    folder: &Path,
+    name: &str,
+    profile: &Profile,
+) -> Result<Value, Failure> {
     let workspace = read(root, "Cargo.toml")?;
     let version = workspace
         .split("[workspace.package]")
@@ -480,18 +576,14 @@ fn write_manifest(
         .chars()
         .take(BUILD_ID_DIGITS)
         .collect();
-    let manifest = serde_json::json!({
+    Ok(serde_json::json!({
         "version": version,
         "buildId": build_id,
         "profile": name,
         "modules": profile.modules,
         "units": profile.units,
         "files": files,
-    });
-    let text =
-        serde_json::to_string_pretty(&manifest).map_err(|error| Failure(error.to_string()))?;
-    std::fs::write(folder.join(MANIFEST), format!("{text}\n"))?;
-    Ok(())
+    }))
 }
 
 /// The directories of this computer that no shipped file may name.
@@ -631,33 +723,7 @@ fn verify_profile(
     problems: &mut Vec<String>,
 ) -> Result<(), Failure> {
     let folder = root.join("dist/wasm").join(name);
-    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(folder.join(MANIFEST))?)
-        .map_err(|error| Failure(format!("{name}: {MANIFEST}: {error}")))?;
-    let files = page_files(&folder)?;
-    let listed: Vec<String> = manifest["files"]
-        .as_object()
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
-    if listed != files {
-        problems.push(format!(
-            "{name}: modules.json lists {listed:?}, the folder {files:?}"
-        ));
-    }
-    for file in &files {
-        if manifest["files"][file].as_str()
-            != Some(sha256(&std::fs::read(folder.join(file))?).as_str())
-        {
-            problems.push(format!(
-                "{name}: {file} differs from its SHA-256 in modules.json"
-            ));
-        }
-    }
-    if manifest["profile"].as_str() != Some(name) {
-        problems.push(format!(
-            "{name}: modules.json names {}",
-            manifest["profile"]
-        ));
-    }
+    problems.extend(manifest_problems(root, name, profile)?);
     let glue = std::fs::read_to_string(folder.join("mnemocode.js"))?;
     if let Some(code) = network_code_in(&glue) {
         problems.push(format!("{name}: the glue holds network code ({code})"));
@@ -722,6 +788,9 @@ pub(crate) fn verify(root: &Path) -> Result<(), Failure> {
     if !probed {
         problems.push("no test profile takes the probe module (wasm-profiles.json)".to_owned());
     }
+    for name in stale_pages(root, &all)? {
+        problems.push(format!("dist/wasm/{name}: no profile names it"));
+    }
     for (name, profile) in &all {
         verify_profile(root, name, profile, &exports, &mut problems)?;
         let wasm = std::fs::read(root.join("dist/wasm").join(name).join("mnemocode.wasm"))?;
@@ -777,6 +846,55 @@ mod tests {
         let mut problems = Vec::new();
         verify_profile(&root, name, profile, &exports["exports"], &mut problems).unwrap();
         assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// A page's modules.json is taken only as its files and profile make it: a field changed, a
+    /// file more, or a page of no profile beside it is named (AUD-017-BLD006).
+    #[test]
+    fn a_page_is_checked_against_the_manifest_it_makes() {
+        let root = std::env::temp_dir().join(format!("mnemocode-pages-{}", std::process::id()));
+        let _fresh = std::fs::remove_dir_all(&root);
+        let page = root.join("dist/wasm/edition/page");
+        std::fs::create_dir_all(&page).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace.package]\nversion = \"9.9.9\"\n",
+        )
+        .unwrap();
+        for file in PAGE_FILES {
+            std::fs::write(page.join(file), file).unwrap();
+        }
+        let profile = Profile {
+            modules: vec!["phrase".to_owned()],
+            units: Vec::new(),
+        };
+        write_manifest(&root, &page, "edition/page", &profile).unwrap();
+        assert!(
+            manifest_problems(&root, "edition/page", &profile)
+                .unwrap()
+                .is_empty()
+        );
+        let other = Profile {
+            modules: vec!["phrase".to_owned()],
+            units: vec!["wif".to_owned()],
+        };
+        assert_eq!(
+            manifest_problems(&root, "edition/page", &other)
+                .unwrap()
+                .len(),
+            1
+        );
+        std::fs::write(page.join("old.js"), "").unwrap();
+        assert_eq!(
+            manifest_problems(&root, "edition/page", &profile)
+                .unwrap()
+                .len(),
+            1
+        );
+        std::fs::create_dir_all(root.join("dist/wasm/edition/gone")).unwrap();
+        let all = vec![("edition/page".to_owned(), profile)];
+        assert_eq!(stale_pages(&root, &all).unwrap(), ["edition/gone"]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
