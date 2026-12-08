@@ -64,8 +64,15 @@ for receipt in (e).glob("*.command.json"):
     log = receipt.with_name(receipt.name.replace(".command.json", ".log"))
     assert sha(log) == r["logSha256"], receipt
 for receipt in round["checks"]:
-    assert receipt["label"] and receipt["pdfGenerated"] == 0
-assert round["pdfWork"]["newPdfFiles"] == round["pdfWork"]["newInMemoryPdfRenders"] == 0
+    assert receipt["label"]
+# A count that a receipt did not measure is not known: the round says null, never zero
+# (AUD-017-BLD005).
+counts = [receipt.get("pdfGenerated") for receipt in round["checks"]]
+if any(count is None for count in counts):
+    assert round["pdfWork"]["newPdfFiles"] is None, round["pdfWork"]
+    assert round["pdfWork"]["newInMemoryPdfRenders"] is None, round["pdfWork"]
+else:
+    assert round["pdfWork"]["newPdfFiles"] == sum(counts), round["pdfWork"]
 markdown = (root / "docs/audits/0.3.0.md").read_text()
 new_markdown = markdown.split("## AUD-015 — ", 1)[1]
 for f in round["findings"]:

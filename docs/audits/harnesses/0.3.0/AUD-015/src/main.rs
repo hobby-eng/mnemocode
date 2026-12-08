@@ -340,11 +340,12 @@ fn source_coverage() -> Result<()> {
             "method":if known {"Fresh selected source/contract/preflight/claim ranges; not necessarily complete body"}
                 else {"Qualified unchanged-input prior report scope plus current identity/consumer inventory; no new whole-body claim"},
             "prior":"AUD-013 source assessment and AUD-014 fixes at identical135b265 non-audit tree; original gap/unsupported/unsound evidence qualifications retained.",
-            "newExecution":"Only explicitly recorded zero-PDF commands; a hash or inventory is not semantic proof."}));
+            "newExecution":"Only explicitly recorded commands, whose PDF output was not measured; a hash or inventory is not semantic proof."}));
         if !path.ends_with(".rs") {
             continue;
         }
-        let source = fs::read_to_string(path)?;
+        // The commit's own bytes, not the working file, which may differ under the same HEAD.
+        let source = String::from_utf8(output("git", &["show", &format!("{BASE}:{path}")])?)?;
         for (index, line) in source.lines().enumerate() {
             if line.contains("unsafe {")
                 || line.contains("unsafe impl ")
@@ -406,6 +407,15 @@ fn source_coverage() -> Result<()> {
     Ok(())
 }
 
+/// What a command runs on in the checkout, as one digest: HEAD, the status, and how the tracked
+/// files differ from HEAD.
+fn live_inputs() -> Result<String> {
+    let mut seen = output("git", &["rev-parse", "HEAD"])?;
+    seen.extend(output("git", &["status", "--porcelain=v1", "-z"])?);
+    seen.extend(output("git", &["diff", "--binary", "HEAD"])?);
+    Ok(digest(&seen))
+}
+
 fn run(label: &str, command: &[String]) -> Result<()> {
     if label.is_empty()
         || !label
@@ -420,6 +430,12 @@ fn run(label: &str, command: &[String]) -> Result<()> {
         .create_new(true)
         .write(true)
         .open(&path)?;
+    // A command runs on the working files, which can differ under the same HEAD: they are taken as
+    // the snapshot's only where HEAD is the commit, no tracked file differs from it, and nothing of
+    // this changed while the command ran (AUD-017-BLD005).
+    let inputs_before = live_inputs()?;
+    let at_commit = text("git", &["rev-parse", "HEAD"])? == BASE
+        && output("git", &["diff", "--binary", "HEAD"])?.is_empty();
     let before = resources()?;
     let start = time()?;
     let clock = Instant::now();
@@ -436,7 +452,12 @@ fn run(label: &str, command: &[String]) -> Result<()> {
         samples.push(resources()?);
         thread::sleep(Duration::from_secs(2));
     };
-    let receipt = json!({"command":command,"startedUtc":start,"endedUtc":time()?,
+    let ended = time()?;
+    let inputs_after = live_inputs()?;
+    let receipt = json!({"command":command,"startedUtc":start,"endedUtc":ended,
+        "liveInputsBefore":inputs_before,"liveInputsAfter":inputs_after,
+        "boundToSnapshot":at_commit && inputs_after == inputs_before,
+        "inputsBasis":"SHA-256 of HEAD, git status --porcelain=v1 -z and git diff --binary HEAD, taken just before and after the command; untracked files are named by the status, not hashed.",
         "durationSeconds":clock.elapsed().as_secs_f64(),"exitCode":status.code(),
         "logSha256":digest(&fs::read(&path)?),"resources":samples,
         "memoryMethod":"Whole-machine MemAvailable and hottest named sensors sampled every2seconds; run-capped controls its own scope. No CPU/RSS peak between samples is guaranteed.",
@@ -677,7 +698,7 @@ fn report() -> Result<()> {
         "checks":receipts,"coverageLedger":ledger,"targetMatrix":matrix,"findings":assessment["findings"],
         "observations":[],"observationsText":assessment["observations"],"remediation":[],
         "procedureHashes":read(format!("{E}/procedure-hashes.json"))?,"grants":assessment["grants"],
-        "limitations":assessment["limitations"],"pdfWork":{"newPdfFiles":0,"newInMemoryPdfRenders":0,
+        "limitations":assessment["limitations"],"pdfWork":{"newPdfFiles":null,"newInMemoryPdfRenders":null,"basis":"Not measured: no list of what the commands wrote was taken (AUD-017-BLD005).",
             "preflight":"preflight.json; full workspace/feature/gallery/self-test/smoke/fuzz-file replays excluded.",
             "retained":"Prior rendering evidence is input-qualified, never credited as fresh execution."},
         "sourceReview":{"localOnly":true,"path":format!("{E}/source-review.json")},
@@ -726,7 +747,7 @@ fn report() -> Result<()> {
     markdown = markdown.replacen("\n\nThe fixes of AUD-013",
         "\n| [AUD-015](#aud-015) | 2026-12-02 | `55e8e8e` | ordinary defensive full-scope V2 audit, bounded document work | FAIL |\n\nThe fixes of AUD-013",1);
     markdown.push_str("\n<a id=\"aud-015\"></a>\n");
-    markdown.push_str(&format!("\n## AUD-015 — {} — {BASE} — FAIL\n\n### Audit and release decision\n\n**FAIL**, ordinary full-scope V2 audit. The request to audit the complete commit does not itself request release-level execution. The exact-commit Windows GNU release-import gate and native suites failed; all ordinary-audit gaps remain listed. Those observed failures also block a release, but release artifacts and tagged acceptance are not claimed. Optional release-only rows are separated from ordinary required rows.\n\n### Snapshot and scope\n\n713 baseline tracked paths; source excluding audit records is byte-identical to`{PREVIOUS}`. Full tree fingerprint`{}`; non-audit tree`{}`. Prior checks are retained evidence only, not rerun. Read-only preflight excluded mass document work before execution. **New PDF files:0; new in-memory PDF renders:0.**\n\n",
+    markdown.push_str(&format!("\n## AUD-015 — {} — {BASE} — FAIL\n\n### Audit and release decision\n\n**FAIL**, ordinary full-scope V2 audit. The request to audit the complete commit does not itself request release-level execution. The exact-commit Windows GNU release-import gate and native suites failed; all ordinary-audit gaps remain listed. Those observed failures also block a release, but release artifacts and tagged acceptance are not claimed. Optional release-only rows are separated from ordinary required rows.\n\n### Snapshot and scope\n\n713 baseline tracked paths; source excluding audit records is byte-identical to`{PREVIOUS}`. Full tree fingerprint`{}`; non-audit tree`{}`. Prior checks are retained evidence only, not rerun. Read-only preflight excluded mass document work before execution. **New PDF files and in-memory PDF renders: not measured, as no list of what the commands wrote was taken.**\n\n",
         time()?.get(..10).ok_or("date")?, snapshot["fullGitTreeFingerprint"].as_str().unwrap_or(""),
         snapshot["nonAuditGitTreeFingerprint"].as_str().unwrap_or("")));
     markdown.push_str("### Findings\n\n");
@@ -750,13 +771,14 @@ fn report() -> Result<()> {
     markdown.push_str("\n### Exact target rows\n\nThe JSON AUD-015 targetMatrix is the authoritative expanded table: package/artifact, exact triple, profile, exact features and run environment are separate row keys. Miri models,ASan and each fuzz target are separate. Missing results are`not-run`, not a partial pass; the Windows import-gate row denotes a cross-linked gate, not a native Windows test. Prior debug/release/native/WASM/dynamic records are qualified individually in local`retained-evidence.json`.\n\n### Checks and fresh counts\n\n");
     for row in &receipts {
         markdown.push_str(&format!(
-            "- `{}`: exit{}; UTC{} to{}; log SHA256`{}`; command`{}`.\n",
+            "- `{}`: exit{}; UTC{} to{}; log SHA256`{}`; command`{}`; bound to the snapshot: {}.\n",
             row["label"].as_str().unwrap_or(""),
             row["exitCode"],
             row["startedUtc"].as_str().unwrap_or(""),
             row["endedUtc"].as_str().unwrap_or(""),
             row["logSha256"].as_str().unwrap_or(""),
-            row["command"]
+            row["command"],
+            row["boundToSnapshot"]
         ));
     }
     markdown.push_str("\nThe fresh core debug library run executed249tests,0failed,0ignored. The fresh release-library attempt ended124 during compilation under thermal pauses; no release-test pass is claimed. These are not added to prior or remote counts. The first audit-tool build failed on its SHA encoder and was corrected before product execution. The initial static gate stopped on this new audit manifest's lints-inheritance shape, not candidate code; the corrected audit-only manifest is checked separately. Two CI-log retrieval attempts failed on escaped output/in-progress log availability; raw existing job logs were then captured successfully to local files. All original failures remain visible. Exact phase/tool/source evidence, not duration alone, controls credit.\n\n### Grants, prior findings and assurance\n\nThe JSON grants ledger describes protection, launcher, inherited endpoint, file-output and DLL-search mechanisms with their extra authority and ordering limits. No exploitation or security-bypass reproduction was attempted. AUD-014-FUN001 remains deferred; prior fixes are not reopened without a concrete new path. Full-snapshot source coverage and its fresh versus retained depth are in local`source-review.json` and`file-coverage.json`; hashing and passing gates are not body-review proof.\n\n### Limitations and unrepeated work\n\n");
@@ -765,7 +787,7 @@ fn report() -> Result<()> {
     }
     markdown.push_str("\n### Independent final challenge\n\nPending final evidence review; no product, test, workflow, vendor, lockfile, branch, commit or release operation was changed by this audit. Times in this round are UTC. Older rounds/register dispositions retain their historical meaning.\n");
     fs::write("docs/audits/0.3.0.md", markdown)?;
-    println!("AUD-015 appended; old JSON rounds unchanged semantically;0PDF.");
+    println!("AUD-015 appended; old JSON rounds unchanged semantically.");
     Ok(())
 }
 
