@@ -421,11 +421,18 @@ fn self_test() -> Result<(), Failure> {
     )?;
     let doc = format!("/// {}\nfn a() {{}}\n", "word ".repeat(80));
     must("doc comments", 0, &[("a.rs", doc.clone()), ("b.rs", doc)])?;
-    let inner = format!("//! {}\nfn a() {{}}\n", "word ".repeat(80));
+    // Ten lines of the same inner doc and a block of it, some 80 tokens where they were counted,
+    // ahead of code that differs: no copy (AUD-019-BLD001).
+    let inner = |name: &str| {
+        format!(
+            "/*! The same block of inner documentation in both files. */\n{}fn {name}() {{}}\n",
+            "//! The same line of inner documentation in both files.\n".repeat(10)
+        )
+    };
     must(
         "inner doc comments",
         0,
-        &[("a.rs", inner.clone()), ("b.rs", inner)],
+        &[("a.rs", inner("a")), ("b.rs", inner("b"))],
     )?;
     report(
         &failed,

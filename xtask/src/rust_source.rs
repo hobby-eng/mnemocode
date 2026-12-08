@@ -640,8 +640,6 @@ fn collect_lines(tokens: TokenStream, lines: &mut BTreeSet<usize>) {
     }
 }
 
-/// Whether a `doc` attribute was a comment (`///`, `//!`, `/** */`) rather than written out: the
-/// lexer gives a comment's attribute the comment's own span, which starts with a slash.
 /// How many of `trees` from `index` on a doc comment takes, as the lexer gives it: `#[doc = "…"]`
 /// for an outer one, `#![doc = "…"]` for an inner one; none where they are not one.
 pub(crate) fn doc_comment_at(trees: &[TokenTree], index: usize) -> Option<usize> {
@@ -664,6 +662,8 @@ pub(crate) fn doc_comment_at(trees: &[TokenTree], index: usize) -> Option<usize>
     .then_some(if bang { 3 } else { 2 })
 }
 
+/// Whether a `doc` attribute was a comment (`///`, `//!`, `/** */`) rather than written out: the
+/// lexer gives a comment's attribute the comment's own span, which starts with a slash.
 fn is_doc_comment(group: &proc_macro2::Group) -> bool {
     group
         .span()
