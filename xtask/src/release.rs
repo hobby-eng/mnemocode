@@ -182,9 +182,10 @@ fn license_companion(root: &Path) -> Result<String, Failure> {
 pub(crate) fn pack_pages(root: &Path) -> Result<(), Failure> {
     let version = version(root)?;
     let archive = format!("mnemocode-{version}-wasm.tar");
-    // Each page checked as verify checks it, and refused, before the archive is written, where one
-    // is not or a folder of no profile lies beside them; the test profiles hold the gates' probes,
-    // which no page takes (AUD-017-BLD006).
+    // Each page's folder checked first, its three files and its modules.json, as `wasm verify`
+    // checks them before its other checks, which the release runs before this; a folder of no
+    // profile is refused too, before the archive is written. The test profiles hold the gates'
+    // probes, which no page takes (AUD-017-BLD006).
     let pages = crate::wasm::verified_pages(root)?;
     let folder = root.join(RELEASE_FOLDER);
     fs::create_dir_all(&folder)?;
