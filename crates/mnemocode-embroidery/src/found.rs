@@ -15,7 +15,7 @@ use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
 use mnemocode::sskr::share::{Share, ShareInfo};
 use mnemocode::text::displayable;
-use mnemocode_cards::printed::{Found, MOST_FILE_CODES, Page, found_in, pages_within};
+use mnemocode_cards::printed::{Found, MOST_FILE_CODES, Page, found_in, pages_bounded};
 
 use crate::{chart, legend, phrase};
 
@@ -134,33 +134,37 @@ fn qr_text(bytes: &[u8]) -> Option<SecretText> {
 /// pattern's legend line in a PDF, else a QR code's text in a PNG; none for anything else.
 #[must_use]
 pub fn read_file(bytes: &[u8]) -> (Option<FileKind>, Held) {
-    read_file_within(bytes, MOST_FILE_CODES, false)
+    let (kind, held, _) = read_file_within(bytes, MOST_FILE_CODES, false);
+    (kind, held)
 }
 
 /// [`read_file`] where cards may keep at most `most_codes` codes, `among_others` as
-/// [`held_in_text`] takes it.
+/// [`held_in_text`] takes it, and whether the file's cards went past them, unread.
 fn read_file_within(
     bytes: &[u8],
     most_codes: usize,
     among_others: bool,
-) -> (Option<FileKind>, Held) {
+) -> (Option<FileKind>, Held, bool) {
     if !may_hold(bytes) || bytes.len() > MAX_FILE_BYTES {
-        return (None, Held::Nothing);
+        return (None, Held::Nothing, false);
     }
-    let pages = pages_within(bytes, most_codes);
-    if !pages.is_empty() {
-        return (Some(FileKind::Cards), Held::Cards(pages));
+    match pages_bounded(bytes, most_codes) {
+        None => return (None, Held::Nothing, true),
+        Some(pages) if !pages.is_empty() => {
+            return (Some(FileKind::Cards), Held::Cards(pages), false);
+        }
+        Some(_) => {}
     }
     let (kind, text, records) = if bytes.starts_with(STARTS[0]) {
         (FileKind::Pattern, chart::legend_of_pdf(bytes), false)
     } else if bytes.starts_with(STARTS[1]) {
         (FileKind::Qr, qr_text(bytes), true)
     } else {
-        return (None, Held::Nothing);
+        return (None, Held::Nothing, false);
     };
     match text.map(|text| held_in_text(&text, records, among_others)) {
-        Some(Held::Nothing) | None => (None, Held::Nothing),
-        Some(held) => (Some(kind), held),
+        Some(Held::Nothing) | None => (None, Held::Nothing, false),
+        Some(held) => (Some(kind), held, false),
     }
 }
 
@@ -388,6 +392,8 @@ pub struct Collector {
     items: Vec<Item>,
     sets: Vec<Set>,
     other: usize,
+    /// Whether cards went past the codes left, so that what was found is not all (AUD-024-FUN001).
+    incomplete: bool,
     /// Whether it reads one file named on its own, whose QR code is read whatever it holds, so
     /// that its refusal names what is wrong; else the files of a folder or several picked.
     one_file: bool,
@@ -427,6 +433,7 @@ impl Collector {
             items: Vec::new(),
             sets: Vec::new(),
             other: 0,
+            incomplete: false,
             one_file: false,
         }
     }
@@ -434,8 +441,9 @@ impl Collector {
     /// Takes in `file`, of `bytes`; the kind of what it holds, none where it holds nothing. Cards
     /// past the codes left are read no further than a page beyond, and count as nothing.
     pub fn add(&mut self, file: PathBuf, bytes: &[u8]) -> Option<FileKind> {
-        let (kind, held) =
+        let (kind, held, past) =
             read_file_within(bytes, self.most_codes - self.card_codes, !self.one_file);
+        self.incomplete |= past;
         self.add_held(file, kind, held);
         kind
     }
@@ -447,6 +455,7 @@ impl Collector {
                 let codes: usize = pages.iter().map(|page| page.codes.len()).sum();
                 if codes > self.most_codes - self.card_codes {
                     self.other += 1;
+                    self.incomplete = true;
                     return;
                 }
                 self.card_codes += codes;
@@ -489,6 +498,14 @@ impl Collector {
     #[must_use]
     pub const fn other(&self) -> usize {
         self.other
+    }
+
+    /// Whether the cards of the files went past the codes that are read, so that a backup among
+    /// them may be missing from what was found: no choice may be made of it as if it were whole
+    /// (AUD-024-FUN001).
+    #[must_use]
+    pub const fn incomplete(&self) -> bool {
+        self.incomplete
     }
 
     /// The set of shares `id`, made where it is new.
@@ -965,6 +982,11 @@ mod tests {
         }
         assert_eq!(collector.other(), 1);
         assert_eq!(collector.card_codes, 2 * codes);
+        // Past the codes, the search is told not whole, as a file of no cards does not make it.
+        assert!(collector.incomplete());
+        let mut plain = Collector::within(codes);
+        plain.add(PathBuf::from("note.png"), b"\x89PNG\r\n\x1a\nno card");
+        assert!(!plain.incomplete());
         assert_eq!(collector.finish(Path::new("")).len(), 1);
     }
 

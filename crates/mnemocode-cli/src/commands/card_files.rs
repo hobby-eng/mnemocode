@@ -134,13 +134,24 @@ fn is_picture(path: &Path) -> bool {
     })
 }
 
-/// Takes in the file at `path`, read only where it starts as a PDF, a PNG or a JPEG.
-fn take_file(found: &mut Collector, path: &Path) -> Result<(), InputError> {
+/// Takes in the file at `path`, read only where it starts as a PDF, a PNG or a JPEG. One whose start
+/// cannot be read is refused, not taken for a file of nothing: it may hold another backup, and
+/// the one left would be taken alone (AUD-026-FUN001).
+fn take_file(found: &mut Collector, path: &Path, in_folder: bool) -> Result<(), InputError> {
     let resolved = local_resolved(path)?;
-    if !STARTS
+    let longest = STARTS
         .iter()
-        .any(|start| os::file_starts_with(&resolved, start))
-    {
+        .map(|start| start.len())
+        .max()
+        .unwrap_or_default();
+    let first = os::file_start(&resolved, longest).map_err(|error| {
+        if in_folder {
+            InputError::UnreadableInFolder(path.to_path_buf())
+        } else {
+            InputError::File(error)
+        }
+    })?;
+    if !STARTS.iter().any(|start| first.starts_with(start)) {
         found.add_held(
             path.to_path_buf(),
             None,
@@ -154,29 +165,44 @@ fn take_file(found: &mut Collector, path: &Path) -> Result<(), InputError> {
 }
 
 /// The files at `path`: the file itself, or those of a folder and of every folder inside it, up to
-/// [`MOST_DEPTH`] down and [`MOST_FILES`] in all.
+/// [`MOST_DEPTH`] down and [`MOST_FILES`] files and folders each in all.
 fn files_at(path: &Path) -> Result<Vec<PathBuf>, InputError> {
+    files_within(path, MOST_FILES)
+}
+
+/// [`files_at`] with `most` files and `most` folders in all: a folder of one more is refused before
+/// any is read, as a backup beyond them would not be seen and one alone would be taken
+/// (AUD-023-FUN001, AUD-024-API002).
+fn files_within(path: &Path, most: usize) -> Result<Vec<PathBuf>, InputError> {
     let Some(folder) = local_folder(path) else {
         return Ok(vec![path.to_path_buf()]);
     };
-    let unreadable = |_| os::FileError::Unreadable("The folder");
+    // A folder of too many entries, or Ctrl+C, ends the look as itself (AUD-027-FUN002).
+    let unreadable = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::FileTooLarge => InputError::TooManyEntries(os::MOST_ENTRIES),
+        std::io::ErrorKind::Interrupted => InputError::Signal,
+        _ => InputError::File(os::FileError::Unreadable("The folder")),
+    };
     let mut files = Vec::new();
     let mut folders = vec![(folder, 0)];
+    // The folders inside the one given, as the limit is said (AUD-027-DOC001).
+    let mut met = 0;
     while let Some((folder, depth)) = folders.pop() {
-        files.extend(os::files_ending(&folder, &ENDINGS).map_err(unreadable)?);
-        if files.len() >= MOST_FILES {
-            files.truncate(MOST_FILES);
-            break;
+        let left = most - files.len();
+        files.extend(os::files_ending(&folder, &ENDINGS, left).map_err(unreadable)?);
+        if files.len() > most {
+            return Err(InputError::TooManyFiles(most));
         }
-        if depth < MOST_DEPTH {
-            for inner in os::folders_in(&folder)
-                .map_err(unreadable)?
-                .into_iter()
-                .rev()
-            {
-                folders.push((inner, depth + 1));
-            }
+        let inner = os::folders_in(&folder, most - met).map_err(unreadable)?;
+        // Folders below the deepest read are refused, as files past the most are (CORE-53 review).
+        if depth == MOST_DEPTH && !inner.is_empty() {
+            return Err(InputError::TooDeep(MOST_DEPTH));
         }
+        met += inner.len();
+        if met > most {
+            return Err(InputError::TooManyFolders(most));
+        }
+        folders.extend(inner.into_iter().rev().map(|inner| (inner, depth + 1)));
     }
     Ok(files)
 }
@@ -270,13 +296,21 @@ fn items_at(path: &Path) -> Result<(Vec<Item>, usize), InputError> {
     let root = local_folder(path).unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf());
     // A file named on its own is read whatever its QR code holds, so that a refusal says what is
     // wrong; among a folder's files only what looks like a backup counts (AUD-017-FUN001).
-    let mut found = if local_folder(path).is_some() {
+    let in_folder = local_folder(path).is_some();
+    let mut found = if in_folder {
         Collector::new()
     } else {
         Collector::of_one_file()
     };
     for file in files_at(path)? {
-        take_file(&mut found, &file)?;
+        take_file(&mut found, &file, in_folder)?;
+    }
+    // Cards past the codes that are read leave a search that is not whole: nothing is chosen
+    // from it (AUD-024-FUN001).
+    if found.incomplete() {
+        return Err(InputError::TooManyCardCodes(
+            mnemocode_cards::printed::MOST_FILE_CODES,
+        ));
     }
     let other = found.other();
     Ok((found.finish(&root), other))
@@ -509,5 +543,84 @@ fn read(
                 Err(stop) => Err(Ended::Stopped(stop)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of as many files as are read is read whole; one more is refused before any file is
+    /// read, also below its first level (AUD-023-FUN001).
+    /// A file of the folder whose start cannot be read refuses the folder, as it may hold another
+    /// backup; where the account reads past permissions, as root does, it is read (AUD-026-FUN001).
+    #[cfg(unix)]
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the files of the folder it reads"
+    )]
+    fn a_file_that_cannot_be_read_refuses_the_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::os::in_temporary_folder("mnemocode-unread-", |folder| {
+            let closed = folder.join("closed.png");
+            std::fs::write(&closed, b"\x89PNG\r\n\x1a\n").unwrap();
+            std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let readable = std::fs::read(&closed).is_ok();
+            let read = items_at(folder);
+            std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(
+                matches!(read, Err(InputError::UnreadableInFolder(ref path)) if *path == closed),
+                !readable
+            );
+        })
+        .unwrap();
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the files of the folder it reads"
+    )]
+    fn a_folder_of_more_files_than_are_read_is_refused() {
+        crate::os::in_temporary_folder("mnemocode-most-files-", |folder| {
+            let inner = folder.join("inner");
+            std::fs::create_dir(&inner).unwrap();
+            for name in [
+                folder.join("a.png"),
+                folder.join("b.pdf"),
+                inner.join("c.jpg"),
+            ] {
+                std::fs::write(name, b"").unwrap();
+            }
+            assert_eq!(files_within(folder, 3).unwrap().len(), 3);
+            assert!(matches!(
+                files_within(folder, 2),
+                Err(InputError::TooManyFiles(2))
+            ));
+            // Folders as deep as are read pass; one level more is refused.
+            let mut deepest = folder.join("deep");
+            for _ in 0..=MOST_DEPTH {
+                deepest = deepest.join("in");
+            }
+            std::fs::create_dir_all(&deepest).unwrap();
+            assert!(matches!(
+                files_within(&folder.join("deep"), 9),
+                Err(InputError::TooDeep(MOST_DEPTH))
+            ));
+            assert!(files_within(&folder.join("deep").join("in"), 9).is_ok());
+            // Folders past the most are refused, as files are (AUD-024-API002).
+            let wide = folder.join("wide");
+            for name in ["a", "b", "c"] {
+                std::fs::create_dir_all(wide.join(name)).unwrap();
+            }
+            // The folders inside it count, the one given not (AUD-027-DOC001).
+            assert!(files_within(&wide, 3).is_ok());
+            assert!(matches!(
+                files_within(&wide, 2),
+                Err(InputError::TooManyFolders(2))
+            ));
+        })
+        .unwrap();
     }
 }

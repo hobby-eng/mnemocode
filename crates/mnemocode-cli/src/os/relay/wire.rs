@@ -547,6 +547,7 @@ impl Wire for Left {
             Self::EmptyFolder(path) => (1u8, path),
             Self::PartlyFilled(path) => (2u8, path),
             Self::Unchecked(path) => (3u8, path),
+            Self::UncheckedFile(path) => (4u8, path),
         };
         (tag, path.clone()).put(out);
     }
@@ -557,6 +558,7 @@ impl Wire for Left {
             1 => Self::EmptyFolder(path),
             2 => Self::PartlyFilled(path),
             3 => Self::Unchecked(path),
+            4 => Self::UncheckedFile(path),
             _ => return Err(malformed()),
         })
     }

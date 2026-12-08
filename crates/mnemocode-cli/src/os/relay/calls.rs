@@ -17,6 +17,10 @@ use super::super::signals::{self, Signal};
 use super::host::{MOST_CALL, Relay, file_kind, local, refused_kind};
 use super::wire::{In, Out, malformed};
 
+/// The most files of a folder that a worker's listing gives, past one more: as many as a folder's
+/// files that are read (AUD-024-API002).
+const MOST_LISTED: usize = mnemocode_embroidery::found::MOST_FILES;
+
 /// The worker's last call: its exit status.
 pub(super) const EXIT: u8 = 0;
 /// The worker's call that begins a new folder (target, prefix, taken): answered with the folder to
@@ -232,13 +236,21 @@ calls! { relay;
         if local(&path) { files::look_at_file(&path) } else { Err(refused()) }
     }
     /// The files of `folder` that end in one of `endings`.
-    33 files_ending(folder: PathBuf, endings: Vec<String>) -> io::Result<Vec<PathBuf>> {
+    33 files_ending(folder: PathBuf, endings: Vec<String>, most: usize) -> io::Result<Vec<PathBuf>> {
         let endings: Vec<&str> = endings.iter().map(String::as_str).collect();
-        if local(&folder) { files::files_ending(&folder, &endings) } else { Err(refused()) }
+        if local(&folder) {
+            files::files_ending(&folder, &endings, most.min(MOST_LISTED))
+        } else {
+            Err(refused())
+        }
     }
     /// The folders in `folder`.
-    34 folders_in(folder: PathBuf) -> io::Result<Vec<PathBuf>> {
-        if local(&folder) { files::folders_in(&folder) } else { Err(refused()) }
+    34 folders_in(folder: PathBuf, most: usize) -> io::Result<Vec<PathBuf>> {
+        if local(&folder) {
+            files::folders_in(&folder, most.min(MOST_LISTED))
+        } else {
+            Err(refused())
+        }
     }
     /// Whether a file may be made in `folder`.
     35 may_write(folder: PathBuf) -> bool {
@@ -281,6 +293,14 @@ calls! { relay;
     /// Whether the file `path` starts with `prefix`.
     40 file_starts_with(path: PathBuf, prefix: Vec<u8>) -> bool {
         local(&path) && files::file_starts_with(&path, &prefix)
+    }
+    /// The first bytes of the file `path`, at most 16.
+    47 file_start(path: PathBuf, most: usize) -> Result<Vec<u8>, FileError> {
+        if local(&path) {
+            files::file_start(&path, most.min(16))
+        } else {
+            Err(FileError::Unreadable("The file"))
+        }
     }
     /// The staging folders that stayed, removed where they can be.
     41 remove_left() -> Vec<PathBuf> {
@@ -403,6 +423,16 @@ pub(super) fn read_any_message(bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every call has a tag of its own, none of the three that the parent reads apart: a call at
+    /// one of those would be read as the other and refused as malformed.
+    #[test]
+    fn every_call_has_a_tag_of_its_own() {
+        let mut seen = std::collections::BTreeSet::from([EXIT, PUBLISH_FOLDER, FOLDER_WRITTEN]);
+        for tag in TAGS {
+            assert!(seen.insert(*tag), "the tag {tag} is taken twice");
+        }
+    }
 
     /// A signal recorded after the worker looked at the signals, while the parent waits for its
     /// input, ends the wait at the next step instead of waiting for a key; input ends it at once.

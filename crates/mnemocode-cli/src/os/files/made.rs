@@ -94,18 +94,34 @@ pub(super) fn remove_made(folder: &Path, made: &[(PathBuf, Option<Identity>)]) -
 }
 
 /// What tells a file or folder from another one made at its path since: its device and inode on
-/// Unix, its volume and file identifier on Windows (windows.rs).
+/// Unix, with its birth time where the file system keeps one, as a removed inode's number goes to
+/// the next file made; its volume and file identifier on Windows (windows.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::os) struct Identity(u64, u128);
+
+/// The [`Identity`] that Unix metadata gives: the inode above, the birth time in nanoseconds below,
+/// 0 where the file system keeps none.
+#[cfg(unix)]
+fn unix_identity(metadata: &fs::Metadata) -> Identity {
+    use std::os::unix::fs::MetadataExt;
+    let born = metadata
+        .created()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|since| u64::try_from(since.as_nanos()).ok())
+        .unwrap_or(0);
+    Identity(
+        metadata.dev(),
+        (u128::from(metadata.ino()) << 64) | u128::from(born),
+    )
+}
 
 /// The [`Identity`] of what lies at `path`, a link itself and not what it points to; none where it
 /// cannot be read, which no cleanup takes for the one made (AUD-017-SEC006).
 pub(in crate::os) fn identity_of(path: &Path) -> Option<Identity> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = fs::symlink_metadata(path).ok()?;
-        Some(Identity(metadata.dev(), u128::from(metadata.ino())))
+        Some(unix_identity(&fs::symlink_metadata(path).ok()?))
     }
     #[cfg(windows)]
     {
@@ -130,9 +146,7 @@ pub(in crate::os) fn identity_of(path: &Path) -> Option<Identity> {
 pub(in crate::os) fn identity_of_file(file: &File) -> Option<Identity> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = file.metadata().ok()?;
-        Some(Identity(metadata.dev(), u128::from(metadata.ino())))
+        Some(unix_identity(&file.metadata().ok()?))
     }
     #[cfg(windows)]
     {

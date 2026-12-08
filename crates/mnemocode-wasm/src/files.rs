@@ -55,7 +55,9 @@ pub fn backup_file_max_bytes() -> u32 {
     u32::try_from(MAX_FILE_BYTES).unwrap_or(u32::MAX)
 }
 
-/// The most files of a folder that Decode reads, as the command line does; a page stops there.
+/// The most files of a folder that Decode reads. The command line refuses a folder of more before
+/// reading any, as a backup past them would not be seen; a page that reads only these is to say
+/// that the rest were not, and offers no backup as the only one (AUD-023-FUN001, AUD-026-UI001).
 #[wasm_bindgen(js_name = backupFolderMaxFiles)]
 #[must_use]
 pub fn backup_folder_max_files() -> u32 {
@@ -271,8 +273,13 @@ impl BackupFiles {
                 text(&root)?
             };
             let other = self.collector.other();
+            let incomplete = self.collector.incomplete();
             let items = self.collector.finish(Path::new(&root));
-            Ok(FoundBackups { items, other })
+            Ok(FoundBackups {
+                items,
+                other,
+                incomplete,
+            })
         })
     }
 }
@@ -284,6 +291,7 @@ impl BackupFiles {
 pub struct FoundBackups {
     items: Vec<Item>,
     other: usize,
+    incomplete: bool,
 }
 
 impl FoundBackups {
@@ -305,6 +313,13 @@ impl FoundBackups {
     #[wasm_bindgen(getter)]
     pub fn other(&self) -> usize {
         self.other
+    }
+
+    /// Whether the cards of the files held more codes than are read, so that a backup past them
+    /// may be missing: a page then chooses none of these as the only one (AUD-024-FUN001).
+    #[wasm_bindgen(getter)]
+    pub fn incomplete(&self) -> bool {
+        self.incomplete
     }
 
     /// What the item at `at` is, such as "Cards of a backup"; none past the last.

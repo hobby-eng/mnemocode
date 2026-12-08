@@ -126,15 +126,41 @@ pub(crate) fn look_at_file(path: &Path) -> io::Result<FileLook> {
     })
 }
 
+/// The most entries of one folder looked at for a listing, of any kind (AUD-027-FUN002).
+pub(crate) const MOST_ENTRIES: usize = 65_536;
+
+/// `entries` of a folder, ended with `FileTooLarge` past `most` and with `Interrupted` at a pending
+/// signal, so that a folder of many other files neither holds the look without end nor keeps
+/// Ctrl+C waiting (AUD-027-FUN002).
+fn looked_at<T>(
+    entries: impl Iterator<Item = io::Result<T>>,
+    most: usize,
+) -> impl Iterator<Item = io::Result<T>> {
+    entries.enumerate().map(move |(seen, entry)| {
+        if seen >= most {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        if seen % 256 == 0 && super::signals::pending_signal().is_some() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        entry
+    })
+}
+
 /// The ordinary files directly in `folder` whose names end in one of `endings`, in any case, sorted
-/// by name: its subfolders and links are left out.
-pub(crate) fn files_ending(folder: &Path, endings: &[&str]) -> io::Result<Vec<PathBuf>> {
+/// by name: its subfolders and links are left out. One more than `most` ends the look, unsorted,
+/// so that the caller refuses a folder of more without a list of them all.
+pub(crate) fn files_ending(
+    folder: &Path,
+    endings: &[&str],
+    most: usize,
+) -> io::Result<Vec<PathBuf>> {
     if remote() {
         let endings = endings.iter().map(|ending| (*ending).to_owned()).collect();
-        return parent::files_ending(folder.to_path_buf(), endings);
+        return parent::files_ending(folder.to_path_buf(), endings, most);
     }
     let mut found = Vec::new();
-    for entry in fs::read_dir(folder)? {
+    for entry in looked_at(fs::read_dir(folder)?, MOST_ENTRIES) {
         let entry = entry?;
         let named = entry.path().extension().is_some_and(|ending| {
             endings
@@ -143,20 +169,28 @@ pub(crate) fn files_ending(folder: &Path, endings: &[&str]) -> io::Result<Vec<Pa
         });
         if named && entry.file_type()?.is_file() {
             found.push(entry.path());
+            // One more than `most` says there are more: none past it is looked for (AUD-024-API002).
+            if found.len() > most {
+                return Ok(found);
+            }
         }
     }
     found.sort();
     Ok(found)
 }
 
-/// The folders directly in `folder`, sorted by name: its files and links are left out.
-pub(crate) fn folders_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
-    in_parent!(parent::folders_in(folder.to_path_buf()));
+/// The folders directly in `folder`, sorted by name: its files and links are left out. One more
+/// than `most` ends the look, unsorted, as [`files_ending`] does (AUD-024-API002).
+pub(crate) fn folders_in(folder: &Path, most: usize) -> io::Result<Vec<PathBuf>> {
+    in_parent!(parent::folders_in(folder.to_path_buf(), most));
     let mut found = Vec::new();
-    for entry in fs::read_dir(folder)? {
+    for entry in looked_at(fs::read_dir(folder)?, MOST_ENTRIES) {
         let entry = entry?;
         if entry.file_type()?.is_dir() {
             found.push(entry.path());
+            if found.len() > most {
+                return Ok(found);
+            }
         }
     }
     found.sort();
@@ -354,6 +388,18 @@ pub(crate) fn file_starts_with(path: &Path, prefix: &[u8]) -> bool {
     file.take(prefix.len() as u64)
         .read_to_end(&mut start)
         .is_ok_and(|_| start == prefix)
+}
+
+/// The first `most` bytes of the regular file at `path`, fewer where it is shorter; refused where it
+/// cannot be opened or read, told apart from a file that starts otherwise (AUD-026-FUN001).
+pub(crate) fn file_start(path: &Path, most: usize) -> Result<Vec<u8>, FileError> {
+    in_parent!(parent::file_start(path.to_path_buf(), most));
+    let file = open_regular(path, "The file")?;
+    let mut start = Vec::with_capacity(most);
+    file.take(most as u64)
+        .read_to_end(&mut start)
+        .map_err(|_| FileError::Unreadable("The file"))?;
+    Ok(start)
 }
 
 /// The regular file at `path`, opened to read without waiting on a pipe; `what` names it in a
@@ -672,7 +718,9 @@ fn publish_staged_file(
         Ok(linked) => linked,
         Err(failure) => return Err(after_failed_file(file, &staging, made, failure)),
     };
-    made_while_filling(path, Some(made));
+    // The published file's identity, read through the handle that holds it: a file system that
+    // gives a file another identifier when it is renamed, as FAT may, is followed.
+    made_while_filling(path, identity_of_file(&file).or(Some(made)));
     // A folder made for files before the seed phrase holds one now.
     super::prepared::mark_saved(parent, true);
     if !linked {
@@ -909,6 +957,16 @@ fn fill_prepared_folder<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listing ends past the most entries it looks at, of whatever kind (AUD-027-FUN002).
+    #[test]
+    fn a_listing_ends_past_the_most_entries_it_looks_at() {
+        let entries = || (0..5).map(Ok::<_, io::Error>);
+        let all: io::Result<Vec<_>> = looked_at(entries(), 5).collect();
+        assert_eq!(all.unwrap(), [0, 1, 2, 3, 4]);
+        let past: io::Result<Vec<_>> = looked_at(entries(), 3).collect();
+        assert_eq!(past.unwrap_err().kind(), io::ErrorKind::FileTooLarge);
+    }
     use mnemocode::refusal::Refusal;
 
     /// On Windows a file or folder made again at the name of one removed is told from it, as its
@@ -1002,9 +1060,13 @@ mod tests {
     fn a_staging_folder_is_removed_only_while_it_is_the_one_made() {
         in_temporary_folder("mnemocode-swapped-", |folder| {
             let staging = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            // Another program's folder, made before the staging one goes, so that it cannot take
+            // its inode, then put at its name.
+            let other = folder.join("other");
+            fs::create_dir(&other).unwrap();
+            fs::write(other.join("another.txt"), b"another program's").unwrap();
             fs::remove_dir(&staging).unwrap();
-            fs::create_dir(&staging).unwrap();
-            fs::write(staging.join("another.txt"), b"another program's").unwrap();
+            fs::rename(&other, &staging).unwrap();
             assert!(remove_staging(&staging, false).is_err());
             assert!(staging.join("another.txt").exists());
             forget(&staging);
@@ -1012,6 +1074,40 @@ mod tests {
             let own = make_staging(&folder.join(".mnemocode-test-")).unwrap();
             remove_staging(&own, false).unwrap();
             assert!(!own.exists());
+        })
+        .unwrap();
+    }
+
+    /// A folder publication that fails takes back only what it moved in, each while it is still the
+    /// one moved: another program's file beside them, or one put at a moved name, stays, and so does
+    /// the folder; with nothing else there, the folder goes too (AUD-018 review).
+    #[test]
+    fn a_failed_folder_publication_removes_only_what_it_moved() {
+        in_temporary_folder("mnemocode-moved-", |folder| {
+            let target = folder.join("target");
+            fs::create_dir(&target).unwrap();
+            let staging = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            fs::write(staging.join("a.txt"), b"a").unwrap();
+            fs::write(staging.join("b.txt"), b"b").unwrap();
+            let mut moved = Vec::new();
+            move_staged(&staging, &target, &mut moved).unwrap();
+            assert_eq!(moved.len(), 2);
+            assert!(!staging.exists());
+            fs::write(target.join("other.txt"), b"another program's").unwrap();
+            // Made before the moved one goes, so that it cannot take its inode.
+            fs::write(target.join("new.tmp"), b"another program's").unwrap();
+            fs::rename(target.join("new.tmp"), target.join("b.txt")).unwrap();
+            assert!(!remove_moved(&target, &moved));
+            assert!(!target.join("a.txt").exists());
+            assert!(target.join("b.txt").exists() && target.join("other.txt").exists());
+            let alone = folder.join("alone");
+            fs::create_dir(&alone).unwrap();
+            let staging = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            fs::write(staging.join("a.txt"), b"a").unwrap();
+            let mut moved = Vec::new();
+            move_staged(&staging, &alone, &mut moved).unwrap();
+            assert!(remove_moved(&alone, &moved));
+            assert!(!alone.exists());
         })
         .unwrap();
     }
