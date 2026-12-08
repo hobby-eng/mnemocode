@@ -144,8 +144,10 @@ pub fn word_place_of(written: &str, position: usize) -> Result<Indexes, PlaceErr
 /// A search: unknown words at known places, or one word missing at an unknown place.
 #[derive(Debug)]
 pub enum WordSearch {
-    /// The places of the phrase in order, one a word, with their words.
-    UnknownWords(Vec<Indexes>),
+    /// The places of the phrase in order, one a word, with their words, and the places, from 0,
+    /// written as a mark: those that the person asks to have found, also where a mark allows one
+    /// word (AUD-017-FUN002).
+    UnknownWords(Vec<Indexes>, Vec<usize>),
     /// The words there are, in order: one fewer than a phrase has.
     MissingWord(Indexes),
 }
@@ -163,10 +165,18 @@ impl WordSearch {
             .enumerate()
             .map(|(place, word)| word_place_of(word, place + 1))
             .collect::<Result<Vec<Indexes>, PlaceError>>()?;
-        if places.iter().all(|place| place.as_slice().len() == 1) {
+        // A place written as ?, a prefix with * or words joined by | is a mark, even where it
+        // allows one word, which the search checks as it checks any (AUD-017-FUN002).
+        let marked: Vec<usize> = written
+            .iter()
+            .enumerate()
+            .filter(|(_, word)| is_mark(word))
+            .map(|(place, _)| place)
+            .collect();
+        if marked.is_empty() {
             return Err(PlaceError::NoPlaceMarked);
         }
-        Ok(Self::UnknownWords(places))
+        Ok(Self::UnknownWords(places, marked))
     }
 
     /// Reads a phrase with one word missing at an unknown place: one word fewer than a valid
@@ -187,7 +197,7 @@ impl WordSearch {
     /// The words of every candidate: 12, 15, 18, 21 or 24.
     pub fn word_count(&self) -> usize {
         match self {
-            Self::UnknownWords(places) => places.len(),
+            Self::UnknownWords(places, _) => places.len(),
             Self::MissingWord(written) => written.as_slice().len() + 1,
         }
     }
@@ -195,7 +205,7 @@ impl WordSearch {
     /// The combinations the search checks: the work it takes.
     pub fn combinations(&self) -> u64 {
         match self {
-            Self::UnknownWords(places) => combinations_of(places),
+            Self::UnknownWords(places, _) => combinations_of(places),
             Self::MissingWord(_) => self.word_count() as u64 * DICTIONARY_SIZE as u64,
         }
     }
@@ -206,17 +216,17 @@ impl WordSearch {
     /// average.
     pub fn expected(&self) -> ExpectedCandidates {
         match self {
-            Self::UnknownWords(places) => expected_of(places),
+            Self::UnknownWords(places, _) => expected_of(places),
             // The inserted word is the last only at the last place.
             Self::MissingWord(_) => expected_count(self.combinations(), self.word_count(), false),
         }
     }
 
-    /// The places, from 0, that may hold more than one word; none for a missing word, whose place
-    /// each candidate has on its own.
+    /// The places, from 0, written as a mark, which the search fills; none for a missing word,
+    /// whose place each candidate has on its own.
     pub fn unknown_places(&self) -> Vec<usize> {
         match self {
-            Self::UnknownWords(places) => unknown_places_of(places),
+            Self::UnknownWords(_, marked) => marked.clone(),
             Self::MissingWord(_) => Vec::new(),
         }
     }
@@ -259,6 +269,12 @@ pub fn check_searchable(combinations: u64, narrow: &'static str) -> Result<(), P
         return Err(PlaceError::TooManyCombinations(narrow));
     }
     Ok(())
+}
+
+/// Whether a written place is a mark: ?, a prefix with * or words joined by |, also where it
+/// allows one word (AUD-017-FUN002).
+pub fn is_mark(written: &str) -> bool {
+    written == "?" || written.ends_with('*') || written.contains('|')
 }
 
 /// The places, from 0, that a search tries several words in.
@@ -474,6 +490,21 @@ mod tests {
             WordSearch::unknown_words(TWELVE).unwrap_err(),
             PlaceError::NoPlaceMarked
         );
+        // A mark that allows one word is still a mark: a unique prefix and words joined by | that
+        // are one (AUD-017-FUN002).
+        for marked in [
+            TWELVE.replacen("about", "abou*", 1),
+            TWELVE.replacen("about", "about|about", 1),
+        ] {
+            let WordSearch::UnknownWords(places, marks) =
+                WordSearch::unknown_words(&marked).unwrap()
+            else {
+                panic!("unknown words");
+            };
+            assert!(places.iter().all(|place| place.as_slice().len() == 1));
+            // The marked place is the one the search fills and the result names.
+            assert_eq!(marks, [11]);
+        }
         let missing = WordSearch::missing_word(&TWELVE.replacen("abandon ", "", 1)).unwrap();
         assert_eq!(missing.word_count(), 12);
         assert_eq!(missing.combinations(), 12 * 2048);

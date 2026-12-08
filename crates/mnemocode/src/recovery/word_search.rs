@@ -316,7 +316,7 @@ impl WordCandidateSearch {
             .map_err(WordSearchError::Count)?;
         let keep = kept_count(limits.keep, 0, "keep", 0).map_err(WordSearchError::Count)?;
         let walk = match &search {
-            WordSearch::UnknownWords(places) => Walk::Places(Combinations::new(places.clone())),
+            WordSearch::UnknownWords(places, _) => Walk::Places(Combinations::new(places.clone())),
             WordSearch::MissingWord(written) => Walk::Insertions(Insertions::new(written.clone())),
         };
         let room = keep.min(search.expected().count) as usize;
@@ -354,8 +354,8 @@ impl WordCandidateSearch {
         self.search.expected()
     }
 
-    /// The places, from 0, that may hold more than one word; none for a missing word, whose place
-    /// each candidate has on its own.
+    /// The places, from 0, written as a mark, which the search fills; none for a missing word,
+    /// whose place each candidate has on its own.
     pub fn unknown_places(&self) -> Vec<usize> {
         self.search.unknown_places()
     }
@@ -363,7 +363,7 @@ impl WordCandidateSearch {
     /// The places, from 0, whose words the search chose in the candidate of `words`.
     fn places_of(&self, words: &[u16]) -> Vec<usize> {
         match &self.search {
-            WordSearch::UnknownWords(_) => self.unknown_places(),
+            WordSearch::UnknownWords(..) => self.unknown_places(),
             WordSearch::MissingWord(written) => {
                 vec![inserted_place(written.as_slice(), words)]
             }
