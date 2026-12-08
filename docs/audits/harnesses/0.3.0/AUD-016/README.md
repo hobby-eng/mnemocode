@@ -23,15 +23,15 @@ On the fixed source the probe prints `true` for the comma read and the NEL refus
 
 ## Commands and report tools
 
-The auditor recorded each command (log, UTC start and end, exit code, log SHA-256, whole-machine memory and thermal samples), assembled the report and validated it with three Python tools. They read only the local evidence below `tmp/mnemocode-aud-016/`, so they cannot run from a checkout alone, and the repository keeps no Python (TOOL-01). These bytes were in this folder up to commit `dfd2bcc`, which the tag `audits/0.3.0` keeps reachable, and a copy of them lies beside the local evidence in `tmp/mnemocode-aud-016/repository-copies/`:
+The auditor recorded each command (log, UTC start and end, exit code, log SHA-256, whole-machine memory and thermal samples), assembled the report and validated it with three Python tools. They read only the local evidence below `tmp/mnemocode-aud-016/`, so they cannot run from a checkout alone, and the repository keeps no Python (TOOL-01). These bytes were in this folder up to commit `dfd2bccfbb1f437166c8994afa65e92364cab95b`, as the Git objects below. That commit is an ancestor of `main` while its history is not regrouped (`git merge-base --is-ancestor dfd2bcc main`); the tag `audits/0.3.0`, at `b149b6264b3dbccb0af47baf4f51d8b8e51aa34e`, does not hold it. The SHA-256 of each tool stands on its own, whatever ref holds the commit: a copy of the three lies beside the local evidence in `tmp/mnemocode-aud-016/repository-copies/`, and each copy or object can be checked against it.
 
-| Tool | SHA-256 |
-| --- | --- |
-| `run_command.py` | `5c02acb6b1220ac7a869580f36d97f53afd85e749b868364fa03838577dac3a5` |
-| `build_report.py` | `a06610eb3531d5ff6fc85078cfbd34d093cfdc6b457859fdae4d6708f5bdad05` |
-| `validate_report.py` | `790c869de5af5cdc2aa80cad1c0f2ea5d4dcbea5662e596d3ede8f81abf0a6e9` |
+| Tool | Git object | SHA-256 |
+| --- | --- | --- |
+| `run_command.py` | `2f0b1485371445353ca9c509f7c3a817c5645315` | `5c02acb6b1220ac7a869580f36d97f53afd85e749b868364fa03838577dac3a5` |
+| `build_report.py` | `46fea8a1198882777c3a3bb6c5e6f08f7e5f5562` | `a06610eb3531d5ff6fc85078cfbd34d093cfdc6b457859fdae4d6708f5bdad05` |
+| `validate_report.py` | `1f9bbfe771bdd4d0bf51076228b1256f977ee3f4` | `790c869de5af5cdc2aa80cad1c0f2ea5d4dcbea5662e596d3ede8f81abf0a6e9` |
 
-To run them again, beside that local evidence: take each from the commit (`git show dfd2bcc:docs/audits/harnesses/0.3.0/AUD-016/<tool>.py`), set `BIP_TOOLS_WORKSPACE` to the workspace, and run with Python 3 and the `jsonschema` and `referencing` packages: `run_command.py --label <label> --cwd <folder> -- <command>` for each command, then `build_report.py`, then `validate_report.py`, which exits non-zero on any failed check.
+To run them again, beside that local evidence: take each from the commit (`git show dfd2bcc:docs/audits/harnesses/0.3.0/AUD-016/<tool>.py`, or `git cat-file -p <Git object>`) or from the copies, check its SHA-256 (`sha256sum`), set `BIP_TOOLS_WORKSPACE` to the workspace, and run with Python 3 and the `jsonschema` and `referencing` packages: `run_command.py --label <label> --cwd <folder> -- <command>` for each command, then `build_report.py`, then `validate_report.py`, which exits non-zero on any failed check.
 
 Heavy commands ran under `run-capped` with `CPU_HOT=90 CPU_COOL=85 ACPI_HOT=90 ACPI_COOL=85`. For this snapshot `cargo audit --no-fetch --deny warnings` exits 1 with the two named advisories and the fuzz lockfile's audit exits 0. Each fuzz target ran with `-max_total_time=30`, an external corpus and an external artifact prefix; nonfatal `slow-unit-*` files are not crash artifacts.
 
