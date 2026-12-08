@@ -1,5 +1,5 @@
-//! The PDF of pages, written with pdf-writer: the UI font subset, each image once, and no metadata,
-//! since an information dictionary would tell when a backup was printed.
+//! The PDF of pages, written with pdf-writer: the UI font subset, each image once, and no document
+//! information, which would tell when a backup was printed; a page of cards keeps its codes as XMP.
 //!
 //! Objects go to a sink as they are made and the table of where they lie comes last: pdf-writer's
 //! `Pdf` holds the whole file in one buffer, and the cards of 16 shares (337 MB) exceed the cap.

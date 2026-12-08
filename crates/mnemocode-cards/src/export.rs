@@ -478,9 +478,11 @@ pub fn render_cards(
     card_pages(drawing, random, jobs)?.collect()
 }
 
-/// Writes the PDF of `pages` to `sink` without metadata, each page drawn when needed and let go
-/// once written. The first error of `pages` ends it, leaving part of a file in the sink. A set of
-/// shares takes hundreds of megabytes, which only a sink on disk keeps out of memory.
+/// Writes the PDF of `pages` to `sink`, each page drawn when needed and let go once written. It has
+/// no document information, but a page of cards keeps the codes it prints as its XMP metadata, so
+/// the file is a backup too (AUD-020-DOC001). The first error of `pages` ends it, leaving part of a
+/// file in the sink. A set of shares takes hundreds of megabytes, which only a sink on disk keeps
+/// out of memory.
 pub fn write_pdf<E: From<PdfError>, W: Write>(
     font: &UiFont,
     pages: impl IntoIterator<Item = Result<Page, E>>,
