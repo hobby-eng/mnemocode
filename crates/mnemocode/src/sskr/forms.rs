@@ -275,23 +275,31 @@ impl ShareFormat {
     /// The text of `units` as this mixed form writes them.
     fn units_text(self, units: &[u32]) -> String {
         match self {
-            Self::Indexes => units
-                .iter()
-                .map(|&index| (index + 1).to_string())
-                .collect::<Vec<_>>()
-                .join(" "),
-            Self::Unicode => units
-                .iter()
-                .map(|&index| unicode_code(index as usize))
-                .collect::<Vec<_>>()
-                .join(" "),
-            Self::Colors => units
-                .iter()
-                .map(|&color| rgb_hex(color))
-                .collect::<Vec<_>>()
-                .join(" "),
+            // Each unit's text wiped once joined (AUD-022 review).
+            Self::Indexes => Zeroizing::new(
+                units
+                    .iter()
+                    .map(|&index| (index + 1).to_string())
+                    .collect::<Vec<_>>(),
+            )
+            .join(" "),
+            Self::Unicode => Zeroizing::new(
+                units
+                    .iter()
+                    .map(|&index| unicode_code(index as usize))
+                    .collect::<Vec<_>>(),
+            )
+            .join(" "),
+            Self::Colors => Zeroizing::new(
+                units
+                    .iter()
+                    .map(|&color| rgb_hex(color))
+                    .collect::<Vec<_>>(),
+            )
+            .join(" "),
             Self::ColorsUnicode => {
-                let colors: Vec<String> = units.iter().map(|&color| rgb_hex(color)).collect();
+                let colors: Zeroizing<Vec<String>> =
+                    Zeroizing::new(units.iter().map(|&color| rgb_hex(color)).collect());
                 colors_to_unicode(&colors).unwrap_or_default()
             }
             Self::Ur | Self::Words => String::new(),

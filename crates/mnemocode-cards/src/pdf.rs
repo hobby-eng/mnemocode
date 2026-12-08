@@ -16,6 +16,7 @@ use pdf_writer::types::{BlendMode as PdfBlend, CidFontType, FontFlags, SystemInf
 use pdf_writer::writers::Catalog;
 use pdf_writer::{Chunk, Content, Filter, Name, Rect, Ref, Str};
 use subsetter::GlyphRemapper;
+use zeroize::Zeroizing;
 
 use crate::scene::{Blend, Page, Path, Picture, Pixels, Segment, Step, UiFont};
 
@@ -647,12 +648,57 @@ pub fn document_with_piece(
     pages: &[Page],
     piece: Option<(usize, &str, &[u8])>,
 ) -> Result<SecretBytes, PdfError> {
-    let mut pdf = PdfPages::new(Vec::new())?;
+    let mut pdf = PdfPages::new(WipingBuffer::default())?;
     for (place, page) in pages.iter().enumerate() {
         let here = piece
             .filter(|&(at, _, _)| at == place)
             .map(|(_, application, data)| (application, data));
         pdf.add_with_piece(page, here)?;
     }
-    Ok(SecretBytes::large("a card document", pdf.finish(font)?))
+    Ok(pdf.finish(font)?.into_secret("a card document"))
+}
+
+/// Bytes written into a buffer that wipes them: when it grows, the room it leaves is wiped.
+#[derive(Default)]
+pub(crate) struct WipingBuffer(Zeroizing<Vec<u8>>);
+
+impl Write for WipingBuffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let needed = self.0.len().saturating_add(bytes.len());
+        if needed > self.0.capacity() {
+            let mut larger = Zeroizing::new(Vec::with_capacity(needed.max(self.0.capacity() * 2)));
+            larger.extend_from_slice(&self.0);
+            // The smaller one is wiped as it is dropped.
+            self.0 = larger;
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl WipingBuffer {
+    /// The bytes written, moved into a secret's pages; the vector is wiped.
+    pub(crate) fn into_secret(mut self, label: &'static str) -> SecretBytes {
+        SecretBytes::large(label, std::mem::take(&mut *self.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The buffer of an in-memory PDF keeps every byte as it grows, from a room of none.
+    #[test]
+    fn the_wiping_buffer_keeps_what_is_written_as_it_grows() {
+        let mut buffer = WipingBuffer::default();
+        for chunk in [&b"%PDF-1.7\n"[..], &[0x24; 100], b"%%EOF"] {
+            buffer.write_all(chunk).unwrap();
+        }
+        assert_eq!(buffer.0.len(), 114);
+        assert!(buffer.0.starts_with(b"%PDF-1.7\n") && buffer.0.ends_with(b"%%EOF"));
+    }
 }
