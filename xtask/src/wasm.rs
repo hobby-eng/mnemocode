@@ -534,8 +534,14 @@ fn page_members(name: &str) -> Vec<String> {
 fn stale_pages(root: &Path, all: &[(String, Profile)]) -> Result<Vec<String>, Failure> {
     let wasm = root.join("dist/wasm");
     let mut stale = Vec::new();
-    if !wasm.exists() {
+    if std::fs::symlink_metadata(&wasm).is_err() {
         return Ok(stale);
+    }
+    // Listed only through folders of their own, never through a link (AUD-018-BLD003).
+    for folder in ["dist", "dist/wasm"] {
+        if !std::fs::symlink_metadata(root.join(folder)).is_ok_and(|found| found.is_dir()) {
+            return Err(Failure(format!("{folder} is a link or no folder")));
+        }
     }
     for edition in std::fs::read_dir(&wasm)? {
         let edition = edition?;
@@ -745,21 +751,22 @@ fn instance_problems(bytes: &[u8], glue: &str) -> Result<Vec<String>, Failure> {
     Ok(problems)
 }
 
-/// Checks one profile's folder.
+/// Checks one profile's folder; whether its files were found to be what they should be, and so
+/// could be read.
 fn verify_profile(
     root: &Path,
     name: &str,
     profile: &Profile,
     exports: &Value,
     problems: &mut Vec<String>,
-) -> Result<(), Failure> {
+) -> Result<bool, Failure> {
     let folder = root.join("dist/wasm").join(name);
     // A page whose folders or files are not what they should be is named and read no further
     // (AUD-018-BLD003).
     let found = manifest_problems(root, name, profile)?;
     if !found.is_empty() {
         problems.extend(found);
-        return Ok(());
+        return Ok(false);
     }
     let glue = std::fs::read_to_string(folder.join("mnemocode.js"))?;
     if let Some(code) = network_code_in(&glue) {
@@ -809,7 +816,7 @@ fn verify_profile(
             problems.push(format!("{name}: {problem}"));
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The gate's checks of every page's built files.
@@ -829,7 +836,10 @@ pub(crate) fn verify(root: &Path) -> Result<(), Failure> {
         problems.push(format!("dist/wasm/{name}: no profile names it"));
     }
     for (name, profile) in &all {
-        verify_profile(root, name, profile, &exports, &mut problems)?;
+        // A page refused before its files were read is not read here either (AUD-018-BLD003).
+        if !verify_profile(root, name, profile, &exports, &mut problems)? {
+            continue;
+        }
         let wasm = std::fs::read(root.join("dist/wasm").join(name).join("mnemocode.wasm"))?;
         problems.extend(left_out_problems(name, &wasm, profile, &all));
     }
@@ -881,7 +891,7 @@ mod tests {
         let (_, profile) = all.iter().find(|(found, _)| found == name).unwrap();
         let exports = crate::repository::json(&root, "wasm-profiles.json").unwrap();
         let mut problems = Vec::new();
-        verify_profile(&root, name, profile, &exports["exports"], &mut problems).unwrap();
+        assert!(verify_profile(&root, name, profile, &exports["exports"], &mut problems).unwrap());
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
@@ -962,6 +972,49 @@ mod tests {
         std::fs::create_dir_all(root.join("dist/wasm/edition/gone")).unwrap();
         let all = vec![("edition/page".to_owned(), profile)];
         assert_eq!(stale_pages(&root, &all).unwrap(), ["edition/gone"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The commands themselves, `wasm verify` and the pages a release packs, read no page file that
+    /// the checks refused, and list no page through a linked dist (AUD-018-BLD003).
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_read_no_page_they_refused() {
+        let root = std::env::temp_dir().join(format!("mnemocode-commands-{}", std::process::id()));
+        let _fresh = std::fs::remove_dir_all(&root);
+        let page = root.join("dist/wasm/edition/page");
+        std::fs::create_dir_all(&page).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace.package]\nversion = \"9.9.9\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("wasm-profiles.json"),
+            r#"{"profiles": {"edition/page": {"modules": ["phrase"], "units": []}, "test/probe": {"modules": ["probe"], "units": []}}, "exports": {}}"#,
+        )
+        .unwrap();
+        // The WebAssembly file is a folder, which a read would fail on: the refusal that comes as
+        // a problem of the list shows that it was not read.
+        for file in PAGE_FILES {
+            std::fs::write(page.join(file), file).unwrap();
+        }
+        std::fs::remove_file(page.join("mnemocode.wasm")).unwrap();
+        std::fs::create_dir(page.join("mnemocode.wasm")).unwrap();
+        assert_eq!(
+            verify(&root).unwrap_err().0,
+            "wasm: the page files have problems"
+        );
+        let packed = verified_pages(&root).unwrap_err().0;
+        assert!(
+            packed.contains("mnemocode.wasm is not a regular file"),
+            "{packed}"
+        );
+        std::fs::rename(root.join("dist"), root.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(root.join("elsewhere"), root.join("dist")).unwrap();
+        for refused in [verify(&root), verified_pages(&root).map(|_| ())] {
+            assert_eq!(refused.unwrap_err().0, "dist is a link or no folder");
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 
