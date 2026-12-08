@@ -342,6 +342,7 @@ fn phrase_entries(given: Given<'_>, met: &mut Met) {
             met.text(codes);
         }
         met.ok("encoded fingerprint", backup.encoded_fingerprint());
+        let _word = met.gave("original last word", backup.original_last_word());
         // Repair words go with the forms of one code a word.
         if form != "colors" {
             repair::repair_entries(&backup, (form, mode), given, met);
@@ -523,6 +524,7 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
             let shares = met.gave("shares of a split", split.shares());
             met.shares(&shares);
             met.ok("keeping note", split.keeping_note(js("files")));
+            let _word = met.gave("original last word of a split", split.original_last_word());
             drop(split);
             met.returned("drop of a split");
             restored_entries(&shares, usize::from(threshold), met);

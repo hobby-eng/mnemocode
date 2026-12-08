@@ -103,8 +103,10 @@ impl SplitShares {
     /// restore asks for it to give the phrase back exactly. Undefined in any other mode.
     #[wasm_bindgen(js_name = originalLastWord)]
     pub fn original_last_word(&self) -> Option<String> {
-        self.original_last_word
-            .map(|index| mnemocode::bip39::table::english()[usize::from(index)].to_owned())
+        after_secret(|| {
+            self.original_last_word
+                .map(|index| mnemocode::bip39::table::english()[usize::from(index)].to_owned())
+        })
     }
 
     /// The note the shares are kept with, saved as `packaging` ("file", "folder", "files",

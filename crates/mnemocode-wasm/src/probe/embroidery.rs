@@ -39,6 +39,7 @@ pub(super) fn embroidery_entries(given: Given<'_>, met: &mut Met) {
     let Some(pattern) = met.ok("stitch pattern", made) else {
         return;
     };
+    let _word = met.gave("stitch original last word", pattern.original_last_word());
     let Some(legend) = met.ok("stitch legend", pattern.legend()) else {
         return;
     };
@@ -110,6 +111,10 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
     let Some(shares) = met.ok("stitch shares", made) else {
         return;
     };
+    let _word = met.gave(
+        "stitch shares original last word",
+        shares.original_last_word(),
+    );
     if let Some(Some(legend)) = met.ok("stitch share legend", shares.legend(0.0)) {
         met.text(&legend);
         // The first pattern's legend reads back as share 1 of the set of 2, which the split made.

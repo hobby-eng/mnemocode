@@ -158,9 +158,11 @@ impl EncodedBackup {
     /// exactly; undefined in any other mode.
     #[wasm_bindgen(js_name = originalLastWord)]
     pub fn original_last_word(&self) -> Option<String> {
-        self.encoding
-            .original_last_word
-            .map(|index| english()[usize::from(index)].to_owned())
+        after_secret(|| {
+            self.encoding
+                .original_last_word
+                .map(|index| english()[usize::from(index)].to_owned())
+        })
     }
 }
 
