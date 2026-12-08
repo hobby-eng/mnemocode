@@ -306,46 +306,30 @@ fn inventory_problems(
 }
 
 /// Rebuilds the canonical files in the pinned container, without Docker's cache, from the bytes of
-/// the commit checked out, no other file of the checkout (AUD-017-BLD004); checks that both folders
-/// hold every file a release of this version takes, and the rebuilt one no other, then compares
-/// them byte for byte and each checksum file with the files it names.
+/// the commit checked out, no other file of the checkout (AUD-017-BLD004): `git archive` gives the
+/// build its context through a pipe, so that nothing is unpacked that a failure could leave, and
+/// both must succeed (AUD-018-BLD004). Checks that both folders hold every file a release of this
+/// version takes, and the rebuilt one no other, then compares them byte for byte, each rebuilt
+/// checksum file with the files it names, and the release folder's own checksum files and
+/// SHA256SUMS, where it holds them, with what was rebuilt.
 pub(crate) fn reproducible(root: &Path) -> Result<(), Failure> {
     let expected = canonical_files(&version(root)?);
-    let source = root.join("dist/source");
     let rebuilt = root.join("dist/rebuilt");
-    for folder in [&source, &rebuilt] {
-        if folder.exists() {
-            fs::remove_dir_all(folder)?;
-        }
+    if rebuilt.exists() {
+        fs::remove_dir_all(&rebuilt)?;
     }
-    fs::create_dir_all(&source)?;
-    run_tool(
-        root,
-        "git",
-        &[
-            "archive",
-            "--format=tar",
-            "--output",
-            "dist/source.tar",
-            "HEAD",
-        ],
-    )?;
-    run_tool(
-        root,
-        "tar",
-        &[
-            "--extract",
-            "--file",
-            "dist/source.tar",
-            "--directory",
-            "dist/source",
-        ],
-    )?;
-    fs::remove_file(root.join("dist/source.tar"))?;
-    run_tool(
-        root,
-        "docker",
-        &[
+    let mut archive = Command::new("git")
+        .args(["archive", "--format=tar", "HEAD"])
+        .current_dir(root)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| Failure(format!("git could not run: {error}")))?;
+    let context = archive
+        .stdout
+        .take()
+        .ok_or_else(|| Failure("git archive gave no output".to_owned()))?;
+    let built = Command::new("docker")
+        .args([
             "buildx",
             "build",
             "--no-cache",
@@ -356,17 +340,29 @@ pub(crate) fn reproducible(root: &Path) -> Result<(), Failure> {
             "--output",
             "type=local,dest=dist/rebuilt",
             "-f",
-            "dist/source/packaging/Dockerfile.reproducible",
-            "dist/source",
-        ],
-    )?;
-    fs::remove_dir_all(&source)?;
+            "packaging/Dockerfile.reproducible",
+            "-",
+        ])
+        .current_dir(root)
+        .stdin(Stdio::from(context))
+        .status();
+    let archived = archive
+        .wait()
+        .map_err(|error| Failure(format!("git archive did not end: {error}")))?;
+    let built = built.map_err(|error| Failure(format!("docker could not run: {error}")))?;
+    if !built.success() {
+        return Err(Failure(format!("the canonical build failed ({built})")));
+    }
+    if !archived.success() {
+        return Err(Failure(format!("git archive HEAD failed ({archived})")));
+    }
     let release = root.join(RELEASE_FOLDER);
     let made = names_in(&rebuilt.join("release"))?;
     let problems = inventory_problems(&expected, &made, &names_in(&release)?);
     if !problems.is_empty() {
         return Err(Failure(problems.join(" ")));
     }
+    let mut left_out = Vec::new();
     for (name, named) in &expected {
         let built = fs::read(rebuilt.join("release").join(name))?;
         if named.is_empty() {
@@ -384,11 +380,47 @@ pub(crate) fn reproducible(root: &Path) -> Result<(), Failure> {
                 "{name} does not name the files' checksums."
             )));
         }
+        // The release folder's own checksum file, where it holds one, is the rebuilt one.
+        match fs::read(release.join(name)) {
+            Ok(kept) if kept != built => {
+                return Err(Failure(format!(
+                    "{name} in {RELEASE_FOLDER}/ differs from the canonical one."
+                )));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                left_out.push(name.clone());
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    // SHA256SUMS, where the release folder holds it, gives each canonical file its hash.
+    let sums = release.join(CHECKSUMS);
+    let summed = sums.exists();
+    if summed {
+        let listed = listed_files(&fs::read_to_string(&sums)?)?;
+        for (name, _) in &expected {
+            let hash = sha256(&fs::read(release.join(name))?);
+            if !listed.contains(&(name.clone(), hash)) {
+                return Err(Failure(format!(
+                    "{CHECKSUMS} does not give {name} its hash."
+                )));
+            }
+        }
     }
     println!(
         "{} files equal, byte for byte, with the checksum files of their jobs.",
         expected.len()
     );
+    if !left_out.is_empty() {
+        println!(
+            "Not in {RELEASE_FOLDER}/, so checked as rebuilt only: {}.",
+            left_out.join(", ")
+        );
+    }
+    if !summed {
+        println!("No {CHECKSUMS} in {RELEASE_FOLDER}/: none checked.");
+    }
     Ok(())
 }
 
