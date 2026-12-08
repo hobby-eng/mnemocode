@@ -173,15 +173,12 @@ fn files_within(path: &Path, most: usize) -> Result<Vec<PathBuf>, InputError> {
         if files.len() > most {
             return Err(InputError::TooManyFiles(most));
         }
-        if depth < MOST_DEPTH {
-            for inner in os::folders_in(&folder)
-                .map_err(unreadable)?
-                .into_iter()
-                .rev()
-            {
-                folders.push((inner, depth + 1));
-            }
+        let inner = os::folders_in(&folder).map_err(unreadable)?;
+        // Folders below the deepest read are refused, as files past the most are (CORE-53 review).
+        if depth == MOST_DEPTH && !inner.is_empty() {
+            return Err(InputError::TooDeep(MOST_DEPTH));
         }
+        folders.extend(inner.into_iter().rev().map(|inner| (inner, depth + 1)));
     }
     Ok(files)
 }
@@ -544,6 +541,17 @@ mod tests {
                 files_within(folder, 2),
                 Err(InputError::TooManyFiles(2))
             ));
+            // Folders as deep as are read pass; one level more is refused.
+            let mut deepest = folder.join("deep");
+            for _ in 0..=MOST_DEPTH {
+                deepest = deepest.join("in");
+            }
+            std::fs::create_dir_all(&deepest).unwrap();
+            assert!(matches!(
+                files_within(&folder.join("deep"), 9),
+                Err(InputError::TooDeep(MOST_DEPTH))
+            ));
+            assert!(files_within(&folder.join("deep").join("in"), 9).is_ok());
         })
         .unwrap();
     }

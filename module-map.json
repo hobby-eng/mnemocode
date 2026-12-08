@@ -713,6 +713,7 @@
     "cli.stitch.not-with-shares": "the port's own SeedStitch command (crates/mnemocode-cli/src/commands/stitch.rs): TS has no such command",
     "cli.stitch.only-with-shares": "the port's own SeedStitch command (crates/mnemocode-cli/src/commands/stitch.rs): TS has no such command",
     "embroidery.phrase.share": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
+    "cli.input.folder-too-deep": "a folder with folders below the deepest level read, refused before any file is read, so that a backup below them is not missed (AUD-023-FUN001 review)",
     "cli.input.folder-too-many-files": "a folder of more files to read than are read, refused before any is read, so that a backup beyond them is not missed (AUD-023-FUN001)",
     "cli.input.pdf-without-legend": "the port's own SeedStitch command (crates/mnemocode-cli/src/input.rs): Decode reads a pattern's PDF, which TS does not have",
     "embroidery.phrase.legend-not-read": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",

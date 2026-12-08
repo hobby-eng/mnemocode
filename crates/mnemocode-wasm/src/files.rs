@@ -55,7 +55,8 @@ pub fn backup_file_max_bytes() -> u32 {
     u32::try_from(MAX_FILE_BYTES).unwrap_or(u32::MAX)
 }
 
-/// The most files of a folder that Decode reads, as the command line does; a page stops there.
+/// The most files of a folder that Decode reads: a page refuses a folder of more before reading
+/// any, as the command line does, as a backup past them would not be seen (AUD-023-FUN001).
 #[wasm_bindgen(js_name = backupFolderMaxFiles)]
 #[must_use]
 pub fn backup_folder_max_files() -> u32 {

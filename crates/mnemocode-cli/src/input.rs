@@ -52,6 +52,8 @@ pub(crate) enum InputError {
     Files(Box<dyn Refusal>),
     /// A folder of more files to read than the most that are read: how many that is.
     TooManyFiles(usize),
+    /// A folder with folders deeper than are read: how many levels are read.
+    TooDeep(usize),
 }
 
 impl std::fmt::Display for InputError {
@@ -79,6 +81,10 @@ impl std::fmt::Display for InputError {
                 "This PDF keeps no legend that MnemoCode can read, as when another program saved it again: type the rows of its floss key instead.",
             ),
             Self::Files(error) => error.fmt(f),
+            Self::TooDeep(levels) => write!(
+                f,
+                "This folder has folders more than {levels} levels down, which are not read: give a folder nearer to the backup, as one below them would not be seen."
+            ),
             Self::TooManyFiles(most) => write!(
                 f,
                 "This folder holds more than {most} files ending in .pdf, .png, .jpg or .jpeg, with the folders inside it: give the folder of the backup, or move the files out that are no backup, as one beyond them would not be seen."
@@ -102,6 +108,7 @@ impl Refusal for InputError {
             Self::PdfWithoutLegend => "cli.input.pdf-without-legend",
             Self::Files(error) => error.code(),
             Self::TooManyFiles(_) => "cli.input.folder-too-many-files",
+            Self::TooDeep(_) => "cli.input.folder-too-deep",
         }
     }
 }
