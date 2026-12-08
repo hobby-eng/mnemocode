@@ -555,8 +555,9 @@ mod tests {
     #[test]
     fn a_png_is_turned_upright_by_its_exif_chunk() {
         let turned = b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0";
+        // Its left half black, its right half white: turned a quarter clockwise, black is on top.
         let data: Vec<u8> = (0..40 * 80_u32)
-            .flat_map(|at| [u8::try_from(at % 251).unwrap(), 9, 90])
+            .flat_map(|at| [if at % 80 < 40 { 0 } else { 255 }; 3])
             .collect();
         let mut info = png::Info::with_size(80, 40);
         info.color_type = png::ColorType::Rgb;
@@ -573,6 +574,8 @@ mod tests {
         assert_eq!(upright_size(&file).unwrap(), (40, 80));
         let read = grid(&file, 40).unwrap();
         assert_eq!((read.width(), read.height()), (40, 80));
+        let (first, last) = (read.colors()[0], read.colors()[read.colors().len() - 1]);
+        assert!(first.l < 10.0 && last.l > 90.0, "{first:?} {last:?}");
     }
 
     #[test]
