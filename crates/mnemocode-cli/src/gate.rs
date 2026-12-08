@@ -266,4 +266,16 @@ mod tests {
             "{stop:?}"
         );
     }
+
+    /// Only a refused leave has the code that keeps the end from saying it again; the code is
+    /// written out in `code` for code-rules, so the two must stay alike.
+    #[test]
+    fn only_a_refused_leave_has_the_code_the_end_looks_for() {
+        let refused = |leaving| ScreenNotSwitched {
+            leaving,
+            reason: String::new(),
+        };
+        assert_eq!(refused(true).code(), SCREEN_NOT_LEFT);
+        assert_ne!(refused(false).code(), SCREEN_NOT_LEFT);
+    }
 }
