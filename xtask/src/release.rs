@@ -186,29 +186,58 @@ fn license_companion(root: &Path) -> Result<String, Failure> {
 pub(crate) fn pack_pages(root: &Path) -> Result<(), Failure> {
     let version = version(root)?;
     let archive = format!("mnemocode-{version}-wasm.tar");
+    // Each page's folder checked first, its three files and its modules.json, as `wasm verify`
+    // checks them before its other checks, which the release runs before this; a folder of no
+    // profile is refused too, before the archive is written. The test profiles hold the gates'
+    // probes, which no page takes (AUD-017-BLD006).
+    let pages = crate::wasm::verified_pages(root)?;
     let folder = root.join(RELEASE_FOLDER);
     fs::create_dir_all(&folder)?;
     for name in DISTRIBUTION_NOTICES {
-        fs::copy(root.join(name), root.join("dist/wasm").join(name))?;
+        // Made new, so that a link at the name is not written through, and checked as a file.
+        let copy = root.join("dist/wasm").join(name);
+        match fs::remove_file(&copy) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        fs::copy(root.join(name), &copy)?;
+        if !fs::symlink_metadata(&copy)?.is_file() {
+            return Err(Failure(format!("dist/wasm/{name} is not a regular file")));
+        }
     }
-    run_tool(
-        &root.join("dist"),
-        "tar",
-        &[
-            "--create",
-            "--sort=name",
-            "--mtime=@0",
-            "--owner=0",
-            "--group=0",
-            "--numeric-owner",
-            "--mode=u=rwX,go=rX",
-            // The test profile holds the gates' probes, which no page takes.
-            "--exclude=wasm/test",
-            "--file",
-            &format!("release/{archive}"),
-            "wasm",
-        ],
-    )?;
+    let file = format!("release/{archive}");
+    // Only the members named, each checked: a folder adds none of what lies in it
+    // (AUD-018-BLD003).
+    let mut arguments = vec![
+        "--create",
+        "--no-recursion",
+        "--sort=name",
+        "--mtime=@0",
+        "--owner=0",
+        "--group=0",
+        "--numeric-owner",
+        "--mode=u=rwX,go=rX",
+        "--file",
+        &file,
+    ];
+    let members: Vec<String> = DISTRIBUTION_NOTICES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(pages)
+        .map(|member| format!("wasm/{member}"))
+        .collect();
+    arguments.extend(members.iter().map(String::as_str));
+    run_tool(&root.join("dist"), "tar", &arguments)?;
+    let listed = output_of(&root.join("dist"), "tar", &["--list", "--file", &file])?;
+    let archived: Vec<&str> = listed
+        .lines()
+        .map(|member| member.trim_end_matches('/'))
+        .collect();
+    if archived != members {
+        return Err(Failure(format!(
+            "{archive} holds {archived:?}, not the members checked {members:?}"
+        )));
+    }
     let sum = checksum_line(&fs::read(folder.join(&archive))?, &archive);
     fs::write(folder.join(format!("{archive}.sha256")), sum)?;
     println!("Built {RELEASE_FOLDER}/{archive}");
