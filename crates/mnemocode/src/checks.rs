@@ -316,7 +316,7 @@ const SSKR_INTEGRITY: [Row; 1] = [sskr::INTEGRITY];
 #[cfg(feature = "sskr")]
 const SSKR_REPAIR: [Row; 1] = [sskr::REPAIR];
 #[cfg(feature = "sskr")]
-const SSKR_SPLIT: [Row; 1] = [sskr::SPLIT];
+const SSKR_SPLIT: [Row; 2] = [sskr::SPLIT, sskr::GROUPS];
 /// The rows of the searches, each with its feature.
 #[cfg(feature = "search-date")]
 const DATE_ROWS: [Row; 1] = [date_search::ROW];
@@ -375,7 +375,7 @@ impl Part {
             #[cfg(feature = "sskr")]
             Self::Sskr => matches!(
                 row.name,
-                "SSKR integrity" | "Share repair" | "Share split and restore"
+                "SSKR integrity" | "Share repair" | "Share split and restore" | "Share groups"
             ),
             Self::Recovery => matches!(
                 row.name,

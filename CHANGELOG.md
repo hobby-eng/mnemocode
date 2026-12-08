@@ -37,6 +37,7 @@
 
 ### Libraries
 
+- A phrase can be split into several Shamir groups (SSKR), each with its own threshold and count, a number of the groups needed: `sskr::split::split_groups` in the library and `SplitShares.splitGroups(phrase, groupThreshold, groups, format)` in the WebAssembly files, whose shares restore through `RestoredShares.restore` as other sets do. A group of one share is allowed, as SSKR allows it; a split of one group still takes a threshold of at least 2, so that every share keeps a digest. The shares are those the SSKR capsule of the TypeScript tree makes with the same seed, and the full self-test checks a split into groups (Share groups).
 - Reed–Solomon codes come from reed-solomon-core 0.4.0: the repair words, and the correction of each block of a hidden QR record, which no longer uses code of MnemoCode's own. Hidden QR records read as before.
 - The protections, and the safe display of the names, paths and messages that come from outside, come from secret-protection-core 0.4.1, which escapes more of what could change the terminal, as `\u{…}`.
 - The text rules of cards read Unicode 18.0.0's properties and scripts, the version the normalization of phrases already used: a character new in Unicode 18 is taken on a card, where it was refused.

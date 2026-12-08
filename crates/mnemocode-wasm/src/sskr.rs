@@ -3,6 +3,7 @@
 //! Secrets cross as `JsValue`s that Rust reads (ARCHITECTURE.md §6); returned shares are JS strings
 //! the page drops soon after. A repair that needs a long search belongs to the recovery part.
 
+use mnemocode::bip39::phrase::Phrase;
 use mnemocode::checks::Part;
 use mnemocode::modes::Mode;
 use mnemocode::sskr::forms::{ShareFormat, check_share_qr, read_share};
@@ -10,7 +11,7 @@ use mnemocode::sskr::keeping::{Packaging, share_keeping_note};
 use mnemocode::sskr::repair::report::{RepairReport, ReportLine};
 use mnemocode::sskr::restore::ShareSet;
 use mnemocode::sskr::share::Share;
-use mnemocode::sskr::split::split_backup;
+use mnemocode::sskr::split::{Group, SplitError, split_backup, split_groups};
 use wasm_bindgen::prelude::*;
 
 use crate::host::{
@@ -57,6 +58,36 @@ impl SplitShares {
         })
     }
 
+    /// [`SplitShares::split_groups`] of the text read.
+    fn groups_of_text(
+        phrase: &str,
+        group_threshold: f64,
+        groups: &[u32],
+        format: &str,
+    ) -> Result<Self, JsValue> {
+        let format = ShareFormat::named(format).map_err(|refusal| refused(&refusal))?;
+        let (pairs, odd) = groups.as_chunks::<2>();
+        if pairs.is_empty() || !odd.is_empty() {
+            return Err(refused(&SplitError::Groups));
+        }
+        let groups: Vec<Group> = pairs
+            .iter()
+            .map(|&[threshold, count]| Group {
+                threshold: place(f64::from(threshold)),
+                count: place(f64::from(count)),
+            })
+            .collect();
+        let phrase = Phrase::parse(phrase).map_err(|refusal| refused(&refusal))?;
+        let shares = split_groups(&phrase, place(group_threshold), &groups, &mut BrowserRandom)
+            .map_err(|refusal| refused(&refusal))?;
+        Ok(Self {
+            shares,
+            format,
+            masked: false,
+            original_last_word: None,
+        })
+    }
+
     /// The note the shares are kept with, saved as `packaging`.
     fn keeping_note_of(&self, packaging: Packaging) -> Result<String, JsValue> {
         share_keeping_note(&self.shares, packaging, self.masked)
@@ -89,7 +120,24 @@ impl SplitShares {
         })
     }
 
-    /// The shares, each written in the form chosen, in member order.
+    /// `phrase` itself split into groups, `group_threshold` of them needed: `groups` holds a
+    /// threshold and a count for each group in turn, within SSKR's limits (up to 16 groups of up
+    /// to 16 shares; a threshold of 1 only for a group of one share). Written in `format`, each
+    /// group's shares in member order, the groups in order; restored and checked as `split`'s.
+    #[wasm_bindgen(js_name = splitGroups)]
+    pub fn split_groups(
+        phrase: JsValue,
+        group_threshold: f64,
+        groups: &[u32],
+        format: JsValue,
+    ) -> Result<SplitShares, JsValue> {
+        after_secret(|| {
+            Self::groups_of_text(&text(&phrase)?, group_threshold, groups, &name(&format))
+        })
+    }
+
+    /// The shares, each written in the form chosen, in member order, a split into groups group by
+    /// group.
     pub fn shares(&self) -> Vec<String> {
         after_secret(|| {
             self.shares
@@ -271,5 +319,25 @@ mod tests {
                 .starts_with("Any 2 of the 3 shares are enough to restore the masked phrase")
         );
         assert!(self_check_sskr(false).is_ok());
+    }
+
+    /// A split into groups, as the Deriver's panel asks: two groups needed of 2 of 3 and 3 of 5,
+    /// written as Bytewords and restored by enough shares of both.
+    #[test]
+    fn a_split_into_groups_is_written_and_restored() {
+        let split =
+            SplitShares::groups_of_text(PUBLIC_MNEMONIC, 2.0, &[2, 3, 3, 5], "words").unwrap();
+        let shares = split.shares();
+        assert_eq!(shares.len(), 8);
+        assert!(!shares[0].starts_with("ur:"));
+        let picked = [&shares[0], &shares[2], &shares[3], &shares[5], &shares[7]];
+        let restored = ShareSet::combine(&picked, None).unwrap();
+        assert_eq!(restored.phrase().text().as_str(), PUBLIC_MNEMONIC);
+        assert!(
+            split
+                .keeping_note_of(Packaging::File)
+                .unwrap()
+                .starts_with("These shares belong to 2 groups")
+        );
     }
 }
