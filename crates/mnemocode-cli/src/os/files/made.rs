@@ -25,6 +25,36 @@ pub(super) static TEMPORARY: Mutex<Vec<(PathBuf, Identity)>> = Mutex::new(Vec::n
 /// a check that only asks whether a folder takes files says nothing of them (AUD-022-SEC003).
 static UNIDENTIFIED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// The most folders kept so to be named: as many as a command may make.
+const MOST_UNIDENTIFIED: usize = 4096;
+
+/// A folder just made that could not be told from another one at its name, left there.
+#[derive(Debug)]
+pub(super) struct Unidentified(PathBuf);
+
+impl std::fmt::Display for Unidentified {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = secret_protection_core::displayable(&self.0.to_string_lossy()).into_owned();
+        write!(
+            f,
+            "the folder just made, {shown}, could not be told from another one at its name; it is left: delete it if it is empty"
+        )
+    }
+}
+
+impl std::error::Error for Unidentified {}
+
+/// Keeps the folder that `error` says was left, to be named when the program ends: for a check
+/// whose refusal is not shown (AUD-022-SEC003).
+pub(super) fn keep_unidentified(error: &io::Error) {
+    if let Some(Unidentified(folder)) = error.get_ref().and_then(|inner| inner.downcast_ref())
+        && let Ok(mut unknown) = UNIDENTIFIED.lock()
+        && unknown.len() < MOST_UNIDENTIFIED
+    {
+        unknown.push(folder.clone());
+    }
+}
+
 /// What this program made, each path with the identity it was made with.
 pub(super) type MadeHere = Vec<(PathBuf, Option<Identity>)>;
 
@@ -177,16 +207,12 @@ pub(super) fn made_identity(folder: &Path) -> io::Result<Identity> {
     made_identity_as(folder, identity_of(folder))
 }
 
-/// [`made_identity`] with the `identity` read at `folder`; one that is none is kept to be named.
+/// [`made_identity`] with the `identity` read at `folder`; one that is none is left, counted
+/// against the bound of what a command makes (AUD-022-SEC004), and named by the refusal.
 fn made_identity_as(folder: &Path, identity: Option<Identity>) -> io::Result<Identity> {
     identity.ok_or_else(|| {
-        if let Ok(mut unknown) = UNIDENTIFIED.lock() {
-            unknown.push(folder.to_path_buf());
-        }
-        let shown = secret_protection_core::displayable(&folder.to_string_lossy()).into_owned();
-        io::Error::other(format!(
-            "the folder just made, {shown}, could not be told from another one at its name; it is left: delete it if it is empty"
-        ))
+        super::super::prepared::charge_left(folder);
+        io::Error::other(Unidentified(folder.to_path_buf()))
     })
 }
 
@@ -264,6 +290,7 @@ mod tests {
                 "{refused}"
             );
             assert!(made.is_dir());
+            keep_unidentified(&refused);
             let mut unknown = UNIDENTIFIED.lock().unwrap();
             assert!(unknown.contains(&made));
             unknown.retain(|left| *left != made);

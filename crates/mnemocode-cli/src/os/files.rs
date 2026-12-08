@@ -167,8 +167,14 @@ pub(crate) fn folders_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
 /// folder that is removed at once, as a look at the permissions would not see them.
 pub(crate) fn may_write(folder: &Path) -> bool {
     in_parent!(parent::may_write(folder.to_path_buf()));
-    make_staging(&folder.join(".mnemocode-check-"))
-        .is_ok_and(|staging| remove_staging(&staging, false).is_ok())
+    match make_staging(&folder.join(".mnemocode-check-")) {
+        Ok(staging) => remove_staging(&staging, false).is_ok(),
+        // Its refusal is not shown: a folder it left is named when the command ends.
+        Err(error) => {
+            made::keep_unidentified(&error);
+            false
+        }
+    }
 }
 
 /// Makes `folder` with every missing folder above it, each private like the folders of exports, as
