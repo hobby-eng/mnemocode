@@ -84,21 +84,22 @@ impl Fabric {
     ///
     /// [`UnknownFabric`] for any other text, such as "014", so that no two texts name one fabric.
     pub fn named(text: &str) -> Result<Self, UnknownFabric> {
-        let within = |range: WholeRange, count: u64| (range.min..=range.max).contains(&count);
         match text.strip_prefix("linen-") {
-            Some(count) => count
-                .parse()
-                .ok()
-                .filter(|&count| within(LINEN_COUNTS, count))
-                .map(Self::LinenOverOne),
-            None => text
-                .parse()
-                .ok()
-                .filter(|&count| within(AIDA_COUNTS, count))
-                .map(Self::Aida),
+            Some(count) => count.parse().ok().map(Self::LinenOverOne),
+            None => text.parse().ok().map(Self::Aida),
         }
-        .filter(|fabric| fabric.option() == text)
+        .filter(|fabric| fabric.offered() && fabric.option() == text)
         .ok_or(UnknownFabric)
+    }
+
+    /// Whether a pattern is given for it: Aida of [`AIDA_COUNTS`], linen of [`LINEN_COUNTS`].
+    #[must_use]
+    pub const fn offered(self) -> bool {
+        let (range, count): (WholeRange, u64) = match self {
+            Self::Aida(count) => (AIDA_COUNTS, count),
+            Self::LinenOverOne(count) => (LINEN_COUNTS, count),
+        };
+        range.min <= count && count <= range.max
     }
 }
 

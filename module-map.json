@@ -694,6 +694,7 @@
     "embroidery.picture.width-out-of-range": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
     "embroidery.picture.narrower-than-pattern": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
     "embroidery.picture.too-tall": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
+    "embroidery.chart.fabric-not-offered": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): a fabric outside the counts a pattern is given for, which only the library takes; TS has no such feature",
     "embroidery.legend.empty": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
     "embroidery.legend.too-many-rows": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
     "embroidery.legend.not-a-row": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",

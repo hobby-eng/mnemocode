@@ -212,7 +212,9 @@ impl WordSearch {
     pub fn combinations(&self) -> u64 {
         match self {
             Self::UnknownWords(places, _) => combinations_of(places),
-            Self::MissingWord(_) => self.word_count() as u64 * DICTIONARY_SIZE as u64,
+            Self::MissingWord(_) => {
+                (self.word_count() as u64).saturating_mul(DICTIONARY_SIZE as u64)
+            }
         }
     }
 
@@ -274,7 +276,13 @@ impl WordSearch {
 /// 2^(words / 3): at least one where it is not `exact`, since the right phrase is always among the
 /// candidates, and the time of a search is planned by this count.
 fn expected_count(combinations: u64, word_count: usize, exact: bool) -> ExpectedCandidates {
-    let passing = combinations as f64 / f64::from(1_u32 << checksum_bits(word_count));
+    // Places of no phrase's count, as a search built by hand may have, give no wrapped shift
+    // (AUD-019-API002).
+    let one_in = u32::try_from(checksum_bits(word_count))
+        .ok()
+        .and_then(|bits| 1_u64.checked_shl(bits))
+        .map_or(f64::INFINITY, |one_in| one_in as f64);
+    let passing = combinations as f64 / one_in;
     let count = if exact {
         passing
     } else {
@@ -369,6 +377,10 @@ pub fn entropy_of_words(words: &[u16]) -> SecretBytes {
 /// Whether the last bits of the last word of `words`, a phrase's indexes, are the BIP39 checksum of
 /// the entropy before them.
 pub fn checksum_fits(words: &[u16]) -> bool {
+    // Indexes of no phrase's count have no checksum to fit.
+    if !is_word_count(words.len()) {
+        return false;
+    }
     let mut packed = [0_u8; LONGEST_PACKED];
     pack_words(words, &mut packed);
     let digest = Sha256::digest(&packed[..entropy_bytes(words.len())]);
@@ -378,8 +390,12 @@ pub fn checksum_fits(words: &[u16]) -> bool {
     u32::from(last) & ((1 << bits) - 1) == u32::from(digest[0]) >> (BYTE_BITS - bits)
 }
 
-/// The checksum bits of the last word of `words`, a phrase's indexes, as written.
+/// The checksum bits of the last word of `words`, a phrase's indexes, as written; none for indexes
+/// of no phrase's count.
 pub fn last_word_checksum_bits(words: &[u16]) -> String {
+    if !is_word_count(words.len()) {
+        return String::new();
+    }
     let bits = checksum_bits(words.len());
     let last = u32::from(words.last().copied().unwrap_or(0)) & ((1 << bits) - 1);
     format!("{last:0bits$b}")
@@ -587,6 +603,15 @@ mod tests {
                 exact: false
             }
         );
+        // Built by hand with places of no phrase's count: counted without a wrapped shift, and
+        // the checksum helpers take no such indexes (AUD-019-API002).
+        for (places, count) in [(99, 1 << 31), (200, 1)] {
+            let wide = vec![Indexes::new(vec![0, 1]); places];
+            let expected = WordSearch::UnknownWords(wide, vec![0]).expected();
+            assert_eq!(expected.count, count, "{places} places");
+        }
+        assert!(!checksum_fits(&[0; 99]));
+        assert_eq!(last_word_checksum_bits(&[0; 99]), "");
     }
 
     #[test]
