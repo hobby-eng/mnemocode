@@ -287,7 +287,8 @@ pub fn check_list_passphrase(passphrase: &str) -> Result<(), ListError> {
 impl CandidateList {
     /// The list of `entropies`, each `entropy_length` bytes, the BIP39 `passphrase` of them all and
     /// `own`, each one's where it has its own; refused for no candidate or more than a list holds,
-    /// entropies of other lengths, and a passphrase longer than a list takes.
+    /// entropies of other lengths, and a passphrase longer than a list takes; [`ListError::NoMemory`]
+    /// where the system does not give the one buffer of the own passphrases.
     pub fn new(
         entropies: SecretBytes,
         entropy_length: usize,
@@ -412,7 +413,9 @@ impl CandidateList {
         bytes
     }
 
-    /// The list `bytes` hold; refused for any part out of the format.
+    /// The list `bytes` hold; refused for any part out of the format, checked whole before any
+    /// secret is copied out, and with [`ListError::NoMemory`] where the system does not give its
+    /// buffers.
     pub fn decode(bytes: &[u8]) -> Result<Self, ListError> {
         if bytes.len() > MAX_CANDIDATE_LIST_BYTES {
             return Err(ListError::TooLarge);
@@ -570,6 +573,8 @@ mod tests {
             .collect();
         let list = CandidateList::new(entropies, 16, Some("all"), &own).unwrap();
         let read = CandidateList::decode(&list.encode()).unwrap();
+        // One owner for every own passphrase, with where each lies: not one owner each.
+        assert_eq!(read.own.as_ref().map(|own| own.spans.len()), Some(count));
         for place in [0, 1, 2, 1500, count - 1] {
             let expected = own[place].unwrap_or("all");
             assert_eq!(read.candidate(place).unwrap().1, expected, "{place}");
