@@ -211,13 +211,108 @@ pub(crate) fn pack_pages(root: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Rebuilds the canonical files in the pinned container, without Docker's cache, and compares them
-/// byte for byte with those of the release folder.
-pub(crate) fn reproducible(root: &Path) -> Result<(), Failure> {
-    let rebuilt = root.join("dist/rebuilt");
-    if rebuilt.exists() {
-        fs::remove_dir_all(&rebuilt)?;
+/// What the canonical container makes for a release of `version`: each file, with the files the
+/// checksum file of its job names, an executable with its notices or the pages' archive alone.
+fn canonical_files(version: &str) -> Vec<(String, Vec<String>)> {
+    let mut jobs: Vec<Vec<String>> = CANONICAL_TARGETS
+        .iter()
+        .map(|(target, system)| {
+            vec![
+                executable_name(target, system, version),
+                format!("mnemocode-{version}-{system}-licenses.txt"),
+            ]
+        })
+        .collect();
+    jobs.push(vec![format!("mnemocode-{version}-wasm.tar")]);
+    jobs.into_iter()
+        .flat_map(|named| {
+            let checksums = format!("{}.sha256", named[0]);
+            let mut files: Vec<(String, Vec<String>)> = named
+                .iter()
+                .map(|file| (file.clone(), Vec::new()))
+                .collect();
+            files.push((checksums, named));
+            files
+        })
+        .collect()
+}
+
+/// The names of the files in `folder`, sorted; none where it is missing.
+fn names_in(folder: &Path) -> Result<Vec<String>, Failure> {
+    if !folder.exists() {
+        return Ok(Vec::new());
     }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        names.push(entry?.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// What is wrong with the rebuilt files `made` and the release folder's `kept` against
+/// `expected`, [`canonical_files`]: a file missing from either or one more in the rebuilt folder.
+/// The release folder may hold more, such as the macOS files, and lack the checksum files of the
+/// jobs, which SHA256SUMS takes over in a release.
+fn inventory_problems(
+    expected: &[(String, Vec<String>)],
+    made: &[String],
+    kept: &[String],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, named) in expected {
+        if !made.contains(name) {
+            problems.push(format!("{name} was not rebuilt."));
+        }
+        if named.is_empty() && !kept.contains(name) {
+            problems.push(format!("{name} is not in {RELEASE_FOLDER}/."));
+        }
+    }
+    for name in made {
+        if !expected.iter().any(|(file, _)| file == name) {
+            problems.push(format!("{name} was rebuilt, though no release holds it."));
+        }
+    }
+    problems
+}
+
+/// Rebuilds the canonical files in the pinned container, without Docker's cache, from the bytes of
+/// the commit checked out, no other file of the checkout (AUD-017-BLD004); checks that both folders
+/// hold every file a release of this version takes, and the rebuilt one no other, then compares
+/// them byte for byte and each checksum file with the files it names.
+pub(crate) fn reproducible(root: &Path) -> Result<(), Failure> {
+    let expected = canonical_files(&version(root)?);
+    let source = root.join("dist/source");
+    let rebuilt = root.join("dist/rebuilt");
+    for folder in [&source, &rebuilt] {
+        if folder.exists() {
+            fs::remove_dir_all(folder)?;
+        }
+    }
+    fs::create_dir_all(&source)?;
+    run_tool(
+        root,
+        "git",
+        &[
+            "archive",
+            "--format=tar",
+            "--output",
+            "dist/source.tar",
+            "HEAD",
+        ],
+    )?;
+    run_tool(
+        root,
+        "tar",
+        &[
+            "--extract",
+            "--file",
+            "dist/source.tar",
+            "--directory",
+            "dist/source",
+        ],
+    )?;
+    fs::remove_file(root.join("dist/source.tar"))?;
     run_tool(
         root,
         "docker",
@@ -232,30 +327,39 @@ pub(crate) fn reproducible(root: &Path) -> Result<(), Failure> {
             "--output",
             "type=local,dest=dist/rebuilt",
             "-f",
-            "packaging/Dockerfile.reproducible",
-            ".",
+            "dist/source/packaging/Dockerfile.reproducible",
+            "dist/source",
         ],
     )?;
+    fs::remove_dir_all(&source)?;
     let release = root.join(RELEASE_FOLDER);
-    let mut compared = 0;
-    for entry in fs::read_dir(rebuilt.join("release"))? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        // The checksum of one job, which SHA256SUMS takes over: a release holds no such file.
-        if name.ends_with(".sha256") {
+    let made = names_in(&rebuilt.join("release"))?;
+    let problems = inventory_problems(&expected, &made, &names_in(&release)?);
+    if !problems.is_empty() {
+        return Err(Failure(problems.join(" ")));
+    }
+    for (name, named) in &expected {
+        let built = fs::read(rebuilt.join("release").join(name))?;
+        if named.is_empty() {
+            if fs::read(release.join(name))? != built {
+                return Err(Failure(format!("{name} differs from the canonical build.")));
+            }
             continue;
         }
-        let published = fs::read(release.join(&name))
-            .map_err(|_| Failure(format!("{name} is not in {RELEASE_FOLDER}/.")))?;
-        if fs::read(entry.path())? != published {
-            return Err(Failure(format!("{name} differs from the canonical build.")));
+        let mut sums = String::new();
+        for file in named {
+            sums.push_str(&checksum_line(&fs::read(release.join(file))?, file));
         }
-        compared += 1;
+        if built != sums.as_bytes() {
+            return Err(Failure(format!(
+                "{name} does not name the files' checksums."
+            )));
+        }
     }
-    if compared == 0 {
-        return Err(Failure("The container built nothing.".to_owned()));
-    }
-    println!("{compared} files equal, byte for byte.");
+    println!(
+        "{} files equal, byte for byte, with the checksum files of their jobs.",
+        expected.len()
+    );
     Ok(())
 }
 
@@ -872,5 +976,27 @@ mod tests {
         for bad in ["0.2.0", "v0.2", "v0.2.x", "v0.2.0-rc1"] {
             assert!(!is_release_tag(bad), "{bad}");
         }
+    }
+
+    /// Both folders must hold every canonical file and the rebuilt one no other; a file missing
+    /// from both, or one more, is named (AUD-017-BLD004).
+    #[test]
+    fn the_rebuilt_files_are_the_release_inventory() {
+        let expected = canonical_files("9.9.9");
+        let names: Vec<String> = expected.iter().map(|(name, _)| name.clone()).collect();
+        assert_eq!(names.len(), 11);
+        assert!(names.contains(&"mnemocode-9.9.9-win-x64.exe.sha256".to_owned()));
+        let kept: Vec<String> = expected
+            .iter()
+            .filter(|(_, named)| named.is_empty())
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert!(inventory_problems(&expected, &names, &kept).is_empty());
+        let fewer = &names[1..];
+        assert_eq!(inventory_problems(&expected, fewer, &kept[1..]).len(), 2);
+        let mut more = names.clone();
+        more.push("stale.bin".to_owned());
+        assert_eq!(inventory_problems(&expected, &more, &kept).len(), 1);
+        assert_eq!(inventory_problems(&expected, &[], &[]).len(), 11 + 7);
     }
 }

@@ -63,7 +63,9 @@ fuzz target of `fuzz/` for 90 seconds, every check of CI on the tagged commit, t
 imports of the Windows executable are checked on the file that ships. Run by hand on another commit
 (`workflow_dispatch`), the workflow does the same and makes no draft. To compare a release with a
 build of your own, run `cargo xtask reproducible` on the tagged commit with its files in
-`dist/release/`; it leaves out the `.sha256` files of the jobs, which a release does not hold.
+`dist/release/`. It builds from the commit's tracked files alone, refuses a file missing from
+either folder or one more in the rebuilt one, and checks the `.sha256` file of each job against
+the files it names, which a release need not hold.
 
 ## Signing
 
