@@ -163,12 +163,15 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
     left
 }
 
-/// The identity of the folder just made at `folder`, for its cleanup to tell it from another; one
-/// that cannot be read is removed while empty, and the making fails.
+/// The identity of the folder just made at `folder`, for its cleanup to tell it from another; where
+/// it cannot be read the making fails and the folder is left and named, as no name can prove it the
+/// one made (AUD-020-SEC004, AUD-021).
 pub(super) fn made_identity(folder: &Path) -> io::Result<Identity> {
     identity_of(folder).ok_or_else(|| {
-        let _removed = fs::remove_dir(folder);
-        io::Error::other("the folder just made could not be told from another one at its name")
+        let shown = secret_protection_core::displayable(&folder.to_string_lossy()).into_owned();
+        io::Error::other(format!(
+            "the folder just made, {shown}, could not be told from another one at its name; it is left: delete it if it is empty"
+        ))
     })
 }
 
