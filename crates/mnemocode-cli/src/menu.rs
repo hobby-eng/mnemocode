@@ -40,7 +40,7 @@ use crate::terminal::{
     heading_line, more_line, notice, paint, printable, readme_link, redraw_answer_record,
     start_answer_record, style, terminal_available, wait_for_enter_or_escape,
 };
-use typed_line::command_display;
+use typed_line::{command_display, same_as_label};
 
 /// What Ctrl+C ends a command with.
 const CANCELLED_EXIT_CODE: i32 = 130;
@@ -830,7 +830,7 @@ fn show_command(run: &[String]) {
     if printable(&command) == command {
         error_line(&format!(
             "\n{}",
-            paint(Channel::Error, style::MUTED, "The same as:")
+            paint(Channel::Error, style::MUTED, same_as_label(cfg!(windows)))
         ));
         error_line(&paint(Channel::Error, style::ACCENT, &command));
     } else {

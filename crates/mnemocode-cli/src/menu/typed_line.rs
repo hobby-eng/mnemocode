@@ -88,6 +88,16 @@ pub(super) fn command_display(run: &[String]) -> String {
     format!("{COMMAND_INDENT}{}", typed_command(run, cfg!(windows)))
 }
 
+/// The words above the typed command. On Windows they name PowerShell, whose quoting the line
+/// takes where cmd.exe would read an argument otherwise (AUD-017-UI001).
+pub(super) fn same_as_label(windows: bool) -> &'static str {
+    if windows {
+        "The same as, in PowerShell:"
+    } else {
+        "The same as:"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,9 +134,56 @@ mod tests {
         assert_eq!(typed(&["a$b"], true), "mnemocode 'a$b'");
         assert_eq!(typed(&["it's $"], true), "mnemocode 'it''s $'");
         assert_eq!(typed(&["folder\\"], true), "mnemocode 'folder\\'");
+        assert_eq!(typed(&["100%"], true), "mnemocode '100%'");
         assert_eq!(
             typed(&["4E00", "007", "42", "0"], true),
             "mnemocode \"4E00\" \"007\" 42 0"
         );
+        assert_eq!(same_as_label(true), "The same as, in PowerShell:");
+        assert_eq!(same_as_label(false), "The same as:");
+    }
+
+    /// PowerShell, run on the line as the menu shows it, passes each argument as it was: a path
+    /// with spaces, an apostrophe, a dollar, a percent, a backslash at the end, a number it would
+    /// read otherwise (AUD-017-UI001).
+    #[cfg(windows)]
+    #[test]
+    fn powershell_passes_each_argument_as_it_was() {
+        #![expect(
+            clippy::disallowed_methods,
+            clippy::disallowed_types,
+            reason = "the test writes a script of its own and runs PowerShell on it"
+        )]
+        let arguments = [
+            "C:\\my cards\\a.pdf",
+            "it's $HOME",
+            "100%",
+            "folder\\",
+            "4E00",
+            "a`b",
+        ];
+        let line = typed(&arguments, true);
+        // The program replaced by a block that prints each argument it gets, one a line.
+        let script = line.replacen("mnemocode", "& { $args | ForEach-Object { \"<$_>\" } }", 1);
+        let path = std::env::temp_dir().join(format!("mnemocode-typed-{}.ps1", std::process::id()));
+        std::fs::write(&path, script).unwrap();
+        let output = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let _removed = std::fs::remove_file(&path);
+        let shown = String::from_utf8_lossy(&output.stdout);
+        let expected: Vec<String> = arguments
+            .iter()
+            .map(|argument| format!("<{argument}>"))
+            .collect();
+        assert_eq!(shown.lines().collect::<Vec<_>>(), expected, "{line}");
     }
 }
