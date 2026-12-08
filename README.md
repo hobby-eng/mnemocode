@@ -299,7 +299,7 @@ The private screen also accepts Shamir shares and opens share restoration, keepi
 
 ### Saved codes and older records
 
-A file from `encode --output` holds only the codes, as the screen shows them: no mode, format or dates. Keep the mode; when the format cannot be determined unambiguously, give `--format` too. With `--sskr`, an output file holds one share per line. A record saved by an earlier version has the form `MNC1:<mode>:<format>:<data>` and still reads: options that conflict with its header are refused, and on the private screen you can choose to use the header's values.
+A file from `encode --output` holds only the codes, as the screen shows them: no mode, format or dates. Keep the mode; when the format cannot be determined unambiguously, give `--format` too. With `--sskr`, an output file holds one share per line. A record that the browser pages write for codes with repair words has the form `MNC2:<mode>:<format>:<words>+<repair words>:<data>`, and a record saved by an earlier version `MNC1:<mode>:<format>:<data>`; both read: options that conflict with the header are refused, and on the private screen you can choose to use the header's values.
 
 For Original Seedshift codes that MnemoCode wrote, Decode, Re-encode and Restore from shares ask for the last word Encode named, or read it from `--last-word-file` in scripts. Without it, Decode shows the one or two phrases the codes give, each with its fingerprint. Wrong dates or mistyped codes can still give a wrong phrase; a word outside the BIP39 list is a separate input error.
 

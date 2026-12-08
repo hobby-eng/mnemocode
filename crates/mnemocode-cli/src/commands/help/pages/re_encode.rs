@@ -37,7 +37,7 @@ const OWN_0_6: HelpOption = HelpOption {
     value: Some("MODE"),
     summary: "The mode of the old backup: direct, seedshift or seedshift-legacy",
     details: &[
-        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. Only a record saved by an earlier version, which starts with MNC1, names its own mode.",
+        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. A record names its own mode: one that starts with MNC2, as the browser pages write codes with repair words, or with MNC1, as an earlier version saved them.",
     ],
 };
 const OWN_0_7: HelpOption = HelpOption {
