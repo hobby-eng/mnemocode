@@ -354,8 +354,8 @@ impl WordCandidateSearch {
         self.search.expected()
     }
 
-    /// The places, from 0, that may hold more than one word; none for a missing word, whose place
-    /// each candidate has on its own.
+    /// The places, from 0, written as a mark, which the search fills; none for a missing word,
+    /// whose place each candidate has on its own.
     pub fn unknown_places(&self) -> Vec<usize> {
         self.search.unknown_places()
     }
