@@ -358,20 +358,22 @@ impl Mode {
 
     /// The shifts of one date combination as this mode applies them, so that two combinations with
     /// the same effective shifts give the same phrases.
-    pub fn effective_shifts(self, shifts: &[u16]) -> Result<Vec<u32>, ModeError> {
+    /// They are part of the secret: wiped where they end (AUD-017 review).
+    pub fn effective_shifts(
+        self,
+        shifts: &[u16],
+    ) -> Result<zeroize::Zeroizing<Vec<u32>>, ModeError> {
         let last = self.last_shift_modulus(shifts.len())?;
-        Ok(shifts
-            .iter()
-            .enumerate()
-            .map(|(place, &shift)| {
-                let modulus = if place + 1 == shifts.len() {
-                    last
-                } else {
-                    DICTIONARY_SIZE as u32
-                };
-                u32::from(shift) % modulus
-            })
-            .collect())
+        let mut effective = zeroize::Zeroizing::new(Vec::with_capacity(shifts.len()));
+        effective.extend(shifts.iter().enumerate().map(|(place, &shift)| {
+            let modulus = if place + 1 == shifts.len() {
+                last
+            } else {
+                DICTIONARY_SIZE as u32
+            };
+            u32::from(shift) % modulus
+        }));
+        Ok(effective)
     }
 }
 

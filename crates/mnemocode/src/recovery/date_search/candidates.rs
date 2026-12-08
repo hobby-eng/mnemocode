@@ -4,6 +4,8 @@
 
 use std::rc::Rc;
 
+use zeroize::Zeroizing;
+
 use super::DateSearchError;
 use crate::bip39::phrase::Phrase;
 use crate::bip39::sizes::DICTIONARY_SIZE;
@@ -37,7 +39,7 @@ struct DateWalk {
     lists: Vec<Vec<Date>>,
     predecessors: Vec<Option<usize>>,
     positions: Vec<usize>,
-    chosen: Vec<Date>,
+    chosen: Zeroizing<Vec<Date>>,
     started: bool,
 }
 
@@ -47,7 +49,7 @@ impl DateWalk {
             .iter()
             .map(|pattern| pattern.dates().collect())
             .collect();
-        let chosen = lists
+        let chosen: Vec<Date> = lists
             .iter()
             .filter_map(|list| list.first().copied())
             .collect();
@@ -55,7 +57,7 @@ impl DateWalk {
             predecessors: same_key_predecessors(patterns),
             positions: vec![0; lists.len()],
             lists,
-            chosen,
+            chosen: Zeroizing::new(chosen),
             started: false,
         }
     }
@@ -127,7 +129,7 @@ struct Stand {
 /// Worked out, never kept: a search of two billion combinations needs no memory for it.
 #[derive(Debug)]
 struct EarlierShifts {
-    known: Vec<Date>,
+    known: Zeroizing<Vec<Date>>,
     patterns: Rc<[DatePattern]>,
     /// For each pattern, the earlier one with the same key, whose date it never precedes.
     same_as: Vec<Option<usize>>,
@@ -139,16 +141,17 @@ struct EarlierShifts {
 /// One walk of [`EarlierShifts::search`], which keeps what its choices took up.
 struct Walk<'a> {
     guessed: &'a [Date],
-    shifts: Vec<u32>,
+    shifts: Zeroizing<Vec<u32>>,
     stands: Vec<Vec<Stand>>,
     remaining: Vec<(ShiftKey, usize)>,
-    chosen: Vec<Date>,
+    chosen: Zeroizing<Vec<Date>>,
 }
 
 impl EarlierShifts {
     /// The effective shifts of a combination.
-    fn shifts_of(&self, guessed: &[Date]) -> Result<Vec<u32>, DateSearchError> {
-        let all: Vec<Date> = self.known.iter().chain(guessed).copied().collect();
+    fn shifts_of(&self, guessed: &[Date]) -> Result<Zeroizing<Vec<u32>>, DateSearchError> {
+        let all: Zeroizing<Vec<Date>> =
+            Zeroizing::new(self.known.iter().chain(guessed).copied().collect());
         Ok(self
             .mode
             .effective_shifts(&derive_shifts(&all, self.word_count)?)?)
@@ -234,7 +237,8 @@ impl EarlierShifts {
                 }
             }
         }
-        let mut all: Vec<Date> = self.known.iter().chain(guessed).copied().collect();
+        let mut all: Zeroizing<Vec<Date>> =
+            Zeroizing::new(self.known.iter().chain(guessed).copied().collect());
         let last_day = self.last_day_stands(&mut all);
         let stands = (0..self.patterns.len())
             .map(|index| self.stands_for(index, &keyed, last_day))
@@ -244,7 +248,7 @@ impl EarlierShifts {
             shifts: self.shifts_of(guessed)?,
             stands,
             remaining,
-            chosen: Vec::new(),
+            chosen: Zeroizing::new(Vec::with_capacity(guessed.len())),
         };
         self.search(&mut walk, false, false)
     }
@@ -326,7 +330,7 @@ impl DateCandidates {
         let word_count = indexes.as_slice().len();
         let patterns: Rc<[DatePattern]> = dates.patterns().iter().cloned().collect();
         let earlier = EarlierShifts {
-            known: dates.known().iter().collect(),
+            known: Zeroizing::new(dates.known().iter().collect()),
             same_as: same_key_predecessors(&patterns),
             mode,
             word_count,
@@ -349,9 +353,12 @@ impl DateCandidates {
         if self.earlier.gave_shifts_of(guessed)? {
             return Ok(Some(Vec::new()));
         }
-        let mut sorted = guessed.to_vec();
+        // Made at their sizes and wiped where they end: the dates are part of the secret.
+        let mut sorted = Zeroizing::new(guessed.to_vec());
         sorted.sort_unstable();
-        let mut all: Vec<Date> = self.earlier.known.clone();
+        let known = &self.earlier.known;
+        let mut all = Zeroizing::new(Vec::with_capacity(known.len() + sorted.len()));
+        all.extend_from_slice(known);
         all.extend_from_slice(&sorted);
         all.sort_unstable();
         let dates = Dates::new(&sorted);
