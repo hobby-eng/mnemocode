@@ -10,11 +10,15 @@ What [AUD-014](../../../0.3.0.md#aud-014), the release audit's checks on the Mne
 run-capped --time 30m -- docs/audits/harnesses/0.3.0/AUD-013/evidence.sh wipe-probe CARGO_TARGET_DIR=../tmp/aud013/target-probe -- cargo run --locked --offline --release --manifest-path docs/audits/harnesses/0.3.0/AUD-014/wipe-probe/Cargo.toml
 ```
 
-On Windows, a test of the command line that the suite skips checks that a worker fills nothing in a Startup folder after the isolation. It makes folders in the Startup folder of `APPDATA`, so it runs alone, with `APPDATA` set to a folder inside `%TEMP%`, which it checks first:
+On Windows, a test of the command line that the suite skips checks that a worker fills nothing in a Startup folder after the isolation. It makes folders in the Startup folder of `APPDATA`, so it runs alone, with `APPDATA` set to a new folder inside `%TEMP%`, which it checks first. `--exact` takes the test's full name, its module path included; with the short name it would run no test and still pass, so the run counts only where exactly one test ran and passed (AUD-017-DOC002):
 
 ```powershell
-$env:APPDATA = "$env:TEMP\aud014-appdata"
-cargo test --locked -p mnemocode-cli --lib nothing_is_filled_for_a_worker_where_a_logon_opens_it -- --exact --ignored
+$env:APPDATA = Join-Path $env:TEMP ("aud014-appdata-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
+$test = "os::relay::host::tests::nothing_is_filled_for_a_worker_where_a_logon_opens_it"
+$run = cargo test --locked -p mnemocode-cli --lib $test -- --exact --ignored 2>&1
+$run
+if (-not ($run -match "test result: ok\. 1 passed")) { throw "the Startup test did not run once and pass" }
 ```
 
 Inputs: none beyond the repository. The probe keeps its build in the workspace's `tmp/aud013/target-probe`, beside the repository.
