@@ -331,6 +331,7 @@
         "FoundBackups.needed",
         "FoundBackups.note",
         "FoundBackups.other",
+        "FoundBackups.incomplete",
         "FoundBackups.set",
         "FoundBackups.trouble",
         "FoundBackups.warning",
