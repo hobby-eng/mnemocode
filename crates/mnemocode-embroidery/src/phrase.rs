@@ -407,6 +407,45 @@ pub fn share_of_legend(text: &str) -> Result<Option<ShareLine>, SeedStitchError>
     }))
 }
 
+/// The reading of a legend line in format 2 as typed, `first`, and without its DMC numbers,
+/// `second`, neither of them read as they are: weighed alike, a correction that both give, or the
+/// one of either where the other reads nothing; ambiguous where they correct to different
+/// phrases or either is ambiguous; the misread row named only where both name the same one
+/// (AUD-019-FUN002).
+fn combined(
+    first: Result<Reading, SeedStitchError>,
+    second: Result<Reading, SeedStitchError>,
+) -> Result<Reading, SeedStitchError> {
+    match (first, second) {
+        (
+            Ok(Reading::Corrected {
+                entropy,
+                holds,
+                row,
+            }),
+            Ok(Reading::Corrected {
+                entropy: other,
+                holds: other_holds,
+                row: other_row,
+            }),
+        ) => Ok(
+            if holds == other_holds && mnemocode::secret::equal_bytes(&entropy, &other) {
+                Reading::Corrected {
+                    entropy,
+                    holds,
+                    row: row.filter(|_| row == other_row),
+                }
+            } else {
+                Reading::Ambiguous
+            },
+        ),
+        (Ok(Reading::Ambiguous), _) | (_, Ok(Reading::Ambiguous)) => Ok(Reading::Ambiguous),
+        (Ok(corrected @ Reading::Corrected { .. }), _)
+        | (_, Ok(corrected @ Reading::Corrected { .. })) => Ok(corrected),
+        (first, _) => first,
+    }
+}
+
 /// What the legend line `text` holds, how, and the row read as misread: as [`record_of_line`]
 /// reads it.
 fn held_of_line(text: &str) -> Result<(SecretBytes, Holds, Option<usize>, bool), SeedStitchError> {
@@ -414,11 +453,10 @@ fn held_of_line(text: &str) -> Result<(SecretBytes, Holds, Option<usize>, bool),
     let reading = if matches!(first, Ok(Reading::Read { .. })) {
         first?
     } else {
-        match (first, without_threads(text).map(|plain| reading_of(&plain))) {
-            (_, Some(Ok(read @ Reading::Read { .. }))) => read,
-            (Ok(corrected @ Reading::Corrected { .. }), _)
-            | (_, Some(Ok(corrected @ Reading::Corrected { .. }))) => corrected,
-            (first, _) => first?,
+        match without_threads(text).map(|plain| reading_of(&plain)) {
+            Some(Ok(read @ Reading::Read { .. })) => read,
+            Some(second) => combined(first, second)?,
+            None => first?,
         }
     };
     let (entropy, holds, corrected, misread) = match reading {
@@ -547,5 +585,38 @@ mod tests {
                 .unwrap_err()
                 .code()
         );
+    }
+
+    /// Two readings of a legend, as typed and without its DMC numbers, weigh alike: a correction
+    /// both give stands, different ones or an ambiguity of either make the legend ambiguous, and a
+    /// correction stands where the other reads nothing (AUD-019-FUN002).
+    #[test]
+    fn the_two_readings_of_a_legend_weigh_alike() {
+        let corrected = |byte: u8, row: usize| {
+            Ok(Reading::Corrected {
+                entropy: SecretBytes::copy_of("a test entropy", &[byte; 16]),
+                holds: Holds::Entropy,
+                row: Some(row),
+            })
+        };
+        let entropy_of = |reading: Result<Reading, SeedStitchError>| match reading {
+            Ok(Reading::Corrected { entropy, row, .. }) => Some((entropy[0], row)),
+            _ => None,
+        };
+        let same = combined(corrected(1, 3), corrected(1, 3));
+        assert_eq!(entropy_of(same), Some((1, Some(3))));
+        // The same phrase by changes of different rows: the phrase stands, the row does not.
+        let rows_differ = combined(corrected(1, 3), corrected(1, 4));
+        assert_eq!(entropy_of(rows_differ), Some((1, None)));
+        for (first, second) in [
+            (corrected(1, 3), corrected(2, 3)),
+            (corrected(1, 3), Ok(Reading::Ambiguous)),
+            (Ok(Reading::Ambiguous), corrected(1, 3)),
+            (Ok(Reading::NotRead), Ok(Reading::Ambiguous)),
+        ] {
+            assert!(matches!(combined(first, second), Ok(Reading::Ambiguous)));
+        }
+        let alone = combined(Ok(Reading::NotRead), corrected(2, 5));
+        assert_eq!(entropy_of(alone), Some((2, Some(5))));
     }
 }
