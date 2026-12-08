@@ -741,6 +741,7 @@
     "cli.encode-command.repair-cards": "--repair with cards (ADR 0013)",
     "cli.input.repair-count": "decode --repair with a number other than 3 or 6 (ADR 0013)",
     "cli.input.repair-conflict": "decode --repair against what the record names (ADR 0013)",
-    "cli.input.repair-codes": "codes too few or too many for a phrase and the repair words named (ADR 0013)"
+    "cli.input.repair-codes": "codes too few or too many for a phrase and the repair words named (ADR 0013)",
+    "cli.input.repair-words-differ": "codes whose words before the repair words differ from --words (ADR 0013)"
   }
 }

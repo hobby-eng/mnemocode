@@ -230,7 +230,7 @@ fn at_typed_codes_of_cards(name: &str) -> (std::path::PathBuf, Session) {
 }
 
 /// A file refused at the question for typed codes leaves nothing of itself behind: codes of
-/// printed cards typed next are cut to the word count said for them (AUD-019 review of FUN001).
+/// printed cards typed next are cut to the word count said for them (AUD-019-FUN001).
 #[test]
 fn codes_typed_after_a_refused_file_keep_the_count_of_their_cards() {
     let (folder, mut session) = at_typed_codes_of_cards("menu-typed-refused");
