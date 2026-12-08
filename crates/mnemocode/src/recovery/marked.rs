@@ -283,6 +283,23 @@ fn color_places(colors: &[Option<String>]) -> Result<Placements, MarkedError> {
     }
 }
 
+/// The places, from 0, whose codes are written as marks, where each code stands at its own place:
+/// English words, word numbers and Unicode codes. A color is marked whole and leaves its words open.
+fn written_marks(text: &str, form: Form) -> Vec<usize> {
+    let tokens = Zeroizing::new(match form {
+        Form::English => english_tokens(text),
+        Form::Indexes => code_tokens(text),
+        Form::Unicode => hex_units(text, UNICODE_CODE_DIGITS, false).unwrap_or_default(),
+        Form::ColorsUnicode | Form::Colors => Vec::new(),
+    });
+    tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, token)| token.contains(['?', '*', '|']))
+        .map(|(place, _)| place)
+        .collect()
+}
+
 /// Marked English words: each a word, a prefix with *, words joined by |, or a ?.
 fn english_places(text: &str) -> Result<Placements, MarkedError> {
     // What was typed is wiped once its places are read, a refusal's too.
@@ -364,6 +381,8 @@ fn placements_of(text: &str, form: Form) -> Result<Placements, MarkedError> {
 #[derive(Clone, Debug)]
 pub struct MissingCodes {
     placements: Rc<Placements>,
+    /// The places, from 0, whose codes were written as marks (AUD-017-FUN002).
+    marks: Rc<Vec<usize>>,
     form: Form,
     mode: Mode,
     combinations: u64,
@@ -377,7 +396,7 @@ impl MissingCodes {
         placements: Rc<Placements>,
         form: Form,
         mode: Mode,
-        marked: bool,
+        (marked, marks): (bool, Vec<usize>),
     ) -> Result<Self, MarkedError> {
         let word_count = placements.first().map_or(0, Vec::len);
         if !is_word_count(word_count) {
@@ -394,6 +413,7 @@ impl MissingCodes {
         check_searchable(combinations, NARROW_MARKED_CODES)?;
         Ok(Self {
             placements,
+            marks: Rc::new(marks),
             form,
             mode,
             combinations,
@@ -423,7 +443,7 @@ impl MissingCodes {
 
     /// Reads the marked codes of `text` in `form`, taken with `mode`.
     pub fn read(text: &str, form: Form, mode: Mode) -> Result<Self, MarkedError> {
-        let marked = Self::marked(text);
+        let marked = (Self::marked(text), written_marks(text, form));
         Self::new(Rc::new(placements_of(text, form)?), form, mode, marked)
     }
 
@@ -451,15 +471,17 @@ impl MissingCodes {
     }
 
     /// The places, from 1, whose code is not known, for each placement that the codes allow: one,
-    /// but for colors whose tags leave it open.
+    /// but for colors whose tags leave it open. A code written as a mark is among them also where
+    /// it allows one word (AUD-017-FUN002).
     pub fn placements(&self) -> Vec<Vec<usize>> {
         self.placements
             .iter()
             .map(|places| {
-                unknown_places_of(places)
-                    .into_iter()
-                    .map(|index| index + 1)
-                    .collect()
+                let mut unknown = unknown_places_of(places);
+                unknown.extend(self.marks.iter().filter(|&&place| place < places.len()));
+                unknown.sort_unstable();
+                unknown.dedup();
+                unknown.into_iter().map(|index| index + 1).collect()
             })
             .collect()
     }
@@ -610,6 +632,8 @@ mod tests {
         let unique = TWELVE.replacen("about", "abou*", 1);
         let codes = MissingCodes::read(&unique, Form::English, Mode::Direct).unwrap();
         assert_eq!(codes.expected(), 1);
+        // Its place is named, as the search fills it.
+        assert_eq!(codes.placements(), [[12]]);
         let all = ["?"; 12].join(" ");
         assert_eq!(
             MissingCodes::read(&all, Form::English, Mode::Direct).unwrap_err(),
