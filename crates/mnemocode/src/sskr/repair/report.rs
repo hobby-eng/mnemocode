@@ -474,8 +474,8 @@ mod tests {
         assert_eq!(two_digits(1.0), "1.0");
         assert_eq!(two_digits(9.96), "10");
         assert_eq!(two_digits(999.0), "1.0e+3");
-        assert_eq!(count(2_f64.powi(40)), "1,099,511,627,776");
-        assert_eq!(count(2_f64.powi(56)), "72,057,594,037,927,940");
+        assert_eq!(count((1_u64 << 40) as f64), "1,099,511,627,776");
+        assert_eq!(count((1_u64 << 56) as f64), "72,057,594,037,927,940");
     }
 
     #[test]
