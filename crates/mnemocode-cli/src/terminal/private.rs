@@ -328,6 +328,11 @@ fn switch(text: &str, point: &str) -> std::io::Result<()> {
     if os::switch_refused_in_tests(point) {
         return Err(std::io::Error::other("refused as the tests ask"));
     }
+    // Half of the sequence taken, as by a terminal that takes part of a write.
+    if os::switch_refused_in_tests(&format!("{point}-partial")) {
+        error_raw_checked(text.get(..text.len() / 2).unwrap_or_default())?;
+        return Err(std::io::Error::other("refused part way as the tests ask"));
+    }
     error_raw_checked(text)
 }
 

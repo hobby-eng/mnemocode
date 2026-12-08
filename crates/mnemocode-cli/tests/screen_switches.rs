@@ -21,6 +21,7 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_mnemocode");
 const PHRASE: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const ENTER_PRIVATE_SCREEN: &str = "\x1b[?1049h";
+const LEAVE: &str = "\x1b[?1049l";
 
 /// An abort between the private screen's mark and the write that enters or leaves it still leaves
 /// it: the mark covers every moment the screen may be up. The tests' builds abort at the step that
@@ -50,49 +51,57 @@ fn an_abort_at_either_edge_of_the_private_screen_leaves_it() {
     }
 }
 
-/// A switch of the private screen that the terminal refuses is not taken for done: a refused enter
-/// ends the command before any secret is asked, and a refused leave is said, with no summary, and
-/// the command's end leaves the screen from its mark. The tests' builds take the switch that
-/// `MNEMOCODE_TEST_REFUSE_SWITCH` names as refused (AUD-017-SEC001).
+/// A switch of the private screen that the terminal refuses, whole or after part of it, is not
+/// taken for done: a refused enter is left at once and ends the command before any secret is
+/// asked, and a refused leave is said, with no summary, and the command's end leaves the screen
+/// from its mark. The tests' builds take the switch that `MNEMOCODE_TEST_REFUSE_SWITCH` names as
+/// refused, with "-partial" after half of it is written (AUD-017-SEC001).
 #[test]
 fn a_refused_switch_of_the_private_screen_is_not_taken_for_done() {
     // A worker gets none of the test's variables, as in the test of an abort above.
     if std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1") {
         return;
     }
-    let refused = "MNEMOCODE_TEST_REFUSE_SWITCH=enter";
-    let session = Session::start("env", &[refused, PROGRAM, "decode", "--ask-secrets"]);
-    let (status, written) = session.end();
-    assert_eq!(status, 1, "{written:?}");
-    assert!(
-        written.contains("The terminal did not take the switch"),
-        "{written:?}"
-    );
-    // No question came: its keys say how to cancel.
-    assert!(!written.contains(" to cancel"), "{written:?}");
-    let refused = "MNEMOCODE_TEST_REFUSE_SWITCH=leave";
-    let arguments = [
-        refused,
-        PROGRAM,
-        "encode",
-        "--ask-secrets",
-        "--mode",
-        "direct",
-        "--format",
-        "unicode",
-        "--backup-check",
-        "no",
-    ];
-    let session = Session::start("env", &arguments);
-    let (status, written) = session.typed_and_cleared(PHRASE);
-    assert_eq!(status, 1, "{written:?}");
-    let entered = written
-        .rfind(ENTER_PRIVATE_SCREEN)
-        .expect("entered the screen");
-    let left = written
-        .rfind("\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h")
-        .expect("left the screen at the end");
-    assert!(left > entered, "{written:?}");
-    assert!(written[left..].contains("The terminal did not take the switch"));
-    assert!(!written.contains("The screen with the result was cleared."));
+    for point in ["enter", "enter-partial"] {
+        let refused = format!("MNEMOCODE_TEST_REFUSE_SWITCH={point}");
+        let session = Session::start("env", &[&refused, PROGRAM, "decode", "--ask-secrets"]);
+        let (status, written) = session.end();
+        assert_eq!(status, 1, "{point}: {written:?}");
+        assert!(
+            written.contains("The terminal did not take the switch"),
+            "{point}: {written:?}"
+        );
+        // No question came: its keys say how to cancel.
+        assert!(!written.contains(" to cancel"), "{point}: {written:?}");
+        // What part of the enter was written is followed by a leave.
+        let part = written.find("\x1b[?10").unwrap_or(0);
+        assert!(written[part..].contains(LEAVE), "{point}: {written:?}");
+    }
+    for point in ["leave", "leave-partial"] {
+        let refused = format!("MNEMOCODE_TEST_REFUSE_SWITCH={point}");
+        let arguments = [
+            refused.as_str(),
+            PROGRAM,
+            "encode",
+            "--ask-secrets",
+            "--mode",
+            "direct",
+            "--format",
+            "unicode",
+            "--backup-check",
+            "no",
+        ];
+        let session = Session::start("env", &arguments);
+        let (status, written) = session.typed_and_cleared(PHRASE);
+        assert_eq!(status, 1, "{point}: {written:?}");
+        let entered = written
+            .rfind(ENTER_PRIVATE_SCREEN)
+            .expect("entered the screen");
+        let left = written
+            .rfind("\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h")
+            .expect("left the screen at the end");
+        assert!(left > entered, "{point}: {written:?}");
+        assert!(written[left..].contains("The terminal did not take the switch"));
+        assert!(!written.contains("The screen with the result was cleared."));
+    }
 }
