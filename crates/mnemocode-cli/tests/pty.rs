@@ -86,12 +86,8 @@ fn a_result_sent_to_a_file_stays_off_the_screen() {
         "exec '{PROGRAM}' encode --ask-secrets --mode direct --format unicode --backup-check no > '{}'",
         out.display()
     );
-    let mut session = Session::start("/bin/sh", &["-c", &line]);
-    session.wait_for_answer_keys();
-    session.press(&format!("{PHRASE}\r"));
-    session.wait_for("Press Enter to clear this screen.");
-    session.press("\r");
-    let (status, written) = session.end();
+    let session = Session::start("/bin/sh", &["-c", &line]);
+    let (status, written) = session.typed_and_cleared(PHRASE);
     assert_eq!(status, 0, "{written}");
     assert!(!written.contains("7684"), "{written}");
     let saved = fs::read_to_string(&out).expect("the output");
