@@ -425,7 +425,7 @@ pub(super) const QR_FILE: HelpOption = HelpOption {
     value: Some("PNG"),
     summary: "Read the encoded record from a QR code in a PNG image",
     details: &[
-        "The image is read on this computer. It may be up to 16 MiB, 4096 pixels on a side and 2 megapixels, with up to 8 bits per sample. A QR code holds no header, so give --mode for a masked record; without it, --ask-secrets asks how it was masked.",
+        "The image is read on this computer. It may be up to 16 MiB, 4096 pixels on a side and 2 megapixels, with up to 8 bits per sample. A QR code that Encode saves holds the codes without a header, so give --mode for masked codes; without it, --ask-secrets asks how they were masked. A QR code of a record that starts with MNC1 or MNC2 names its mode itself.",
     ],
 };
 
