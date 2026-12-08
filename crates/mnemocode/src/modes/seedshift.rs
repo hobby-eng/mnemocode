@@ -234,11 +234,7 @@ pub fn mask(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError> {
         Direction::Mask,
     ));
     let shifted = indexes_of_entropy(&moved_entropy)?;
-    Ok(Masked {
-        shifted: Indexes::new(shifted),
-        dates: Dates::new(&dates),
-        shifts: Shifts::new(&shifts),
-    })
+    Ok(masked(shifted, &dates, &shifts))
 }
 
 /// The Original Seedshift record of `phrase` under `dates`.
@@ -246,11 +242,16 @@ pub fn mask_legacy(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError
     let indexes = phrase_indexes(phrase);
     let (dates, shifts) = dated(dates, indexes.len())?;
     let shifted = shifted_indexes(&indexes, &shifts, Direction::Mask);
-    Ok(Masked {
+    Ok(masked(shifted, &dates, &shifts))
+}
+
+/// The record of the masked indexes `shifted`, kept with `dates` and `shifts`.
+fn masked(shifted: Vec<u16>, dates: &[Date], shifts: &[u16]) -> Masked {
+    Masked {
         shifted: Indexes::new(shifted),
-        dates: Dates::new(&dates),
-        shifts: Shifts::new(&shifts),
-    })
+        dates: Dates::new(dates),
+        shifts: Shifts::new(shifts),
+    }
 }
 
 /// The Original Seedshift's masked indexes with only the checksum bits of the last word replaced,
