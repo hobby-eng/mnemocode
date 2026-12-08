@@ -21,6 +21,10 @@ use super::super::relay::{in_parent, parent};
 /// the identity it was made with, noted once made; an exit at once removes them ([`remove_left`]).
 pub(super) static TEMPORARY: Mutex<Vec<(PathBuf, Identity)>> = Mutex::new(Vec::new());
 
+/// The folders just made whose identity could not be read, left: named when the program ends, as
+/// a check that only asks whether a folder takes files says nothing of them (AUD-022-SEC003).
+static UNIDENTIFIED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 /// What this program made, each path with the identity it was made with.
 pub(super) type MadeHere = Vec<(PathBuf, Option<Identity>)>;
 
@@ -146,7 +150,10 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
     let Ok(mut temporary) = TEMPORARY.lock() else {
         return Vec::new();
     };
-    let mut left = Vec::new();
+    let mut left: Vec<PathBuf> = UNIDENTIFIED
+        .lock()
+        .map(|mut unknown| unknown.drain(..).filter(|folder| folder.exists()).collect())
+        .unwrap_or_default();
     for (folder, made) in temporary.drain(..) {
         // Each is noted, once made, with the identity it was made with. One that can no longer be
         // told from another is left and named, as it may hold a copy of the result.
@@ -167,7 +174,15 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
 /// it cannot be read the making fails and the folder is left and named, as no name can prove it the
 /// one made (AUD-020-SEC004, AUD-021).
 pub(super) fn made_identity(folder: &Path) -> io::Result<Identity> {
-    identity_of(folder).ok_or_else(|| {
+    made_identity_as(folder, identity_of(folder))
+}
+
+/// [`made_identity`] with the `identity` read at `folder`; one that is none is kept to be named.
+fn made_identity_as(folder: &Path, identity: Option<Identity>) -> io::Result<Identity> {
+    identity.ok_or_else(|| {
+        if let Ok(mut unknown) = UNIDENTIFIED.lock() {
+            unknown.push(folder.to_path_buf());
+        }
         let shown = secret_protection_core::displayable(&folder.to_string_lossy()).into_owned();
         io::Error::other(format!(
             "the folder just made, {shown}, could not be told from another one at its name; it is left: delete it if it is empty"
@@ -230,4 +245,29 @@ pub(super) fn remove_own_file(file: File, path: &Path, made: Identity) -> io::Re
     }
     forget(path);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder just made whose identity cannot be read is left, named in the refusal, and kept
+    /// to be named when the program ends (AUD-022-SEC003).
+    #[test]
+    fn a_folder_without_an_identity_is_kept_to_be_named() {
+        crate::os::in_temporary_folder("mnemocode-unidentified-", |folder| {
+            let made = folder.join("probe");
+            fs::create_dir(&made).unwrap();
+            let refused = made_identity_as(&made, None).unwrap_err();
+            assert!(
+                refused.to_string().contains(&*made.to_string_lossy()),
+                "{refused}"
+            );
+            assert!(made.is_dir());
+            let mut unknown = UNIDENTIFIED.lock().unwrap();
+            assert!(unknown.contains(&made));
+            unknown.retain(|left| *left != made);
+        })
+        .unwrap();
+    }
 }
