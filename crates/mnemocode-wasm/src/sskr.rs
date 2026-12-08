@@ -180,6 +180,7 @@ impl RestoredShares {
                     ReportLine::Warning(text)
                     | ReportLine::Notice(text)
                     | ReportLine::Hint(text) => Some(text),
+                    ReportLine::Filled(text) => Some(text.as_str().to_owned()),
                     ReportLine::Status { .. } | ReportLine::More(_) => None,
                 })
                 .collect()

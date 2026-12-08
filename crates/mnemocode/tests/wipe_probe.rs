@@ -1,12 +1,13 @@
-//! The library's working copies of word indexes, as wide as `usize`, are wiped where they end,
-//! also in a host that does not register the zeroing allocator (CORE-24, AUD-013-SEC006).
+//! The library's working copies of word indexes, as wide as `usize` or as `u16`, and of the shifts
+//! the dates give, are wiped where they end, also in a host that does not register the zeroing
+//! allocator (CORE-24, AUD-013-SEC006, AUD-017-SEC004).
 //!
 //! This test's global allocator gives every block zeroed, so that each byte of a block is
-//! initialized before anything is written to it, and as a block of the copy's size is freed it
-//! reads it as `usize` values and looks for the phrase's indexes in their order. A copy left
-//! unwiped on purpose is found: the positive control. The read is defined for the blocks that
-//! hold `usize` values, as the copies looked for do; another value of the same size with padding
-//! between its fields would make it undefined (AUD-015-BLD004).
+//! initialized before anything is written to it, and as a block of a copy's size is freed it reads
+//! it as `usize` or `u16` values and looks for the values marked, in their order. A copy left
+//! unwiped on purpose is found: the positive control. The read is defined for the blocks that hold
+//! such values, as the copies looked for do; another value of the same size with padding between
+//! its fields would make it undefined (AUD-015-BLD004).
 
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
@@ -19,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use common::CountingRandom;
 use mnemocode::bip39::phrase::Phrase;
+use mnemocode::dates::{Date, derive_shifts};
 use mnemocode::modes::Mode;
 use mnemocode::modes::seedshift::Indexes;
 use mnemocode::sskr::split::split_backup;
@@ -51,21 +53,25 @@ unsafe impl GlobalAlloc for Probe {
     }
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        let copy = Layout::new::<[usize; WORDS]>();
-        if WATCHING.load(Ordering::SeqCst)
-            && layout.size() == copy.size()
-            && layout.align() == copy.align()
-        {
+        let marked = |values: &mut dyn Iterator<Item = usize>| {
             LOOKED.fetch_add(1, Ordering::SeqCst);
-            // SAFETY: the block is live, aligned for usize and WORDS of them long; it was given
-            // zeroed, so each of its bytes is initialized (see the module's note).
-            let values = unsafe { std::slice::from_raw_parts(block.cast::<usize>(), WORDS) };
-            let held = values
-                .iter()
+            if values
                 .zip(&MARK)
-                .all(|(value, mark)| *value == mark.load(Ordering::SeqCst));
-            if held {
+                .all(|(value, mark)| value == mark.load(Ordering::SeqCst))
+            {
                 FOUND.fetch_add(1, Ordering::SeqCst);
+            }
+        };
+        if WATCHING.load(Ordering::SeqCst) {
+            if layout == Layout::new::<[usize; WORDS]>() {
+                // SAFETY: the block is live, aligned for usize and WORDS of them long; it was
+                // given zeroed, so each of its bytes is initialized (see the module's note).
+                let values = unsafe { std::slice::from_raw_parts(block.cast::<usize>(), WORDS) };
+                marked(&mut values.iter().copied());
+            } else if layout == Layout::new::<[u16; WORDS]>() {
+                // SAFETY: as above, for u16.
+                let values = unsafe { std::slice::from_raw_parts(block.cast::<u16>(), WORDS) };
+                marked(&mut values.iter().map(|&value| usize::from(value)));
             }
         }
         // SAFETY: the block and its layout are those System gave.
@@ -144,5 +150,32 @@ fn working_copies_of_word_indexes_are_wiped_where_they_end() {
     for (path, work) in paths {
         assert_eq!(found_during(work), 0, "{path}");
     }
+    // The indexes as u16 too: a copy left is found, the Seedshift's own are not (AUD-017-SEC004).
+    let dates = [
+        Date::new(2001, 1, 2).expect("a date"),
+        Date::new(2026, 9, 23).expect("a date"),
+    ];
+    assert_eq!(
+        found_during(|| drop(std::hint::black_box(narrow.clone()))),
+        1
+    );
+    let masked = || {
+        drop(Mode::Seedshift.encode(&phrase, &dates));
+        drop(Mode::SeedshiftLegacy.encode(&phrase, &dates));
+    };
+    assert_eq!(found_during(masked), 0, "Seedshift indexes");
+    // The shifts the dates give, the same way.
+    let shifts = [2001, 1, 2, 2026, 9, 23, 2001, 1, 2, 2026, 9, 23];
+    for (mark, &shift) in MARK.iter().zip(&shifts) {
+        mark.store(usize::from(shift), Ordering::SeqCst);
+    }
+    let left: Vec<u16> = shifts.to_vec();
+    assert_eq!(found_during(|| drop(std::hint::black_box(left))), 1);
+    assert_eq!(
+        found_during(|| drop(derive_shifts(&dates, WORDS))),
+        0,
+        "derive_shifts"
+    );
+    assert_eq!(found_during(masked), 0, "Seedshift shifts");
     assert!(LOOKED.load(Ordering::SeqCst) > 1);
 }

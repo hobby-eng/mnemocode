@@ -77,6 +77,7 @@ pub(crate) fn line_value(line: &ReportLine) -> Value {
         ReportLine::Hint(text) => json!({ "kind": "hint", "text": text }),
         ReportLine::Notice(text) => json!({ "kind": "notice", "text": text }),
         ReportLine::Warning(text) => json!({ "kind": "warning", "text": text }),
+        ReportLine::Filled(text) => json!({ "kind": "warning", "text": text.as_str() }),
         ReportLine::More(anchor) => json!({ "kind": "more", "anchor": anchor }),
     }
 }
@@ -166,7 +167,7 @@ pub(crate) fn repairs_list(repairs: &[ShareRepairs]) -> Value {
                 .map(|element| {
                     json!({
                         "position": element.position,
-                        "value": element.value,
+                        "value": element.value.as_str(),
                         "guess": element.guess,
                     })
                 })

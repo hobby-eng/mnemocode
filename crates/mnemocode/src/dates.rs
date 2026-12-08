@@ -354,21 +354,29 @@ pub fn parse_date(value: &str) -> Result<Date, DatesError> {
 
 /// The shifts of the words of a phrase of `word_count` words that `dates` give: each date's year,
 /// month and day in calendar order, repeated to the phrase's length. Refused without a date and
-/// with more than the phrase takes.
-pub fn derive_shifts(dates: &[Date], word_count: usize) -> Result<Vec<u16>, DatesError> {
+/// with more than the phrase takes. The shifts and every working copy are wiped where they end
+/// (AUD-017-SEC004).
+pub fn derive_shifts(
+    dates: &[Date],
+    word_count: usize,
+) -> Result<zeroize::Zeroizing<Vec<u16>>, DatesError> {
     if dates.is_empty() {
         return Err(DatesError::NoDate);
     }
     if dates.len() > maximum_dates(word_count) {
         return Err(DatesError::TooManyDates(word_count));
     }
-    let mut sorted = dates.to_vec();
+    let mut sorted = zeroize::Zeroizing::new(dates.to_vec());
     sorted.sort_unstable();
-    let sequence: Vec<u16> = sorted
-        .iter()
-        .flat_map(|date| [date.year, u16::from(date.month), u16::from(date.day)])
-        .collect();
-    Ok(sequence.iter().copied().cycle().take(word_count).collect())
+    let mut sequence = zeroize::Zeroizing::new(Vec::with_capacity(sorted.len() * 3));
+    sequence.extend(
+        sorted
+            .iter()
+            .flat_map(|date| [date.year, u16::from(date.month), u16::from(date.day)]),
+    );
+    let mut shifts = zeroize::Zeroizing::new(Vec::with_capacity(word_count));
+    shifts.extend(sequence.iter().copied().cycle().take(word_count));
+    Ok(shifts)
 }
 
 /// Whether a typed date is one to search: a ? for a forgotten digit, values joined by |, or a lone
@@ -688,7 +696,7 @@ mod tests {
         let late = Date::new(2026, 9, 23).unwrap();
         let early = Date::new(2001, 1, 2).unwrap();
         assert_eq!(
-            derive_shifts(&[late, early], 12).unwrap(),
+            *derive_shifts(&[late, early], 12).unwrap(),
             vec![2001, 1, 2, 2026, 9, 23, 2001, 1, 2, 2026, 9, 23]
         );
         assert_eq!(derive_shifts(&[], 12), Err(DatesError::NoDate));
