@@ -96,6 +96,8 @@ pub(crate) struct Protection {
     awake: Option<spc::KeepAwake>,
     /// In a worker, what protects its parent, which holds the console and the files.
     parent: Option<View>,
+    /// Whether this process's own primary token reads low, where it was read: a Windows parent.
+    primary_low: Option<bool>,
 }
 
 impl Protection {
@@ -112,6 +114,7 @@ impl Protection {
             worker_descriptors: Vec::new(),
             awake: None,
             parent: None,
+            primary_low: None,
         }
     }
 
@@ -226,6 +229,7 @@ impl Protection {
             #[cfg(not(windows))]
             let primary_low = None;
             let outcome = isolation.outcome(spc::Protection::LowIntegrity);
+            self.primary_low = primary_low;
             self.refused = integrity_refusal(outcome, primary_low);
         }
         if self.refused.is_none() {
@@ -357,7 +361,10 @@ impl Protection {
                     Outcome::NotRequested if !required.contains(&measure.protection) => None,
                     Outcome::Refused => Some(format!("{label}: refused")),
                     // Windows: the process token was read low by MnemoCode, its threads not (AUD-017-SEC003).
-                    Outcome::Unknown if measure.protection == spc::Protection::LowIntegrity => {
+                    Outcome::Unknown
+                        if measure.protection == spc::Protection::LowIntegrity
+                            && self.primary_low == Some(true) =>
+                    {
                         Some(format!(
                             "{label}: the process token is low, its threads could not be read"
                         ))
