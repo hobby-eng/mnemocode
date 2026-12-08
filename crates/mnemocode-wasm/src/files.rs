@@ -257,12 +257,23 @@ impl BackupFiles {
     }
 
     /// Everything taken in, each backup or set once: the sets of shares first, then the backups.
-    /// The notes name the files by their place below `root`, the folder picked; none: as given.
-    pub fn finish(self, root: Option<String>) -> FoundBackups {
-        let other = self.collector.other();
-        let root = PathBuf::from(root.unwrap_or_default());
-        let items = after_secret(|| self.collector.finish(Path::new(&root)));
-        FoundBackups { items, other }
+    /// The notes name the files by their place below `root`, the folder picked; none (null or
+    /// undefined): as given. A `root` that is no text is refused here, where the files taken in go
+    /// with this object, not lost by the glue before it (AUD-020-SEC003).
+    pub fn finish(
+        self,
+        #[wasm_bindgen(unchecked_optional_param_type = "string | null")] root: JsValue,
+    ) -> Result<FoundBackups, JsValue> {
+        after_secret(|| {
+            let root = if root.is_null() || root.is_undefined() {
+                String::new()
+            } else {
+                text(&root)?
+            };
+            let other = self.collector.other();
+            let items = self.collector.finish(Path::new(&root));
+            Ok(FoundBackups { items, other })
+        })
     }
 }
 

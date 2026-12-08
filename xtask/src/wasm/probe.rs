@@ -28,8 +28,9 @@ const ROW_SEED: &[u8] = b"\x5e\xb0\x0b\xbd\xdc\xf0\x69\x08\x48\x89\xa8\xab\x91\x
 /// and twice the scrub's reach, so that a row past it shows.
 const PAINTED_BYTES: usize = 512 * 1024;
 const PAINT: u8 = 0xa5;
-/// The glue's slot of undefined.
+/// The glue's slots of undefined and null.
 const UNDEFINED_SLOT: i32 = 1024;
+const NULL_SLOT: i32 = 1025;
 /// The glue's first free slot of its object heap: 1024 slots, then undefined, null, true, false.
 const HEAP_START: usize = 1028;
 /// The first byte of what the emulated `crypto.getRandomValues` gives, and its step.
@@ -59,6 +60,8 @@ enum Operation {
     NumberNew,
     /// `getObject(index) === undefined`.
     IsUndefined,
+    /// `getObject(index) === null`.
+    IsNull,
     /// Strict equality of primitive option values, without copying them to WASM.
     PrimitiveEqual,
     /// `crypto.getRandomValues(…)`: public bytes written where they are asked for.
@@ -134,6 +137,8 @@ fn imports_of(glue: &str) -> Vec<(String, Operation)> {
             Operation::PrimitiveEqual
         } else if body.contains("=== undefined") {
             Operation::IsUndefined
+        } else if body.trim() == "const ret = getObject(arg0) === null;" {
+            Operation::IsNull
         } else if body.contains("getRandomValues(") {
             Operation::Random
         } else if body.contains("const ret = getObject(arg0);") {
@@ -442,6 +447,13 @@ fn linker(
                 linker
                     .func_wrap(&namespace, &name, |_: Caller<'_, Page>, index: i32| {
                         i32::from(index == UNDEFINED_SLOT)
+                    })
+                    .map_err(fail)?;
+            }
+            Some(Operation::IsNull) => {
+                linker
+                    .func_wrap(&namespace, &name, |_: Caller<'_, Page>, index: i32| {
+                        i32::from(index == NULL_SLOT)
                     })
                     .map_err(fail)?;
             }
@@ -809,6 +821,8 @@ mod numeric_import_tests {
         assert_eq!(imports[1].1, Operation::NumberGet);
         let wrong_cast = glue.replace("F64 -> Externref", "I64 -> Externref");
         assert_eq!(imports_of(&wrong_cast).len(), 1);
+        let null = "__wbg___wbindgen_is_null_example: function(arg0) {\n    const ret = getObject(arg0) === null;\n    return ret;\n}";
+        assert_eq!(imports_of(null)[0].1, Operation::IsNull);
     }
 }
 
