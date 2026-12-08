@@ -192,7 +192,8 @@ pub const DETAILED_ACROSS: usize = 200;
 /// some fabric around it.
 pub const PRINT_MARGIN: f64 = 10.0;
 
-/// The side of one stitch on fabric of `count` stitches an inch, in millimetres.
+/// The side of one stitch on fabric of `count` stitches an inch, in millimetres; `count` must be
+/// at least 1, as an offered fabric's is (AUD-022-API002).
 #[must_use]
 pub fn stitch_side(count: u64) -> f64 {
     INCH / count as f64
@@ -258,7 +259,8 @@ pub fn stitches_in(millimetres: f64, count: u64) -> usize {
     (millimetres / INCH * count as f64 + 1e-9).floor() as usize
 }
 
-/// The centimetres that `stitches` take on fabric of `count` stitches an inch.
+/// The centimetres that `stitches` take on fabric of `count` stitches an inch; `count` must be at
+/// least 1, as an offered fabric's is.
 #[must_use]
 pub fn centimetres(stitches: usize, count: u64) -> f64 {
     stitches as f64 / count as f64 * INCH / 10.0
