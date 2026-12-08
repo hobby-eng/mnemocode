@@ -897,9 +897,10 @@ mod tests {
 
     /// A page's modules.json is taken only as its files and profile make it: a field changed, a
     /// file more, or a page of no profile beside it is named (AUD-017-BLD006).
-    #[test]
-    fn a_page_is_checked_against_the_manifest_it_makes() {
-        let root = std::env::temp_dir().join(format!("mnemocode-pages-{}", std::process::id()));
+    /// A new folder `name` of the temporary folder with a workspace version and a page edition/page
+    /// whose files hold their own names; the folder and the page's.
+    fn page_root(name: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("mnemocode-{name}-{}", std::process::id()));
         let _fresh = std::fs::remove_dir_all(&root);
         let page = root.join("dist/wasm/edition/page");
         std::fs::create_dir_all(&page).unwrap();
@@ -911,6 +912,12 @@ mod tests {
         for file in PAGE_FILES {
             std::fs::write(page.join(file), file).unwrap();
         }
+        (root, page)
+    }
+
+    #[test]
+    fn a_page_is_checked_against_the_manifest_it_makes() {
+        let (root, page) = page_root("pages");
         let profile = Profile {
             modules: vec!["phrase".to_owned()],
             units: Vec::new(),
@@ -980,15 +987,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_commands_read_no_page_they_refused() {
-        let root = std::env::temp_dir().join(format!("mnemocode-commands-{}", std::process::id()));
-        let _fresh = std::fs::remove_dir_all(&root);
-        let page = root.join("dist/wasm/edition/page");
-        std::fs::create_dir_all(&page).unwrap();
-        std::fs::write(
-            root.join("Cargo.toml"),
-            "[workspace.package]\nversion = \"9.9.9\"\n",
-        )
-        .unwrap();
+        let (root, page) = page_root("commands");
         std::fs::write(
             root.join("wasm-profiles.json"),
             r#"{"profiles": {"edition/page": {"modules": ["phrase"], "units": []}, "test/probe": {"modules": ["probe"], "units": []}}, "exports": {}}"#,
@@ -996,9 +995,6 @@ mod tests {
         .unwrap();
         // The WebAssembly file is a folder, which a read would fail on: the refusal that comes as
         // a problem of the list shows that it was not read.
-        for file in PAGE_FILES {
-            std::fs::write(page.join(file), file).unwrap();
-        }
         std::fs::remove_file(page.join("mnemocode.wasm")).unwrap();
         std::fs::create_dir(page.join("mnemocode.wasm")).unwrap();
         assert_eq!(
