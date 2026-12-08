@@ -321,7 +321,8 @@ fn last_word_for(r: &mut Recovery, hand: &SharesInHand) -> Result<Step, Stop> {
     if !backup.gives_several() {
         return Ok(Step::Search);
     }
-    let known: Vec<Date> = dates.known().iter().collect();
+    let known: zeroize::Zeroizing<Vec<Date>> =
+        zeroize::Zeroizing::new(dates.known().iter().collect());
     Ok(match ask_original_last_word(&backup, &known)? {
         LastWordAnswer::Phrase(_, word) => {
             r.last_word = Some(word);

@@ -35,7 +35,7 @@ use crate::content::{
 use crate::details::ExportDetails;
 #[cfg(feature = "sskr")]
 use crate::palette::code_colors;
-use crate::pdf::{PdfError, PdfPages};
+use crate::pdf::{PdfError, PdfPages, WipingBuffer};
 use crate::plan::with_planned_decoys;
 use crate::raster::RasterError;
 use crate::scene::{Page, UiFont};
@@ -495,13 +495,14 @@ pub fn write_pdf<E: From<PdfError>, W: Write>(
     Ok(pdf.finish(font)?)
 }
 
-/// The PDF of `pages` in memory, as [`write_pdf`] writes it: for what fits there.
+/// The PDF of `pages` in memory, as [`write_pdf`] writes it: for what fits there. Written into a
+/// buffer that wipes what it held, its old room too when it grows, so that a refusal part way
+/// leaves no page of codes behind (AUD-022-SEC001).
 pub fn pdf_of<E: From<PdfError>>(
     font: &UiFont,
     pages: impl IntoIterator<Item = Result<Page, E>>,
 ) -> Result<SecretBytes, E> {
-    let file = write_pdf(font, pages, Vec::new())?;
-    Ok(SecretBytes::large("a card document", file))
+    Ok(write_pdf(font, pages, WipingBuffer::default())?.into_secret("a card document"))
 }
 
 /// The designs of a preview.

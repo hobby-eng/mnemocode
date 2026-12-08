@@ -13,6 +13,7 @@ use k256::{ProjectivePoint, PublicKey, Scalar};
 use ripemd::Ripemd160;
 use sha2::{Digest, Sha256};
 use sha3::Keccak256;
+use zeroize::Zeroizing;
 
 /// The bytes of a HASH160 and of an account of 20 bytes.
 pub const HASH160_BYTES: usize = 20;
@@ -41,17 +42,27 @@ pub enum Alphabet {
     Ripple,
 }
 
-/// The data of Base58Check `text` in `alphabet`, its checksum taken off; none where it does not read
-/// or its checksum is wrong.
-pub fn checked_data(text: &str, alphabet: Alphabet) -> Option<Vec<u8>> {
+/// The data of Base58Check `text` in `alphabet`, its checksum taken off, wiped where it ends; none
+/// where it does not read or its checksum is wrong.
+pub fn checked_data(text: &str, alphabet: Alphabet) -> Option<Zeroizing<Vec<u8>>> {
     let alphabet = match alphabet {
         Alphabet::Bitcoin => bs58::Alphabet::BITCOIN,
         Alphabet::Ripple => bs58::Alphabet::RIPPLE,
     };
-    let bytes = bs58::decode(text).with_alphabet(alphabet).into_vec().ok()?;
-    let split = bytes.len().checked_sub(CHECKSUM_BYTES)?;
-    let (data, checksum) = bytes.split_at(split);
-    (Sha256::digest(Sha256::digest(data))[..CHECKSUM_BYTES] == *checksum).then(|| data.to_vec())
+    // Decoded into a wiped buffer of the most it can take, never one that grows: the data may be a
+    // WIF's private key (AUD-019-SEC001).
+    let mut bytes = Zeroizing::new(vec![0_u8; text.len()]);
+    let length = bs58::decode(text)
+        .with_alphabet(alphabet)
+        .onto(&mut bytes[..])
+        .ok()?;
+    let split = length.checked_sub(CHECKSUM_BYTES)?;
+    let (data, checksum) = bytes[..length].split_at(split);
+    (Sha256::digest(Sha256::digest(data))[..CHECKSUM_BYTES] == *checksum).then(|| {
+        let mut kept = Zeroizing::new(Vec::with_capacity(split));
+        kept.extend_from_slice(data);
+        kept
+    })
 }
 
 /// A Bech32 or Bech32m string read: its prefix in lower case and its groups of five bits.

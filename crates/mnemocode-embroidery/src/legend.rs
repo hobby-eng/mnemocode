@@ -325,8 +325,22 @@ pub fn parse(text: &str) -> Result<Vec<Row>, LegendError> {
     if tokens.len() > MAX_ROWS {
         return Err(LegendError::TooManyRows);
     }
+    // The rows read before a refusal are wiped with it, as a whole legend's are where it ends
+    // (AUD-019-SEC001).
     let mut rows = Vec::with_capacity(tokens.len());
-    let first_named = fields(tokens[0]).map(|(_, thread, _)| thread.is_some());
+    let read = rows_into(&tokens, &mut rows);
+    if read.is_err() {
+        wipe_rows(&mut rows);
+    }
+    read.map(|()| rows)
+}
+
+/// The rows of `tokens` into `rows`, in order; refused at the first that is no row as the first is.
+fn rows_into(tokens: &[&str], rows: &mut Vec<Row>) -> Result<(), LegendError> {
+    let first_named = tokens
+        .first()
+        .and_then(|token| fields(token))
+        .map(|(_, thread, _)| thread.is_some());
     for (index, token) in tokens.iter().enumerate() {
         let place = index + 1;
         // Every row as the first is: with a DMC number, or every row without one.
@@ -351,7 +365,7 @@ pub fn parse(text: &str) -> Result<Vec<Row>, LegendError> {
         };
         rows.push(row);
     }
-    Ok(rows)
+    Ok(())
 }
 
 /// The digits that a row of `stitches` carries, as the number its count is divided by: 100 from
@@ -570,7 +584,7 @@ pub fn read(rows: &[Row]) -> Reading {
                 }
             }
         }
-        for stitches in misread_counts(original.stitches) {
+        for &stitches in misread_counts(original.stitches).iter() {
             changed[i] = Row {
                 stitches,
                 ..original
@@ -581,11 +595,11 @@ pub fn read(rows: &[Row]) -> Reading {
         }
         changed[i] = original;
         let mut counts = counts(rows);
-        let as_biggest = moduli_with_biggest(&counts, i);
+        let as_biggest = Zeroizing::new(moduli_with_biggest(&counts, i));
         if let Some(entropy) = entropy_of(rows, &as_biggest) {
             note(entropy, i + 1);
         }
-        if let Some(mut base) = moduli(&counts) {
+        if let Some(mut base) = moduli(&counts).map(Zeroizing::new) {
             for m in [1, 10, 100] {
                 if m != base[i] {
                     let kept = base[i];
@@ -655,9 +669,12 @@ fn entropy_by_counts(rows: &[Row]) -> Option<(SecretBytes, Holds)> {
 
 /// Every count a person may have meant where they wrote `stitches`: one digit changed, or two
 /// neighbouring digits swapped; never with a leading zero, never outside the limits.
-fn misread_counts(stitches: u32) -> Vec<u32> {
-    let digits: Vec<u8> = stitches.to_string().into_bytes();
-    let mut out = Vec::new();
+fn misread_counts(stitches: u32) -> Zeroizing<Vec<u32>> {
+    // The digits of a count stand for part of the phrase: each working copy is wiped.
+    let mut digits = Zeroizing::new(Vec::with_capacity(10));
+    // Ten digits hold any u32: the buffer never grows, so no copy is left behind.
+    let _written = std::io::Write::write_fmt(&mut *digits, format_args!("{stitches}"));
+    let mut out = Zeroizing::new(Vec::with_capacity(digits.len() * 11));
     let mut keep = |candidate: &[u8]| {
         if candidate.len() > 1 && candidate[0] == b'0' {
             return;

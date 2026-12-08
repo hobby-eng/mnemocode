@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mnemocode::random::Random;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::{BusinessStyle, CardDrawing, PhysicalStyle, TemplateError};
 use crate::content::ColorCards;
@@ -457,7 +458,19 @@ struct Context<'a> {
     profile: CardProfile,
     presentation: CardPresentation,
     /// Scoped to one document: shared images never retain user data across exports.
-    artwork: RefCell<HashMap<(PhysicalStyle, String), Rc<Picture>>>,
+    /// By design, then by the code it is recoloured for, which a lookup takes as it is.
+    artwork: RefCell<HashMap<PhysicalStyle, HashMap<String, Rc<Picture>>>>,
+}
+
+/// The codes that key the artwork wiped with it (AUD-020-SEC002).
+impl Drop for Context<'_> {
+    fn drop(&mut self) {
+        for (_, mut pictures) in self.artwork.get_mut().drain() {
+            for (mut code, _) in pictures.drain() {
+                code.zeroize();
+            }
+        }
+    }
 }
 
 impl Context<'_> {
@@ -486,13 +499,22 @@ impl Context<'_> {
     /// The artwork of card `index`, which prints `code`.
     fn artwork_of(&self, index: usize, code: &str) -> Result<Rc<Picture>, TemplateError> {
         let design = self.design_of(index);
-        let key = (design, code.to_owned());
-        if let Some(picture) = self.artwork.borrow().get(&key) {
+        // Looked up by the code itself, copied only into the cache, which wipes it (AUD-021).
+        if let Some(picture) = self
+            .artwork
+            .borrow()
+            .get(&design)
+            .and_then(|pictures| pictures.get(code))
+        {
             return Ok(Rc::clone(picture));
         }
         let photograph = self.drawing.business_photograph(design)?;
         let picture = Rc::new(photograph.recoloured(design_of(design), code)?);
-        self.artwork.borrow_mut().insert(key, Rc::clone(&picture));
+        self.artwork
+            .borrow_mut()
+            .entry(design)
+            .or_default()
+            .insert(code.to_owned(), Rc::clone(&picture));
         Ok(picture)
     }
 
@@ -500,7 +522,7 @@ impl Context<'_> {
     /// details, sized to the box.
     fn draw_face(&self, page: &mut Page, place: MmRect, index: usize) -> Result<(), TemplateError> {
         let font = &self.drawing.font;
-        let code = self.cards.codes.colors[index].to_uppercase();
+        let code = Zeroizing::new(self.cards.codes.colors[index].to_uppercase());
         page.clipped_artwork(&self.artwork_of(index, &code)?, place);
         let scale = place.width / BUSINESS_CARD_WIDTH;
         let design = design_of(self.design_of(index));

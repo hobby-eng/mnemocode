@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
+use zeroize::Zeroize;
 
 use super::super::gf2::{
     Bits, PivotBasis, Solved, bit_fields, combination, linearize, solve, unit_vectors,
@@ -128,7 +129,8 @@ fn polynomial_residual(
     secret_bytes: usize,
 ) -> Bits {
     let xs: Vec<u8> = base.iter().map(|&share| members[share]).collect();
-    let mut fields = Vec::new();
+    // The secret's bytes on the way, at their full room and wiped once read (AUD-020-SEC001).
+    let mut fields = Vec::with_capacity(payloads.len().saturating_sub(base.len()) * secret_bytes);
     for (share, payload) in payloads.iter().enumerate() {
         if base.contains(&share) {
             continue;
@@ -154,7 +156,9 @@ fn polynomial_residual(
             fields.push((u64::from(value), 8));
         }
     }
-    bit_fields(&fields)
+    let residual = bit_fields(&fields);
+    fields.iter_mut().for_each(|(value, _)| value.zeroize());
+    residual
 }
 
 /// The secret S and the digest share D of the base's polynomial, S then D.

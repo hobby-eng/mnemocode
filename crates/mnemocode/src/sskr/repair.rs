@@ -9,6 +9,8 @@ pub(crate) mod units;
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use self::reading::MarkedReading;
 use super::forms::{ShareTextError, read_share};
 use super::gf2::{Bits, combination};
@@ -116,7 +118,7 @@ pub fn places_within(units: &[(usize, usize)], limit: usize) -> Vec<(usize, usiz
 
 /// The unit values of every solution of `reading` on its own, and whether there are more than
 /// 2^free_bits of them, which are then not listed.
-fn solutions(reading: &MarkedReading, free_bits: usize) -> (Vec<Vec<u32>>, bool) {
+fn solutions(reading: &MarkedReading, free_bits: usize) -> (Vec<Zeroizing<Vec<u32>>>, bool) {
     let Some(space) = reading.space() else {
         return (Vec::new(), false);
     };

@@ -5,8 +5,10 @@
 
 use std::fmt;
 
+use zeroize::{Zeroize, Zeroizing};
+
 use super::super::forms::{ShareFormat, read_share};
-use super::super::gf2::{Bits, bit_fields, linearize, solve, unit_vectors};
+use super::super::gf2::{Bits, bit_fields_wiped, linearize, solve, unit_vectors};
 use super::super::marks::{AmbiguousMarks, CodeConstraints, ReadBits, ReadingUnits, unit_models};
 use super::super::restore::{FilledElement, SetShare};
 use super::super::share::SHARE_METADATA_BYTES;
@@ -114,13 +116,14 @@ impl MarkedReading {
     }
 
     /// The unit values with `bits` at the marks.
-    pub(crate) fn values_at(&self, bits: &Bits) -> Vec<u32> {
-        let mut values: Vec<u32> = self
+    pub(crate) fn values_at(&self, bits: &Bits) -> Zeroizing<Vec<u32>> {
+        let mut values: Zeroizing<Vec<u32>> = self
             .units
             .values
             .iter()
             .map(|value| value.unwrap_or(0))
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         let width = self.unit_bits();
         for (order, &hole) in self.holes.iter().enumerate() {
             values[hole] = bits.field(order * width, width) as u32;
@@ -171,16 +174,30 @@ impl MarkedReading {
         let Some(candidates) = candidates.filter(|_| !tried.is_empty()) else {
             return vec![self.clone()];
         };
-        let lists: Vec<Vec<u32>> = tried
+        // The values tried, wiped where they end (AUD-020-SEC001).
+        let lists: Zeroizing<Vec<Vec<u32>>> = tried
             .iter()
             .map(|&place| candidates[place].clone().unwrap_or_default())
-            .collect();
-        every_pick(&lists, usize::MAX)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|values| {
-                let chosen: Vec<(usize, u32)> = tried.iter().copied().zip(values).collect();
-                self.with_values(&chosen)
+            .collect::<Vec<_>>()
+            .into();
+        // Each pick numbered, the first list varying slowest, as every_pick orders them, so that
+        // no list of every pick is made (AUD-022).
+        let Some(total) = lists
+            .iter()
+            .try_fold(1_usize, |total, list| total.checked_mul(list.len()))
+        else {
+            return Vec::new();
+        };
+        (0..total)
+            .map(|mut number| {
+                let mut chosen: Vec<(usize, u32)> = vec![(0, 0); tried.len()];
+                for (at, list) in lists.iter().enumerate().rev() {
+                    chosen[at] = (tried[at], list[number % list.len()]);
+                    number /= list.len();
+                }
+                let reading = self.with_values(&chosen);
+                chosen.iter_mut().for_each(|(_, value)| value.zeroize());
+                reading
             })
             .collect()
     }
@@ -215,7 +232,7 @@ impl MarkedReading {
             &pairs[..]
         };
         checked.iter().enumerate().all(|(index, pair)| {
-            let written = self.units.format.unit_text(values[index]);
+            let written = Zeroizing::new(self.units.format.unit_text(values[index]));
             let codes: Vec<&str> = (0..written.len() / 4)
                 .map(|half| &written[half * 4..half * 4 + 4])
                 .collect();
@@ -237,7 +254,7 @@ impl MarkedReading {
             return None;
         }
         let format = self.units.format;
-        let read = read_share(&format.units_written(values)).ok()?;
+        let read = read_share(&Zeroizing::new(format.units_written(values))).ok()?;
         if read.format != format {
             return None;
         }
@@ -246,7 +263,7 @@ impl MarkedReading {
             .iter()
             .map(|&index| FilledElement {
                 position: index + 1,
-                value: SecretText::copy_of("a filled element", &format.unit_text(values[index])),
+                value: SecretText::take("a filled element", format.unit_text(values[index])),
             })
             .collect();
         Some(SetShare {
@@ -286,8 +303,8 @@ impl ReadingSpace {
         let Some(read_bits) = &reading.units.read_bits else {
             return (residual, payload);
         };
-        let read = bit_fields(
-            &reading
+        let read = bit_fields_wiped(
+            reading
                 .holes
                 .iter()
                 .map(|&hole| {
@@ -298,7 +315,7 @@ impl ReadingSpace {
                         .map_or(0, |bits| (values[hole] ^ bits.value) & bits.mask);
                     (u64::from(change), reading.unit_bits())
                 })
-                .collect::<Vec<_>>(),
+                .collect(),
         );
         (
             residual.shifted_up(reading.unknown_bits()).xor(&read),
@@ -367,7 +384,7 @@ impl ReadingSpace {
     }
 
     /// The unit values at `bits`.
-    pub(crate) fn values_at(&self, bits: &Bits) -> Vec<u32> {
+    pub(crate) fn values_at(&self, bits: &Bits) -> Zeroizing<Vec<u32>> {
         self.reading.values_at(bits)
     }
 

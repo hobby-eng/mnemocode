@@ -126,12 +126,15 @@ impl From<FileRefusal> for EncryptionError {
 /// Whether the bits after the last whole byte of the Bech32 data of `checked` are zero and fewer
 /// than a group, as @scure/base's `fromWords` requires: else two texts would name one key.
 fn zero_padding(checked: &CheckedHrpstring<'_>) -> bool {
-    let groups: Vec<u8> = checked.fe32_iter().map(|group| group.to_u8()).collect();
-    let bits = groups.len() * 5 % 8;
-    bits < 5
-        && groups
-            .last()
-            .is_none_or(|&last| last & ((1 << bits) - 1) == 0)
+    // Counted, and the last group kept, without a copy of the key's groups (AUD-019-SEC001).
+    let (count, last) = checked.fe32_iter().fold((0, None), |(count, _), group| {
+        (count + 1, Some(group.to_u8()))
+    });
+    let bits = count * 5 % 8;
+    let padded = bits < 5 && last.is_none_or(|last| last & ((1 << bits) - 1) == 0);
+    let mut last = last;
+    last.zeroize();
+    padded
 }
 
 /// An X25519 public key: the Scanner's recipient.
@@ -198,10 +201,19 @@ impl Identity {
         if !checked.hrp().as_str().eq_ignore_ascii_case(IDENTITY_HRP) || !zero_padding(&checked) {
             return Err(FileRefusal::IdentityInvalid);
         }
-        let mut bytes: Vec<u8> = checked.byte_iter().collect();
-        let held = (bytes.len() == 32).then(|| SecretBytes::copy_of("an age identity", &bytes));
-        bytes.zeroize();
-        held.map(Self).ok_or(FileRefusal::IdentityInvalid)
+        // Into a wiped array of a key's size from the first byte, never a vector that grows
+        // (AUD-019-SEC001).
+        let mut key = zeroize::Zeroizing::new([0_u8; 32]);
+        let mut count = 0_usize;
+        for byte in checked.byte_iter() {
+            if let Some(slot) = key.get_mut(count) {
+                *slot = byte;
+            }
+            count += 1;
+        }
+        (count == key.len())
+            .then(|| Self(SecretBytes::copy_of("an age identity", &*key)))
+            .ok_or(FileRefusal::IdentityInvalid)
     }
 
     /// Its text, `AGE-SECRET-KEY-1…` in capitals, in a locked buffer.

@@ -148,7 +148,8 @@
           "sha2",
           "unicode-normalization",
           "unicode-properties",
-          "unicode-script"
+          "unicode-script",
+          "zeroize"
         ]
       },
       "devDependencies": [
@@ -632,6 +633,7 @@
     "export.printed-codes.unreadable": "Decode from card files: the codes a file keeps are not numbered codes; TS read no card files",
     "export.pdf-documents.font-not-embedded": "the writer of a PDF: TS's pdf-lib has no such refusal",
     "export.pdf-documents.not-written": "a sink of a PDF that refuses a write: TS keeps a PDF in memory",
+    "export.pdf-documents.private-data-too-large": "a page's private data longer than its reader reads, refused before it is written (AUD-024-API001)",
     "export.image-export.page-not-drawn": "the drawing of a page image: TS's Poppler has its own failures",
     "cli.protection.private-screen-required": "the owner's refusal of a secret result without a private screen (PLAN.md)",
     "cli.terminal.private-screen-not-switched": "a switch to the private screen that the terminal refused: no secret is asked after it (AUD-017-SEC001)",

@@ -638,7 +638,7 @@ impl Coin {
             Reader::CashAddr { versions } => {
                 let legacy = checked_data(text, Alphabet::Bitcoin);
                 if text.starts_with('1') || legacy.is_some() {
-                    if legacy.as_deref().and_then(<[u8]>::first) == Some(&P2SH_VERSION) {
+                    if legacy.as_ref().and_then(|data| data.first()) == Some(&P2SH_VERSION) {
                         return Err(CoinError::NotSingleKey(self.single_key_forms()));
                     }
                     return self.read_base58(text, versions, Alphabet::Bitcoin);

@@ -814,7 +814,7 @@ fn one_export_shares_its_document_id_and_another_has_its_own() {
         let own = first.own().expect("the real codes");
         let pages = |cards: &mnemocode_cards::content::ColorCards, fragment: Option<usize>| {
             let page = it.draw(&drawing, &mut first_choices(), cards, fragment, 0);
-            let kept = page.expect("a page").kept.expect("the codes kept");
+            let kept = page.expect("a page").kept.take().expect("the codes kept");
             mnemocode_cards::printed::pages_in(mnemocode_cards::printed::xmp(&kept).as_bytes())
         };
         let sheet = pages(&first.kept(own + 2).expect("a sheet's cards"), None);
@@ -851,7 +851,7 @@ fn a_whole_share_qr_sheet_keeps_every_code_it_prints() {
             0,
         )
         .expect("a sheet");
-    let kept = page.kept.expect("the codes kept");
-    let pages = mnemocode_cards::printed::pages_in(mnemocode_cards::printed::xmp(&kept).as_bytes());
+    let kept = page.kept.as_ref().expect("the codes kept");
+    let pages = mnemocode_cards::printed::pages_in(mnemocode_cards::printed::xmp(kept).as_bytes());
     assert_eq!(pages[0].codes.len(), cards.codes.colors.len());
 }

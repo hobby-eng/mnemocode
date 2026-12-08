@@ -374,7 +374,7 @@ impl From<PdfError> for FileError {
     fn from(error: PdfError) -> Self {
         match error {
             PdfError::Write(error) => error.into(),
-            PdfError::Font(_) => step_failed(error),
+            PdfError::Font(_) | PdfError::PrivateTooLarge => step_failed(error),
         }
     }
 }

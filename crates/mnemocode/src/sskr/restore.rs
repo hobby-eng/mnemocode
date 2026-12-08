@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use super::engine::combine;
 use super::forms::{ReadShare, ShareFormat};
 use super::set::{MIN_DIGEST_THRESHOLD, SetError, SetTopology, check_set, member_of, read_set};
@@ -751,9 +753,10 @@ impl ShareSet {
             return None;
         }
         let form = self.shares[0].format.mirrored();
-        let indexes: Vec<u16> = (0..self.phrase.len())
+        let indexes: Zeroizing<Vec<u16>> = (0..self.phrase.len())
             .map(|place| u16::try_from(self.phrase.index(place).unwrap_or(0)).unwrap_or(0))
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         let text = form.codes(&indexes).ok()?;
         Some(SetBackup {
             form,

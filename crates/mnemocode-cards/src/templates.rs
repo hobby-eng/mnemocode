@@ -15,6 +15,7 @@ use std::rc::Rc;
 use mnemocode::forms::colors::ColorsError;
 use mnemocode::random::Random;
 use mnemocode::refusal::Refusal;
+use zeroize::Zeroizing;
 
 use self::business::{
     BUSINESS_ASPECT, BusinessImage, render_business_cards, sheet_captions as business_captions,
@@ -465,15 +466,19 @@ impl CardTemplate {
         // export has one document ID, of the real codes and the export's mark, which a sheet and
         // separate cards share whatever decoys each keeps, and another export does not.
         let all = cards.codes.colors.len();
-        let numbered: Vec<String> = (0..all)
+        let numbered: Zeroizing<Vec<String>> = (0..all)
             .map(|index| cards.codes.numbered(index, " "))
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         let real = cards.own().map_or(all, |own| own.min(all));
         let places = fragment.map_or(0..all, |at| at..at + 1);
-        let mut identified = numbered[..real].to_vec();
-        if let Some(mark) = cards.export {
-            identified.push(format!("export {mark:016x}"));
-        }
+        // The labels taken where they lie, not copied (AUD-020-SEC002).
+        let export = cards.export.map(|mark| format!("export {mark:016x}"));
+        let identified: Vec<&str> = numbered[..real]
+            .iter()
+            .map(String::as_str)
+            .chain(export.as_deref())
+            .collect();
         page.kept = Some(crate::printed::Kept {
             document: crate::printed::document_id(&identified),
             share: cards.reference.clone(),
