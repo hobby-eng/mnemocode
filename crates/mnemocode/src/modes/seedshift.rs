@@ -118,10 +118,15 @@ fn entropy_of(indexes: &[u16]) -> Result<Vec<u8>, PhraseError> {
 fn indexes_of_entropy(entropy: &[u8]) -> Result<Vec<u16>, PhraseError> {
     let mnemonic = Mnemonic::from_entropy_in(Language::English, entropy)
         .map_err(|_| PhraseError::WordCount)?;
-    Ok(mnemonic
-        .word_indices()
-        .map(|index| u16::try_from(index).unwrap_or(0))
-        .collect())
+    // Made at its size, three words for every four bytes: a vector that grew would leave its
+    // smaller copies behind unwiped (AUD-017-SEC004).
+    let mut indexes = Vec::with_capacity(entropy.len() * 3 / 4);
+    indexes.extend(
+        mnemonic
+            .word_indices()
+            .map(|index| u16::try_from(index).unwrap_or(0)),
+    );
+    Ok(indexes)
 }
 
 /// Reads `width` bits of `bytes` from bit `at`, the most significant first.

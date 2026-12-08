@@ -2,15 +2,20 @@
 //! the dates give, are wiped where they end, also in a host that does not register the zeroing
 //! allocator (CORE-24, AUD-013-SEC006, AUD-017-SEC004).
 //!
-//! This test's global allocator gives every block zeroed, so that each byte of a block is
-//! initialized before anything is written to it, and as a block of a copy's size is freed it reads
-//! it as `usize` or `u16` values and looks for the values marked, in their order. A copy left
-//! unwiped on purpose is found: the positive control. The read is defined for the blocks that hold
-//! such values, as the copies looked for do; another value of the same size with padding between
-//! its fields would make it undefined (AUD-015-BLD004).
+//! This test's global allocator looks at each block of `u16` or `usize` values that is freed
+//! while a library path runs, before it gives the block back to the system's: the memory is still
+//! the allocator's. It looks for the first values of the mark in order anywhere in the block, so
+//! that the smaller blocks a growing vector leaves behind are found too. A copy left unwiped on
+//! purpose is found: the positive control. Each byte is read by the processor through `asm!`, not
+//! by Rust: a block may hold bytes that a typed write left uninitialized, such as the padding of a
+//! value of the same alignment, which no Rust read may take, and the instruction gives a defined
+//! byte whatever the memory held. The test runs where that instruction is written: x86-64 and
+//! ARM64, little-endian (AUD-015-BLD004, AUD-017 review).
 
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
+#![cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#![cfg(target_endian = "little")]
 #![allow(unsafe_code, reason = "the test's allocator reads the blocks it frees")]
 
 mod common;
@@ -27,51 +32,111 @@ use mnemocode::sskr::split::split_backup;
 
 /// The words of the phrase looked for.
 const WORDS: usize = 12;
+/// The first values of the mark that a block must hold in order to count.
+const PREFIX: usize = 4;
+/// The largest block looked at: far above any copy of a phrase's values.
+const MOST_BYTES: usize = 4096;
 
-/// The phrase's indexes, in their order.
+/// The values looked for, in their order.
 static MARK: [AtomicUsize; WORDS] = [const { AtomicUsize::new(0) }; WORDS];
 /// Whether freed blocks are looked at now.
 static WATCHING: AtomicBool = AtomicBool::new(false);
-/// The blocks of the copy's size looked at, and those that held the indexes.
+/// The blocks looked at, and those that held the mark.
 static LOOKED: AtomicUsize = AtomicUsize::new(0);
 static FOUND: AtomicUsize = AtomicUsize::new(0);
 
-/// The system's allocator, every block zeroed, looking at the blocks of the copy's size it frees.
+/// The byte at `at`, read by the processor: defined whatever the memory holds.
+///
+/// # Safety
+///
+/// `at` lies in a block the caller owns.
+#[cfg(target_arch = "x86_64")]
+unsafe fn frozen(at: *const u8) -> u8 {
+    let byte: u8;
+    // SAFETY: one byte loaded from memory the caller owns; nothing else is touched.
+    unsafe {
+        std::arch::asm!(
+            "mov {byte}, byte ptr [{at}]",
+            at = in(reg) at,
+            byte = out(reg_byte) byte,
+            options(nostack, readonly, preserves_flags)
+        );
+    }
+    byte
+}
+
+/// The byte at `at`, read by the processor: defined whatever the memory holds.
+///
+/// # Safety
+///
+/// `at` lies in a block the caller owns.
+#[cfg(target_arch = "aarch64")]
+unsafe fn frozen(at: *const u8) -> u8 {
+    let byte: u32;
+    // SAFETY: one byte loaded from memory the caller owns; nothing else is touched.
+    unsafe {
+        std::arch::asm!(
+            "ldrb {byte:w}, [{at}]",
+            at = in(reg) at,
+            byte = out(reg) byte,
+            options(nostack, readonly, preserves_flags)
+        );
+    }
+    byte.to_le_bytes()[0]
+}
+
+/// Whether the block at `block`, of `size` bytes, read as values of `width` bytes, holds the
+/// mark's first values in their order.
+///
+/// # Safety
+///
+/// The block is the caller's, `size` bytes long.
+unsafe fn holds_mark(block: *const u8, size: usize, width: usize) -> bool {
+    let value = |index: usize| {
+        let mut bytes = [0_u8; 8];
+        for (offset, byte) in bytes.iter_mut().take(width).enumerate() {
+            // SAFETY: inside the block, which the caller owns.
+            *byte = unsafe { frozen(block.add(index * width + offset)) };
+        }
+        u64::from_le_bytes(bytes)
+    };
+    let count = size / width;
+    count >= PREFIX
+        && (0..=count - PREFIX).any(|start| {
+            (0..PREFIX).all(|step| {
+                usize::try_from(value(start + step))
+                    .is_ok_and(|found| found == MARK[step].load(Ordering::SeqCst))
+            })
+        })
+}
+
+/// The system's allocator, looking at the blocks of `u16` or `usize` values it frees.
 struct Probe;
 
 // SAFETY: every call goes to the system's allocator with the layout it was given; dealloc reads a
 // block it still owns before it gives it back.
 unsafe impl GlobalAlloc for Probe {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // Zeroed, so that no earlier block's values, such as the control's, are found in a new one.
         // SAFETY: the layout is the caller's, as alloc_zeroed takes it.
         unsafe { System.alloc_zeroed(layout) }
     }
 
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: as above.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        let marked = |values: &mut dyn Iterator<Item = usize>| {
-            LOOKED.fetch_add(1, Ordering::SeqCst);
-            if values
-                .zip(&MARK)
-                .all(|(value, mark)| value == mark.load(Ordering::SeqCst))
-            {
-                FOUND.fetch_add(1, Ordering::SeqCst);
-            }
+        let width = match layout.align() {
+            2 => Some(2),
+            align if align == align_of::<usize>() => Some(size_of::<usize>()),
+            _ => None,
         };
-        if WATCHING.load(Ordering::SeqCst) {
-            if layout == Layout::new::<[usize; WORDS]>() {
-                // SAFETY: the block is live, aligned for usize and WORDS of them long; it was
-                // given zeroed, so each of its bytes is initialized (see the module's note).
-                let values = unsafe { std::slice::from_raw_parts(block.cast::<usize>(), WORDS) };
-                marked(&mut values.iter().copied());
-            } else if layout == Layout::new::<[u16; WORDS]>() {
-                // SAFETY: as above, for u16.
-                let values = unsafe { std::slice::from_raw_parts(block.cast::<u16>(), WORDS) };
-                marked(&mut values.iter().map(|&value| usize::from(value)));
+        if let Some(width) = width
+            && WATCHING.load(Ordering::SeqCst)
+            && layout.size() <= MOST_BYTES
+            && layout.size().is_multiple_of(width)
+        {
+            LOOKED.fetch_add(1, Ordering::SeqCst);
+            // SAFETY: the block is still this allocator's, of the layout's size.
+            if unsafe { holds_mark(block, layout.size(), width) } {
+                FOUND.fetch_add(1, Ordering::SeqCst);
             }
         }
         // SAFETY: the block and its layout are those System gave.
@@ -85,7 +150,7 @@ static PROBE: Probe = Probe;
 /// A library path to run while freed blocks are looked at.
 type Work<'a> = Box<dyn FnOnce() + 'a>;
 
-/// How many freed blocks held the phrase's indexes while `work` ran.
+/// How many freed blocks held the mark while `work` ran.
 fn found_during(work: impl FnOnce()) -> usize {
     FOUND.store(0, Ordering::SeqCst);
     WATCHING.store(true, Ordering::SeqCst);
@@ -164,6 +229,13 @@ fn working_copies_of_word_indexes_are_wiped_where_they_end() {
         drop(Mode::SeedshiftLegacy.encode(&phrase, &dates));
     };
     assert_eq!(found_during(masked), 0, "Seedshift indexes");
+    // Decoding gives the indexes back: the copies it makes on the way are wiped too.
+    let shifted = Mode::Seedshift
+        .encode(&phrase, &dates)
+        .expect("encoded")
+        .shifted;
+    let decoded = || drop(Mode::Seedshift.undo(&shifted, &dates));
+    assert_eq!(found_during(decoded), 0, "Seedshift decode");
     // Refused after the indexes were copied, for more dates than the phrase takes: wiped too.
     let too_many: Vec<Date> = (1..=5)
         .map(|day| Date::new(2001, 1, day).expect("a date"))

@@ -172,10 +172,11 @@ impl Phrase {
     pub fn of_entropy(entropy: &[u8]) -> Result<Self, PhraseError> {
         let mnemonic = Mnemonic::from_entropy_in(Language::English, entropy)
             .map_err(|_| PhraseError::WordCount)?;
-        let mut indexes: Vec<usize> = mnemonic.word_indices().collect();
-        let phrase = Self::of_indexes(&indexes);
-        indexes.zeroize();
-        phrase
+        // Made at its size, three words for every four bytes: a vector that grew would leave its
+        // smaller copies behind unwiped (AUD-017-SEC004).
+        let mut indexes = Zeroizing::new(Vec::with_capacity(entropy.len() * 3 / 4));
+        indexes.extend(mnemonic.word_indices());
+        Self::of_indexes(&indexes)
     }
 
     /// A copy of it, in a locked buffer of its own.
