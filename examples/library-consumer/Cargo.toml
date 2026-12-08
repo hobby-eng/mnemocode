@@ -1,0 +1,30 @@
+# An application outside this workspace that takes the library by path, as docs/LIBRARY.md shows:
+# its own root patches bc-crypto with the workspace's stand-in, and its own Cargo.lock records it.
+[package]
+name = "mnemocode-library-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mnemocode = { path = "../../crates/mnemocode" }
+
+[lints]
+workspace = true
+
+[workspace]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# Cargo applies only the root's patches: without this, the vendored bc-shamir would take
+# bc-crypto from crates.io.
+[patch.crates-io]
+bc-crypto = { path = "../../shims/bc-crypto" }

@@ -2,7 +2,31 @@
 
 The `mnemocode` crate provides the same transformations, recovery, shares and wallet checks as the command line. `mnemocode-cards` draws cards and heir sheets; `mnemocode-embroidery` makes cross-stitch patterns whose legend holds a masked phrase; `mnemocode-wasm` exposes selected features to browser hosts. These crates are built from this repository and are not published to crates.io.
 
-Use a path dependency on the checked-out crate, or pin a reviewed Git revision. Keep `Cargo.lock` and the selected features with your application. API details are in the source's rustdoc:
+Use a path dependency on the checked-out crate, or pin a reviewed Git revision. Keep `Cargo.lock` and the selected features with your application.
+
+The vendored SSKR engine's `bc-shamir` asks for `bc-crypto` 0.14.0, which this workspace replaces with its stand-in in `shims/bc-crypto`. Cargo applies only the patches of the root manifest, so your application's root manifest must patch it too; without the patch Cargo builds `bc-crypto` from crates.io, a graph this repository does not check, which pulls in `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620). For a checkout beside your application:
+
+```toml
+[dependencies]
+mnemocode = { path = "../mnemocode/crates/mnemocode" }
+
+[patch.crates-io]
+bc-crypto = { path = "../mnemocode/shims/bc-crypto" }
+```
+
+For a reviewed Git revision, name the same revision in both:
+
+```toml
+[dependencies]
+mnemocode = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
+
+[patch.crates-io]
+bc-crypto = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
+```
+
+Your `Cargo.lock` then lists `bc-crypto` with no `source` line. [examples/library-consumer](../examples/library-consumer) is such an application: `cargo xtask check` lints and runs it from its own lockfile, which restores a published share set, and `code-rules` holds that lockfile to this workspace's, package for package.
+
+API details are in the source's rustdoc:
 
 ```sh
 cargo doc --locked --no-deps -p mnemocode -p mnemocode-cards -p mnemocode-embroidery
