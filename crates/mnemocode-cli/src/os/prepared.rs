@@ -103,16 +103,67 @@ const MOST_NUMBERED: usize = 999;
 const MOST_MADE: usize = 4096;
 const MOST_MADE_PATH_BYTES: usize = 16 << 20;
 
+/// The folders made above outputs, which no cleanup removes but the bounds count: how many, and the
+/// bytes of their paths (AUD-020-SEC005).
+#[derive(Debug, Default)]
+struct Above {
+    made: usize,
+    bytes: usize,
+}
+
+static ABOVE: Mutex<Above> = Mutex::new(Above { made: 0, bytes: 0 });
+
+/// The folders made above outputs so far.
+fn above() -> MutexGuard<'static, Above> {
+    ABOVE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Refused where one more record that keeps `paths` would pass [`MOST_MADE`] or
 /// [`MOST_MADE_PATH_BYTES`].
 fn room_for(paths: &[&Path]) -> Result<(), FileError> {
     let made = prepared();
+    let above = above();
     let bytes: usize = made.iter().map(Prepared::path_bytes).sum();
     let more = paths.iter().map(|path| path.as_os_str().len()).sum();
-    if has_room(made.len(), bytes, more) {
+    if has_room(
+        made.len() + above.made,
+        bytes.saturating_add(above.bytes),
+        more,
+    ) {
         Ok(())
     } else {
         Err(FileError::TooManyMade)
+    }
+}
+
+/// Makes the folder `path` above an output with `make`, counted against the same bounds as what is
+/// made for the results.
+pub(super) fn make_above(
+    path: &Path,
+    make: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let made = prepared();
+    let bytes: usize = made.iter().map(Prepared::path_bytes).sum();
+    above().made_within(made.len(), bytes, path, make)
+}
+
+impl Above {
+    /// Makes `path` with `make` where it fits beside `made` records of `bytes`, and counts it.
+    fn made_within(
+        &mut self,
+        made: usize,
+        bytes: usize,
+        path: &Path,
+        make: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let more = path.as_os_str().len();
+        if !has_room(made + self.made, bytes.saturating_add(self.bytes), more) {
+            return Err(io::Error::other(FileError::TooManyMade));
+        }
+        make(path)?;
+        self.made += 1;
+        self.bytes = self.bytes.saturating_add(more);
+        Ok(())
     }
 }
 
@@ -554,6 +605,31 @@ mod tests {
         assert!(has_room(0, MOST_MADE_PATH_BYTES - 100, 100));
         assert!(!has_room(0, MOST_MADE_PATH_BYTES - 99, 100));
         assert!(!has_room(0, usize::MAX, 1));
+    }
+
+    /// Each folder made above an output counts, and the one past the bound is refused before it is
+    /// made (AUD-020-SEC005).
+    #[test]
+    fn folders_made_above_outputs_count_against_the_bound() {
+        fn make(path: &Path) -> io::Result<()> {
+            fs::create_dir(path)
+        }
+        crate::os::in_temporary_folder("mnemocode-above-", |folder| {
+            let mut above = Above::default();
+            above.made_within(0, 0, &folder.join("a"), make).unwrap();
+            let nearly = MOST_MADE - 2;
+            above
+                .made_within(nearly, 0, &folder.join("a/b"), make)
+                .unwrap();
+            assert_eq!(above.made, 2);
+            let refused = above
+                .made_within(nearly, 0, &folder.join("a/b/c"), make)
+                .unwrap_err();
+            assert_eq!(refused.to_string(), FileError::TooManyMade.to_string());
+            assert!(!folder.join("a/b/c").exists());
+            assert_eq!(above.made, 2);
+        })
+        .unwrap();
     }
 
     #[test]
