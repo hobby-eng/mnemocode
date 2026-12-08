@@ -193,6 +193,9 @@ fn a_blank_qr_code_named_on_its_own_is_said_to_hold_nothing() {
     );
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{said}");
-    assert!(said.contains("This picture holds no backup or share"), "{said}");
+    assert!(
+        said.contains("This picture holds no backup or share"),
+        "{said}"
+    );
     assert!(!said.contains("UTF-8"), "{said}");
 }
