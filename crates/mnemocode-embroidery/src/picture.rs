@@ -265,7 +265,7 @@ fn span(index: usize, stitches: usize, pixels: usize) -> (usize, usize) {
     (start, end.min(pixels))
 }
 
-/// The pixels of a PNG file, transparency laid over white.
+/// The pixels of a PNG file, transparency laid over white, and the orientation of its eXIf chunk.
 fn png_pixels(file: &[u8]) -> Result<Pixels, PictureError> {
     let mut decoder = png::Decoder::new(Cursor::new(file));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -284,6 +284,14 @@ fn png_pixels(file: &[u8]) -> Result<Pixels, PictureError> {
     let frame = reader
         .next_frame(&mut buffer)
         .map_err(|_| PictureError::NotAPicture)?;
+    // An eXIf chunk may come after the image data too: the chunks left are read for it, and a file
+    // cut short after the image is still drawn, upright as far as it says (AUD-019-FUN003).
+    let _rest = reader.finish();
+    let orientation = reader
+        .info()
+        .exif_metadata
+        .as_deref()
+        .map_or(1, exif_orientation);
     let channels = frame.color_type.samples();
     let mut rgb = Vec::with_capacity(width * height * 3);
     for y in 0..height {
@@ -303,7 +311,7 @@ fn png_pixels(file: &[u8]) -> Result<Pixels, PictureError> {
         width,
         height,
         rgb,
-        orientation: 1,
+        orientation,
     })
 }
 
@@ -540,6 +548,34 @@ mod tests {
             grid(b"RIFF\0\0\0\0WEBPVP8 ", 40),
             Err(PictureError::NotAPicture)
         );
+    }
+
+    /// A PNG turned a quarter by its eXIf chunk stands upright, as a JPEG or a WebP does
+    /// (AUD-019-FUN003).
+    #[test]
+    fn a_png_is_turned_upright_by_its_exif_chunk() {
+        let turned = b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0";
+        // Its left half black, its right half white: turned a quarter clockwise, black is on top.
+        let data: Vec<u8> = (0..40 * 80_u32)
+            .flat_map(|at| [if at % 80 < 40 { 0 } else { 255 }; 3])
+            .collect();
+        let mut info = png::Info::with_size(80, 40);
+        info.color_type = png::ColorType::Rgb;
+        info.bit_depth = png::BitDepth::Eight;
+        info.exif_metadata = Some(std::borrow::Cow::Borrowed(&turned[..]));
+        let mut file = Vec::new();
+        {
+            let mut writer = png::Encoder::with_info(&mut file, info)
+                .unwrap()
+                .write_header()
+                .unwrap();
+            writer.write_image_data(&data).unwrap();
+        }
+        assert_eq!(upright_size(&file).unwrap(), (40, 80));
+        let read = grid(&file, 40).unwrap();
+        assert_eq!((read.width(), read.height()), (40, 80));
+        let (first, last) = (read.colors()[0], read.colors()[read.colors().len() - 1]);
+        assert!(first.l < 10.0 && last.l > 90.0, "{first:?} {last:?}");
     }
 
     #[test]

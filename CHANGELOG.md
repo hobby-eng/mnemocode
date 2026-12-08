@@ -58,6 +58,7 @@
 - The repair of Shamir shares counts the combinations it would try, and holds them to its limit, in whole numbers: they were powers of two in floating point, whose precision Rust leaves unspecified, so a count of 2^40 could come out just under it and print with commas inside its fraction.
 - A pattern's PDF with many unfinished entries of private data is read in time linear in its length, where it could take minutes.
 - Decode and Re-encode without `--ask-secrets` refuse a set of shares, from a text, a folder or a pattern's PDF, as they refuse one share, which `sskr-combine` reads. They asked for the words of a seed phrase instead.
+- A pattern made from a PNG turns it upright by its EXIF orientation, as it does a JPEG or a WebP: the orientation in a PNG's eXIf chunk was not read.
 
 ### Command line
 
