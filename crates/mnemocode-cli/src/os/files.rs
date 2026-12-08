@@ -179,7 +179,8 @@ pub(crate) fn may_write(folder: &Path) -> bool {
     // Admitted against the bound of what a command makes before it is made; one whose removal
     // fails is counted, as it stays (AUD-022-SEC004).
     let probe = folder.join(".mnemocode-check-");
-    if !super::prepared::has_room_for(&probe) {
+    // Counted at its whole length, its six random characters too.
+    if !super::prepared::has_room_for(&folder.join(".mnemocode-check-000000")) {
         return false;
     }
     match make_staging(&probe) {

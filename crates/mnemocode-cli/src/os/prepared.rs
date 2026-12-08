@@ -583,6 +583,14 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
             _ => {}
         }
     }
+    // What stays still counts against the bound until the process ends (AUD-022-SEC004).
+    for stays in &left {
+        let (Left::EmptyFile(path)
+        | Left::EmptyFolder(path)
+        | Left::PartlyFilled(path)
+        | Left::Unchecked(path)) = stays;
+        charge_left(path);
+    }
     left
 }
 
