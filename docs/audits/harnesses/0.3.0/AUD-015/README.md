@@ -21,7 +21,10 @@ CARGO_TARGET_DIR=../tmp/mnemocode-aud015-target cargo build --locked --offline -
 `capture` refuses another HEAD, and a tracked file that differs from the commit in the
 index or on disk, before and after it reads them, and freezes tracked hashes, exact Git tree
 fingerprints, V2 procedure identities and all 40 check assignments; the report names the
-untracked paths it found, where it said a clean tree until 2026-12-07 (AUD-016-BLD003). `run` refuses
+untracked paths it found, where it said a clean tree until 2026-12-07 (AUD-016-BLD003). Since
+2026-12-08 each hash is that of the commit's blob, read through `git cat-file`, and HEAD is
+read again after the files, so that a checkout moved to another clean commit meanwhile is
+refused (AUD-017-BLD005); the hashes of the issued report were read from the working tree. `run` refuses
 existing evidence labels, captures original stdout/stderr and the actual exit
 status, and samples whole-machine memory and relevant temperatures every two
 seconds. Heavy commands additionally use the existing `run-capped`, with per-command
@@ -33,7 +36,8 @@ are run. Blanket workspace tests, `xtask check`, `features`, all rendering galle
 full CLI self-test, executable smoke, PDF-capable fuzz replays, the undefined
 allocator scan and the lockfile-mutating negative controls are not replayed.
 No historical run is counted as a new run. New PDF files and in-memory PDF renders
-are both zero.
+were reported as zero without a list of what the commands wrote; since 2026-12-08 the
+receipts record them as not measured (`pdfGenerated: null`, AUD-017-BLD005).
 
 `report` consumes the frozen baseline/version pair, adjudicated findings and source
 review and appends AUD-015 to the version's report pair. Older rounds remain

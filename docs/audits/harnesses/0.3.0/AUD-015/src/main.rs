@@ -81,20 +81,59 @@ fn resources() -> Result<Value> {
     )
 }
 
-fn tracked() -> Result<Vec<Value>> {
-    let paths = output("git", &["ls-files", "-z"])?;
-    paths
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(|bytes| {
-            let path = std::str::from_utf8(bytes)?;
-            Ok(json!({"path":path,"sha256":digest(&fs::read(path)?)}))
-        })
-        .collect()
+/// Each file of `revision`, its path and the SHA-256 of its blob, read from Git's objects: the
+/// commit's bytes, whatever the working tree held as they were read (AUD-017-BLD005).
+fn tracked_at(revision: &str) -> Result<Vec<Value>> {
+    let tree = output("git", &["ls-tree", "-rz", "--full-tree", revision])?;
+    let mut blobs = Vec::new();
+    for row in tree.split(|byte| *byte == 0).filter(|row| !row.is_empty()) {
+        let (meta, path) = std::str::from_utf8(row)?
+            .split_once('\t')
+            .ok_or("an ls-tree row without a path")?;
+        if let [_, "blob", object] = meta.split(' ').collect::<Vec<_>>()[..] {
+            blobs.push((path.to_owned(), object.to_owned()));
+        }
+    }
+    let mut child = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = child.stdin.take().ok_or("cat-file's input")?;
+    let names: String = blobs
+        .iter()
+        .map(|(_, object)| format!("{object}\n"))
+        .collect();
+    // Written on a thread of its own, so that a full output pipe cannot hold both sides.
+    let writer = thread::spawn(move || input.write_all(names.as_bytes()));
+    let out = child.wait_with_output()?;
+    writer.join().map_err(|_| "cat-file's writer")??;
+    if !out.status.success() {
+        return Err("git cat-file failed".into());
+    }
+    let mut rest = out.stdout.as_slice();
+    let mut files = Vec::new();
+    for (path, object) in blobs {
+        let end = rest
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .ok_or("a cat-file header")?;
+        let header = std::str::from_utf8(&rest[..end])?;
+        let size: usize = match header.split(' ').collect::<Vec<_>>()[..] {
+            [read, "blob", size] if read == object => size.parse()?,
+            _ => return Err(format!("cat-file answered {header} for {object}").into()),
+        };
+        let body = rest.get(end + 1..end + 1 + size).ok_or("a short blob")?;
+        files.push(json!({"path":path,"sha256":digest(body)}));
+        rest = rest
+            .get(end + 2 + size..)
+            .ok_or("a blob without its line end")?;
+    }
+    Ok(files)
 }
 
 fn source_tree(revision: &str) -> Result<Vec<u8>> {
-    let tree = output("git", &["ls-tree", "-rz", revision])?;
+    let tree = output("git", &["ls-tree", "-rz", "--full-tree", revision])?;
     let mut selected = Vec::new();
     for row in tree.split(|byte| *byte == 0).filter(|row| !row.is_empty()) {
         if !row
@@ -147,10 +186,13 @@ fn capture() -> Result<()> {
     }
     let before = text("git", &["status", "--porcelain=v1"])?;
     untracked_only(&before)?;
-    let files = tracked()?;
-    // A change while the files were read leaves hashes of no one state.
-    if text("git", &["status", "--porcelain=v1"])? != before {
-        return Err("The working tree changed while its files were read.".into());
+    // The hashes are the commit's own, from its objects; the live checkout that the commands run
+    // in must be that commit, and clean, before and after.
+    let files = tracked_at(BASE)?;
+    if text("git", &["rev-parse", "HEAD"])? != BASE
+        || text("git", &["status", "--porcelain=v1"])? != before
+    {
+        return Err("The checkout changed while the commit's files were read.".into());
     }
     if source_tree(BASE)? != source_tree(PREVIOUS)? {
         return Err(
@@ -162,7 +204,8 @@ fn capture() -> Result<()> {
         "fullGitTreeFingerprint":digest(&output("git",&["ls-tree","-rz",BASE])?),
         "nonAuditGitTreeFingerprint":digest(&source_tree(BASE)?),
         "identicalImplementationRevision":PREVIOUS,"files":files,
-        "resources":resources()?,"pdfGenerated":0});
+        "resources":resources()?,"pdfGenerated":null,
+        "pdfBasis":"Not measured: no list of what the commands wrote was taken (AUD-017-BLD005)."});
     save(format!("{E}/snapshot.json"), &record)?;
     let mut hashes = serde_json::Map::new();
     for path in [
@@ -397,7 +440,7 @@ fn run(label: &str, command: &[String]) -> Result<()> {
         "durationSeconds":clock.elapsed().as_secs_f64(),"exitCode":status.code(),
         "logSha256":digest(&fs::read(&path)?),"resources":samples,
         "memoryMethod":"Whole-machine MemAvailable and hottest named sensors sampled every2seconds; run-capped controls its own scope. No CPU/RSS peak between samples is guaranteed.",
-        "pdfGenerated":0,"pdfBasis":"Only the zero-PDF preflighted command set is executed in this audit."});
+        "pdfGenerated":null,"pdfBasis":"Not measured: no list of what the command wrote was taken; the preflight admits commands that write no PDF (AUD-017-BLD005)."});
     save(format!("{E}/{label}.command.json"), &receipt)?;
     println!("{label}: exit={:?}", status.code());
     if !status.success() {
@@ -741,7 +784,7 @@ fn main() -> Result<()> {
 /// The states of a working tree that a capture meets.
 #[cfg(test)]
 mod tests {
-    use super::{json, untracked_only, working_tree};
+    use super::{digest, json, output, tracked_at, untracked_only, working_tree};
 
     /// A clean tree and one with untracked paths are taken, the latter named in the report; a
     /// tracked file changed on disk, staged, or both is refused, and so is a recorded state of one.
@@ -771,5 +814,28 @@ mod tests {
         );
         assert!(working_tree(&json!({"workingTreeBefore": " M Cargo.toml\n"})).is_err());
         assert!(working_tree(&json!({})).is_err());
+    }
+
+    /// Each file's hash is that of the commit's blob, whatever the working tree holds: the same as
+    /// git cat-file gives for it (AUD-017-BLD005).
+    #[test]
+    fn the_hashes_are_the_commits_own_blobs() -> super::Result<()> {
+        let files = tracked_at("HEAD")?;
+        let manifest = files
+            .iter()
+            .find(|file| file["path"] == "Cargo.toml")
+            .ok_or("no Cargo.toml")?;
+        let blob = output("git", &["cat-file", "blob", "HEAD:Cargo.toml"])?;
+        assert_eq!(manifest["sha256"], json!(digest(&blob)));
+        let listed = output(
+            "git",
+            &["ls-tree", "-r", "--full-tree", "--name-only", "HEAD"],
+        )?;
+        let count = listed
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .count();
+        assert_eq!(files.len(), count);
+        Ok(())
     }
 }
