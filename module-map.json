@@ -675,6 +675,7 @@
     "core.bip32.invalid-master-key": "a seed that gives no key, one in 2^127: TS's library throws its own",
     "core.bip32.invalid-child-key": "a child key that does not exist, one in 2^127: TS's library throws its own",
     "core.candidate-list.no-candidate-at-place": "ADR 0004",
+    "core.candidate-list.no-memory": "the system did not give the memory of the candidates' passphrases or entropies, read after the whole list is checked, in one owner each (AUD-019-API001)",
     "core.masking.missing-checksum": "ADR 0004",
     "core.random.unavailable": "ADR 0004",
     "core.random.empty-range": "ADR 0004",
