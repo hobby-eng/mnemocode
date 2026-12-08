@@ -540,12 +540,15 @@ fn checked_backup(
     }
     // A length chosen after codes of cards lacked their checksum, in place of --words.
     let mut length = None;
+    // A file named at the question for typed codes that is no cards, such as a QR code, keeps all
+    // its codes: the words said for printed cards are not its (AUD-019-FUN001).
+    let typed_file = source.kind == SourceKind::Typed && super::card_files::from_other_file();
     loop {
         let read = phrase_words(question.parsed).and_then(|given| {
             let rules = ReadingRules {
                 seedshift_only: question.seedshift_only,
                 share_reader: SHARE_READER,
-                words: length.or(given),
+                words: length.or(given.filter(|_| !typed_file)),
             };
             Ok(BackupReading::of(text, rules)?)
         });

@@ -126,26 +126,34 @@ fn encoded_in(name: &str, output: [&str; 2]) -> std::path::PathBuf {
     folder
 }
 
-/// The menu's Decode, from printed cards, given `file`.
-fn decode_from_cards(file: &std::path::Path) -> Session {
+/// The menu's Decode with the source of the key `source` chosen.
+fn decode_from(source: &str) -> Session {
     let mut session = Session::start(PROGRAM, &[]);
     // A window of today's usual size, where a result shows at once, not by pages.
     session.resize(60, 100);
     session.wait_for(MAIN_QUESTION);
     session.press("3");
     session.wait_for("Where is the encoded seed phrase?");
-    session.press("6");
+    session.press(source);
+    session
+}
+
+/// The menu's Decode, from printed cards, given `file`.
+fn decode_from_cards(file: &std::path::Path) -> Session {
+    let mut session = decode_from("6");
     session.wait_for("Enter the folder of the cards");
     session.press(&format!("{}\r", file.display()));
     session
 }
 
-/// The 24 codes read without repair words and taken as not masked, the whole phrase shown; then
-/// the menu is left.
-fn read_whole_and_quit(mut session: Session) {
+/// The 24 codes read without repair words and, where the command asks (`mode_asked`), taken as
+/// not masked; the whole phrase shown, then the menu left.
+fn read_whole_and_quit(mut session: Session, mode_asked: bool) {
     session.press("1");
-    session.wait_for("Was Seedshift used when it was encoded?");
-    session.press("1");
+    if mode_asked {
+        session.wait_for("Was Seedshift used when it was encoded?");
+        session.press("1");
+    }
     session.wait_for("24. art");
     session.wait_for("Press Enter to clear this screen.");
     session.press("\r");
@@ -175,7 +183,7 @@ fn codes_typed_after_cards_are_read_whole() {
     // 24 codes could also be 21 or 18 words with repair words; codes typed after a file have their
     // mode asked again, as no record names it.
     session.wait_for("Do these codes end with repair words?");
-    read_whole_and_quit(session);
+    read_whole_and_quit(session, true);
 }
 
 /// A QR code given where cards were chosen keeps all its words: how many words cards hold is asked
@@ -194,5 +202,23 @@ fn a_qr_code_given_for_cards_keeps_all_its_words() {
         "{}",
         session.written()
     );
-    read_whole_and_quit(session);
+    read_whole_and_quit(session, true);
+}
+
+/// A QR code named at the question for typed codes, after a word count said for printed cards,
+/// keeps all its words: the count is for cards, which end with decoys (AUD-019-FUN001).
+#[test]
+fn a_qr_code_named_for_typed_codes_keeps_all_its_words() {
+    let folder = encoded_in("menu-typed-qr", ["--qr", "backup.png"]);
+    let mut session = decode_from("2");
+    session.wait_for("How many words does the seed phrase have?");
+    // 12 words, from printed cards; then not masked, as the menu asks for typed codes.
+    session.press("2");
+    session.wait_for("Was Seedshift used when it was encoded?");
+    session.press("1");
+    session.wait_for("Enter the encoded seed phrase");
+    session.wait_for_answer_keys();
+    session.press(&format!("{}\r", folder.join("backup.png").display()));
+    session.wait_for("Do these codes end with repair words?");
+    read_whole_and_quit(session, false);
 }
