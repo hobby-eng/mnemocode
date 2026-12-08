@@ -59,6 +59,10 @@
 - A pattern's PDF with many unfinished entries of private data is read in time linear in its length, where it could take minutes.
 - Decode and Re-encode without `--ask-secrets` refuse a set of shares, from a text, a folder or a pattern's PDF, as they refuse one share, which `sskr-combine` reads. They asked for the words of a seed phrase instead.
 
+### Command line
+
+- An on-or-off option given a value and then given again without one, as `--sskr yes --sskr`, is refused, as it is in the other order: the second one replaced the value, which was then not seen.
+
 ## 0.2.0
 
 MnemoCode is now written in Rust. Each system gets one executable with nothing else to install, and each page of the wallet tools gets a WebAssembly file. It reads every backup, record and share that 0.1.0 made, and writes the same ones but for two changes described below: a saved file holds the codes alone, and the Original Seedshift ends with a last word that passes the checksum. Commands, questions and messages stay as in 0.1.0, apart from the changes below.
