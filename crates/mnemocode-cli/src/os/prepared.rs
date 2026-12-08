@@ -58,6 +58,7 @@ fn make(path: &Path) -> io::Result<Granted> {
     super::windows::label_low(path)
         .map(|keeps_access_lists| Granted { keeps_access_lists })
         .map_err(|error| {
+            charge_left(path);
             let shown = secret_protection_core::displayable(&path.to_string_lossy()).into_owned();
             io::Error::other(format!(
                 "{error}; the new folder {shown} is left: delete it."
@@ -149,6 +150,14 @@ pub(super) fn make_above(
     above().made_within(made.len(), bytes, path, make)
 }
 
+/// Counts `path`, made and left after a refusal, against the bounds, as it stays on the disk
+/// (AUD-022-SEC004).
+fn charge_left(path: &Path) {
+    let mut above = above();
+    above.made += 1;
+    above.bytes = above.bytes.saturating_add(path.as_os_str().len());
+}
+
 impl Above {
     /// Makes `path` with `make` where it fits beside `made` records of `bytes`, and counts it.
     fn made_within(
@@ -217,6 +226,7 @@ fn record_as(path: &Path, made: Made, identity: Option<Identity>) -> Result<(), 
         if removed {
             return Err(cause);
         }
+        charge_left(path);
         return Err(FileError::Unidentified(path.to_path_buf()));
     };
     prepared().push(Prepared {
@@ -585,7 +595,10 @@ mod tests {
             let path = folder.join("qr");
             let held = make(&path).unwrap();
             let made = Made::Folder { beside: None, held };
+            let before = above().made;
             let refused = record_as(&path, made, None).unwrap_err();
+            // Left on the disk, it counts against the bounds (AUD-022-SEC004).
+            assert!(above().made > before);
             assert!(
                 matches!(&refused, FileError::Unidentified(left) if *left == path),
                 "{refused}"
