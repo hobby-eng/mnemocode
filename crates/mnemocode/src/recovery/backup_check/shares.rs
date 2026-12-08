@@ -302,17 +302,19 @@ impl ShareBackupCheck {
 
     /// The shares of one answer, as the restore reads them; at least the threshold.
     pub fn shares_of(&self, answer: &str) -> Result<Vec<String>, ShareCheckError> {
-        let shares = self
-            .input
-            .shares_of_answer(answer, false)
-            .map_err(ShareCheckError::Input)?;
+        // Wiped where too few are refused; given whole to the host otherwise.
+        let mut shares = zeroize::Zeroizing::new(
+            self.input
+                .shares_of_answer(answer, false)
+                .map_err(ShareCheckError::Input)?,
+        );
         if shares.len() < self.threshold() {
             return Err(ShareCheckError::SharesRefused(too_few_shares(
                 shares.len(),
                 self.threshold(),
             )));
         }
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// Why the share at `place` cannot be read, as the restore says it.
@@ -349,8 +351,9 @@ impl ShareBackupCheck {
                 BackupFinding::at(BackupPart::Shares, FindingKind::Unreadable, message, places);
             BackupResult::of(Some(found), notes)
         };
+        // The shares read are wiped however the check ends.
         let texts = match self.shares_of(written.backup) {
-            Ok(texts) => texts,
+            Ok(texts) => zeroize::Zeroizing::new(texts),
             Err(error) => return Ok(unreadable(error.to_string(), Vec::new(), Vec::new())),
         };
         for (index, text) in texts.iter().enumerate() {
