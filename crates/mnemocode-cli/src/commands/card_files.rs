@@ -75,6 +75,8 @@ pub(crate) enum CardsError {
     NoneOfKind(&'static str),
     /// A picture named on its own that holds no backup or share.
     PictureHoldsNothing,
+    /// A picture named on its own where shares are asked for that holds a backup instead.
+    PictureHoldsNoShare,
 }
 
 impl std::fmt::Display for CardsError {
@@ -94,6 +96,10 @@ impl std::fmt::Display for CardsError {
                 f,
                 "This picture holds no backup or share that MnemoCode reads: no cards, and no QR code that holds one, as a blank QR code holds nothing."
             ),
+            Self::PictureHoldsNoShare => write!(
+                f,
+                "This picture holds a backup, not a share: only shares are restored here, and Decode reads the backup."
+            ),
         }
     }
 }
@@ -108,6 +114,7 @@ impl Refusal for CardsError {
             Self::Several(_) => "cli.card-files.several",
             Self::NoneOfKind(_) => "cli.card-files.none-of-kind",
             Self::PictureHoldsNothing => "cli.card-files.picture-holds-nothing",
+            Self::PictureHoldsNoShare => "cli.card-files.picture-holds-no-share",
         }
     }
 }
@@ -361,6 +368,8 @@ fn read(
     words_given: bool,
 ) -> Result<Option<SecretText>, Ended> {
     let (all, other) = items_at(path)?;
+    // Whether anything was found before the kind asked for is taken out of it.
+    let held_any = !all.is_empty();
     let fits = |item: &Item| match wanted.kind() {
         None if wanted == Wanted::Shares => item.is_shares(),
         None => true,
@@ -396,10 +405,15 @@ fn read(
     }
     let complete: Vec<&Item> = items.iter().filter(|item| item.trouble.is_none()).collect();
     match (items.len(), complete.as_slice()) {
-        // A picture named on its own that holds nothing is refused here, not read as text: a PDF
-        // goes on, as a pattern's legend gives its own refusal (AUD-019-FUN004).
+        // A picture named on its own that holds nothing is refused here, not read as text, and one
+        // that holds a backup where shares are asked for is said so; a PDF goes on, as a pattern's
+        // legend gives its own refusal (AUD-019-FUN004).
         (0, _) if local_folder(path).is_none() && is_picture(path) => {
-            Err(Ended::Refused(CardsError::PictureHoldsNothing))
+            Err(Ended::Refused(if held_any {
+                CardsError::PictureHoldsNoShare
+            } else {
+                CardsError::PictureHoldsNothing
+            }))
         }
         (0, _) => Ok(None),
         // One of the kind asked for is taken at once; one of another kind is offered, as the list

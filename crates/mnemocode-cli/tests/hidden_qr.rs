@@ -199,3 +199,20 @@ fn a_blank_qr_code_named_on_its_own_is_said_to_hold_nothing() {
     );
     assert!(!said.contains("UTF-8"), "{said}");
 }
+
+/// A QR code of a backup given where shares are asked for is said to hold a backup, not a share,
+/// where it was said to hold nothing (AUD-019-FUN004).
+#[test]
+fn a_backup_s_qr_code_given_as_a_share_is_said_to_hold_a_backup() {
+    let dir = folder("backup-qr-as-share");
+    let phrase = format!("{} about", ["abandon"; 11].join(" "));
+    let qr = mnemocode::qr::png(&phrase).expect("a QR code");
+    fs::write(dir.join("backup.png"), &*qr).unwrap();
+    let output = run(&dir, &["sskr-combine", "--share-file", "backup.png"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(
+        said.contains("This picture holds a backup, not a share"),
+        "{said}"
+    );
+}

@@ -662,6 +662,7 @@
     "core.share-restore.no-valid-phrase": "shares and dates that give no phrase with a valid checksum, without a wallet, where TS said that the wallet given did not match",
     "cli.card-files.none-of-kind": "Decode or Restore from card files without a terminal: nothing of the kind --find names is there; TS read no card files",
     "cli.card-files.picture-holds-nothing": "a PNG or JPEG named on its own that holds neither cards nor a QR code of a backup or share, such as a blank QR code: refused, not read as text (AUD-019-FUN004)",
+    "cli.card-files.picture-holds-no-share": "a PNG or JPEG named on its own where shares are asked for that holds a backup instead: said so, not read as text (AUD-019-FUN004)",
     "wasm.files.too-large": "a file a page gives above the limit Decode keeps for a file of a backup, refused before it is read; TS read no files",
     "wasm.files.nothing": "a file a page gives that holds nothing MnemoCode reads, which a page may pass over; TS read no files",
     "core.encoded-backup.codes-give-several-phrases": "Original Seedshift codes that keep the checksum give one or two phrases without the last word Encode named; TS wrote no such codes",
