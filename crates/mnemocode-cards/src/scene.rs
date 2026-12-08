@@ -296,29 +296,27 @@ impl fmt::Debug for Page {
     }
 }
 
-/// The paths, colours and text it draws, the codes among them, wiped when let go, where the zeroing
-/// allocator is not in use too (AUD-020-SEC002).
-impl Drop for Page {
+/// The path, colour and text it draws, the codes among them, wiped when let go, in a page or on its
+/// own, where the zeroing allocator is not in use too (AUD-020-SEC002, AUD-021).
+impl Drop for Step {
     fn drop(&mut self) {
-        for step in &mut self.steps {
-            match step {
-                Step::Clip { path, .. } => path.zeroize(),
-                Step::Fill { path, color, .. } | Step::Stroke { path, color, .. } => {
-                    path.zeroize();
-                    color.zeroize();
-                }
-                Step::Text {
-                    glyphs,
-                    text,
-                    color,
-                    ..
-                } => {
-                    glyphs.zeroize();
-                    text.zeroize();
-                    color.zeroize();
-                }
-                _ => {}
+        match self {
+            Self::Clip { path, .. } => path.zeroize(),
+            Self::Fill { path, color, .. } | Self::Stroke { path, color, .. } => {
+                path.zeroize();
+                color.zeroize();
             }
+            Self::Text {
+                glyphs,
+                text,
+                color,
+                ..
+            } => {
+                glyphs.zeroize();
+                text.zeroize();
+                color.zeroize();
+            }
+            _ => {}
         }
     }
 }

@@ -193,22 +193,21 @@ fn digit_bits(code: &str) -> ReadBits {
 }
 
 /// The values of `units` in `format`, none at each marked unit; none when a unit not marked has
-/// none.
+/// none. Made at full size in a wiping owner, so a refusal part way leaves no copy (AUD-021).
 fn unit_values(
     format: ShareFormat,
     units: &[String],
     marked: fn(&str) -> bool,
 ) -> Option<Vec<Option<u32>>> {
-    units
-        .iter()
-        .map(|unit| {
-            if marked(unit) {
-                Some(None)
-            } else {
-                format.unit_value(unit).map(Some)
-            }
-        })
-        .collect()
+    let mut values = Zeroizing::new(Vec::with_capacity(units.len()));
+    for unit in units {
+        values.push(if marked(unit) {
+            None
+        } else {
+            Some(format.unit_value(unit)?)
+        });
+    }
+    Some(std::mem::take(&mut *values))
 }
 
 /// A lone ?: the only mark of a Byteword, a UR pair or a word number.
@@ -221,8 +220,12 @@ fn lone_mark(unit: &str) -> bool {
 fn own_count_read(format: ShareFormat, values: &[Option<u32>]) -> Option<usize> {
     let mixed = format.mixed()?;
     let header_units = mixed.unit_count(CRC32_BYTES + SHARE_HEADER_BYTES);
-    let header: Option<Vec<u32>> = values.get(..header_units)?.iter().copied().collect();
-    own_unit_count(mixed, &Zeroizing::new(header?))
+    let header = values.get(..header_units)?;
+    if header.iter().any(Option::is_none) {
+        return None;
+    }
+    let header: Zeroizing<Vec<u32>> = header.iter().flatten().copied().collect::<Vec<_>>().into();
+    own_unit_count(mixed, &header)
 }
 
 /// Adds every supported mixed prefix of `units`, the validated units after it complete decoys; a
