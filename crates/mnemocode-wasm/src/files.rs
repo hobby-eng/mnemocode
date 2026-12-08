@@ -272,8 +272,13 @@ impl BackupFiles {
                 text(&root)?
             };
             let other = self.collector.other();
+            let incomplete = self.collector.incomplete();
             let items = self.collector.finish(Path::new(&root));
-            Ok(FoundBackups { items, other })
+            Ok(FoundBackups {
+                items,
+                other,
+                incomplete,
+            })
         })
     }
 }
@@ -285,6 +290,7 @@ impl BackupFiles {
 pub struct FoundBackups {
     items: Vec<Item>,
     other: usize,
+    incomplete: bool,
 }
 
 impl FoundBackups {
@@ -306,6 +312,13 @@ impl FoundBackups {
     #[wasm_bindgen(getter)]
     pub fn other(&self) -> usize {
         self.other
+    }
+
+    /// Whether the cards of the files held more codes than are read, so that a backup past them
+    /// may be missing: a page then chooses none of these as the only one (AUD-024-FUN001).
+    #[wasm_bindgen(getter)]
+    pub fn incomplete(&self) -> bool {
+        self.incomplete
     }
 
     /// What the item at `at` is, such as "Cards of a backup"; none past the last.

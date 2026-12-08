@@ -190,6 +190,13 @@ pub fn pages_in(file: &[u8]) -> Vec<Page> {
 /// such bound: none past it, read no further than a page beyond (AUD-012-SEC005).
 #[must_use]
 pub fn pages_within(file: &[u8], most_codes: usize) -> Vec<Page> {
+    pages_bounded(file, most_codes).unwrap_or_default()
+}
+
+/// [`pages_within`], none where the file keeps more than `most_codes` codes, told apart from a
+/// file of no cards: a search that stops there is not whole (AUD-024-FUN001).
+#[must_use]
+pub fn pages_bounded(file: &[u8], most_codes: usize) -> Option<Vec<Page>> {
     let mut pages = Vec::new();
     let mut codes = 0;
     let mut from = 0;
@@ -203,12 +210,12 @@ pub fn pages_within(file: &[u8], most_codes: usize) -> Vec<Page> {
         {
             codes += page.codes.len();
             if codes > most_codes {
-                return Vec::new();
+                return None;
             }
             pages.push(page);
         }
     }
-    pages
+    Some(pages)
 }
 
 /// The page that an XMP `packet` of this program's cards keeps; none for any other packet. The
@@ -546,6 +553,8 @@ mod tests {
         let file = [page.as_bytes(), page.as_bytes(), page.as_bytes()].concat();
         assert_eq!(pages_within(&file, 3 * MOST_PAGE_CODES).len(), 3);
         assert!(pages_within(&file, 3 * MOST_PAGE_CODES - 1).is_empty());
+        assert!(pages_bounded(&file, 3 * MOST_PAGE_CODES - 1).is_none());
+        assert!(pages_bounded(b"no cards", 0).is_some_and(|pages| pages.is_empty()));
         assert!(pages_within(&file, 0).is_empty());
         assert_eq!(MOST_FILE_CODES, 16 * 16 * MOST_PAGE_CODES);
     }

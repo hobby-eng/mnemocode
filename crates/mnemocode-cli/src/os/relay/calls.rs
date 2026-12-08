@@ -17,6 +17,10 @@ use super::super::signals::{self, Signal};
 use super::host::{MOST_CALL, Relay, file_kind, local, refused_kind};
 use super::wire::{In, Out, malformed};
 
+/// The most files of a folder that a worker's listing gives, past one more: as many as a folder's
+/// files that are read (AUD-024-API002).
+const MOST_LISTED: usize = mnemocode_embroidery::found::MOST_FILES;
+
 /// The worker's last call: its exit status.
 pub(super) const EXIT: u8 = 0;
 /// The worker's call that begins a new folder (target, prefix, taken): answered with the folder to
@@ -232,9 +236,13 @@ calls! { relay;
         if local(&path) { files::look_at_file(&path) } else { Err(refused()) }
     }
     /// The files of `folder` that end in one of `endings`.
-    33 files_ending(folder: PathBuf, endings: Vec<String>) -> io::Result<Vec<PathBuf>> {
+    33 files_ending(folder: PathBuf, endings: Vec<String>, most: usize) -> io::Result<Vec<PathBuf>> {
         let endings: Vec<&str> = endings.iter().map(String::as_str).collect();
-        if local(&folder) { files::files_ending(&folder, &endings) } else { Err(refused()) }
+        if local(&folder) {
+            files::files_ending(&folder, &endings, most.min(MOST_LISTED))
+        } else {
+            Err(refused())
+        }
     }
     /// The folders in `folder`.
     34 folders_in(folder: PathBuf) -> io::Result<Vec<PathBuf>> {

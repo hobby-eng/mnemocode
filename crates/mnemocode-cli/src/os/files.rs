@@ -127,11 +127,16 @@ pub(crate) fn look_at_file(path: &Path) -> io::Result<FileLook> {
 }
 
 /// The ordinary files directly in `folder` whose names end in one of `endings`, in any case, sorted
-/// by name: its subfolders and links are left out.
-pub(crate) fn files_ending(folder: &Path, endings: &[&str]) -> io::Result<Vec<PathBuf>> {
+/// by name: its subfolders and links are left out. One more than `most` ends the look, unsorted,
+/// so that the caller refuses a folder of more without a list of them all.
+pub(crate) fn files_ending(
+    folder: &Path,
+    endings: &[&str],
+    most: usize,
+) -> io::Result<Vec<PathBuf>> {
     if remote() {
         let endings = endings.iter().map(|ending| (*ending).to_owned()).collect();
-        return parent::files_ending(folder.to_path_buf(), endings);
+        return parent::files_ending(folder.to_path_buf(), endings, most);
     }
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
@@ -143,6 +148,10 @@ pub(crate) fn files_ending(folder: &Path, endings: &[&str]) -> io::Result<Vec<Pa
         });
         if named && entry.file_type()?.is_file() {
             found.push(entry.path());
+            // One more than `most` says there are more: none past it is looked for (AUD-024-API002).
+            if found.len() > most {
+                return Ok(found);
+            }
         }
     }
     found.sort();

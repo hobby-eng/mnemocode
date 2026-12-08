@@ -169,7 +169,8 @@ fn files_within(path: &Path, most: usize) -> Result<Vec<PathBuf>, InputError> {
     let mut files = Vec::new();
     let mut folders = vec![(folder, 0)];
     while let Some((folder, depth)) = folders.pop() {
-        files.extend(os::files_ending(&folder, &ENDINGS).map_err(unreadable)?);
+        let left = most - files.len();
+        files.extend(os::files_ending(&folder, &ENDINGS, left).map_err(unreadable)?);
         if files.len() > most {
             return Err(InputError::TooManyFiles(most));
         }
@@ -279,6 +280,13 @@ fn items_at(path: &Path) -> Result<(Vec<Item>, usize), InputError> {
     };
     for file in files_at(path)? {
         take_file(&mut found, &file)?;
+    }
+    // Cards past the codes that are read leave a search that is not whole: nothing is chosen
+    // from it (AUD-024-FUN001).
+    if found.incomplete() {
+        return Err(InputError::TooManyCardCodes(
+            mnemocode_cards::printed::MOST_FILE_CODES,
+        ));
     }
     let other = found.other();
     Ok((found.finish(&root), other))
