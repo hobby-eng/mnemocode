@@ -22,7 +22,7 @@ use common::CountingRandom;
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::dates::{Date, derive_shifts};
 use mnemocode::modes::Mode;
-use mnemocode::modes::seedshift::Indexes;
+use mnemocode::modes::seedshift::{self, Indexes};
 use mnemocode::sskr::split::split_backup;
 
 /// The words of the phrase looked for.
@@ -164,6 +164,12 @@ fn working_copies_of_word_indexes_are_wiped_where_they_end() {
         drop(Mode::SeedshiftLegacy.encode(&phrase, &dates));
     };
     assert_eq!(found_during(masked), 0, "Seedshift indexes");
+    // Refused after the indexes were copied, for more dates than the phrase takes: wiped too.
+    let too_many: Vec<Date> = (1..=5)
+        .map(|day| Date::new(2001, 1, day).expect("a date"))
+        .collect();
+    let refused = || assert!(seedshift::mask(&phrase, &too_many).is_err());
+    assert_eq!(found_during(refused), 0, "a refused Seedshift");
     // The shifts the dates give, the same way.
     let shifts = [2001, 1, 2, 2026, 9, 23, 2001, 1, 2, 2026, 9, 23];
     for (mark, &shift) in MARK.iter().zip(&shifts) {
