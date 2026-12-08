@@ -233,7 +233,7 @@ impl OwnPassphrases {
         let total = each.iter().flatten().map(|text| text.len()).sum();
         let mut bytes = SecretBytes::try_zeroed("the candidates' passphrases", total)
             .map_err(|_| ListError::NoMemory)?;
-        let mut spans = zeroize::Zeroizing::new(Vec::with_capacity(each.len()));
+        let mut spans = zeroize::Zeroizing::new(with_room(each.len())?);
         let mut at = 0;
         for text in each {
             let text = text.unwrap_or("");
@@ -447,7 +447,7 @@ impl CandidateList {
         // The whole list is checked, to its checksum and padding, before any secret is copied out of
         // it; then each kind goes into one owner, made where the system gives the memory
         // (AUD-019-API001).
-        let mut records = Vec::with_capacity(count);
+        let mut records = with_room(count)?;
         for _ in 0..count {
             let entropy = reader.take(entropy_length)?;
             let own = if flags & RECORD_PASSPHRASE_FLAG == 0 {
@@ -472,14 +472,31 @@ impl CandidateList {
             entropies[place * entropy_length..(place + 1) * entropy_length]
                 .copy_from_slice(entropy);
         }
-        let own: Vec<Option<&str>> = records.iter().map(|&(_, own)| own).collect();
+        let mut own = with_room(count)?;
+        own.extend(records.iter().map(|&(_, own)| own));
+        let passphrase = match passphrase {
+            Some(text) => {
+                let bytes = SecretBytes::try_copy_of("a list's passphrase", text.as_bytes())
+                    .map_err(|_| ListError::NoMemory)?;
+                Some(SecretText::from_bytes(bytes).map_err(|_| ListError::PassphraseNotUtf8)?)
+            }
+            None => None,
+        };
         Ok(Self {
             entropies,
             entropy_length,
-            passphrase: passphrase.map(|text| SecretText::copy_of("a list's passphrase", text)),
+            passphrase,
             own: OwnPassphrases::of(&own)?,
         })
     }
+}
+
+/// An empty list with room for `count` items, refused where the system does not give the memory.
+fn with_room<T>(count: usize) -> Result<Vec<T>, ListError> {
+    let mut list = Vec::new();
+    list.try_reserve_exact(count)
+        .map_err(|_| ListError::NoMemory)?;
+    Ok(list)
 }
 
 /// The bytes of a list, read from the start.
