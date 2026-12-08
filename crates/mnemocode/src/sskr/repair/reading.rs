@@ -180,12 +180,21 @@ impl MarkedReading {
             .map(|&place| candidates[place].clone().unwrap_or_default())
             .collect::<Vec<_>>()
             .into();
-        let picks = Zeroizing::new(every_pick(&lists, usize::MAX).unwrap_or_default());
-        picks
+        // Each pick numbered, the first list varying slowest, as every_pick orders them, so that
+        // no list of every pick is made (AUD-022).
+        let Some(total) = lists
             .iter()
-            .map(|values| {
-                let mut chosen: Vec<(usize, u32)> =
-                    tried.iter().copied().zip(values.iter().copied()).collect();
+            .try_fold(1_usize, |total, list| total.checked_mul(list.len()))
+        else {
+            return Vec::new();
+        };
+        (0..total)
+            .map(|mut number| {
+                let mut chosen: Vec<(usize, u32)> = vec![(0, 0); tried.len()];
+                for (at, list) in lists.iter().enumerate().rev() {
+                    chosen[at] = (tried[at], list[number % list.len()]);
+                    number /= list.len();
+                }
                 let reading = self.with_values(&chosen);
                 chosen.iter_mut().for_each(|(_, value)| value.zeroize());
                 reading

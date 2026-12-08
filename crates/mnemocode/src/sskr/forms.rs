@@ -269,7 +269,7 @@ impl ShareFormat {
             Self::Colors | Self::ColorsUnicode => Mixed::Colors,
         };
         let units = mixed.unpack(&mix(&share.transport(), mixed.version()));
-        SecretText::copy_of("a share's text", &self.units_text(&units))
+        SecretText::take("a share's text", self.units_text(&units))
     }
 
     /// The text of `units` as this mixed form writes them.
@@ -332,8 +332,9 @@ impl Mixed {
         }
     }
 
-    /// The units that hold `bytes`, the last filled with zero bits.
-    pub(crate) fn unpack(self, bytes: &[u8]) -> Vec<u32> {
+    /// The units that hold `bytes`, the last filled with zero bits, in a wiping owner made at their
+    /// full size (AUD-022).
+    pub(crate) fn unpack(self, bytes: &[u8]) -> Zeroizing<Vec<u32>> {
         match self {
             Self::Colors => bytes
                 .chunks(RGB_BYTES)
@@ -342,9 +343,10 @@ impl Mixed {
                         (value << 8) | u32::from(color.get(at).copied().unwrap_or(0))
                     })
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             Self::Words => {
-                let mut indexes = Vec::new();
+                let mut indexes = Zeroizing::new(Vec::with_capacity(self.unit_count(bytes.len())));
                 let (mut buffer, mut bits) = (0_u32, 0_usize);
                 for &byte in bytes {
                     buffer = (buffer << 8) | u32::from(byte);
@@ -363,19 +365,20 @@ impl Mixed {
         }
     }
 
-    /// The whole bytes that `units` hold, and the bits left over after them with their count.
-    pub(crate) fn pack(self, units: &[u32]) -> (Vec<u8>, u32, usize) {
+    /// The whole bytes that `units` hold, in a wiping owner made at their full size, and the bits
+    /// left over after them with their count.
+    pub(crate) fn pack(self, units: &[u32]) -> (Zeroizing<Vec<u8>>, u32, usize) {
         match self {
             Self::Colors => {
                 // Three bytes a colour, at their room.
-                let mut bytes = Vec::with_capacity(units.len() * 3);
+                let mut bytes = Zeroizing::new(Vec::with_capacity(units.len() * 3));
                 for color in units {
                     bytes.extend_from_slice(&color.to_be_bytes()[1..]);
                 }
                 (bytes, 0, 0)
             }
             Self::Words => {
-                let mut bytes = Vec::with_capacity(units.len() * INDEX_BITS / 8);
+                let mut bytes = Zeroizing::new(Vec::with_capacity(units.len() * INDEX_BITS / 8));
                 let (mut buffer, mut bits) = (0_u32, 0_usize);
                 for &index in units {
                     buffer = (buffer << INDEX_BITS) | index;
@@ -422,7 +425,7 @@ fn mix(transport: &[u8], version: u8) -> SecretBytes {
 fn mixed_share(mixed: Mixed, units: &[u32]) -> Result<Share, TransportError> {
     let refused = TransportError::Mixed(mixed.refusal());
     // The share's bytes, unmasked and as sent, are wiped on every way out.
-    let bytes = Zeroizing::new(mixed.pack(units).0);
+    let bytes = mixed.pack(units).0;
     let own = if bytes.len() >= CRC32_BYTES + SHARE_HEADER_BYTES {
         let length = bytes[CRC32_BYTES + 1] ^ share_mask(&bytes[..CRC32_BYTES], 1);
         mixed
@@ -432,7 +435,6 @@ fn mixed_share(mixed: Mixed, units: &[u32]) -> Result<Share, TransportError> {
         units.len()
     };
     let (bytes, leftover, _) = mixed.pack(&units[..own]);
-    let bytes = Zeroizing::new(bytes);
     if bytes.len() < CRC32_BYTES {
         return Err(refused);
     }

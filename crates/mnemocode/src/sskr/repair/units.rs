@@ -4,6 +4,8 @@
 //! layouts and, for the mixed forms, their header and length), each affine over GF(2) in the unit
 //! values.
 
+use zeroize::{Zeroize, Zeroizing};
+
 use super::super::bytewords::{BYTEWORDS, byte_of};
 use super::super::forms::{Mixed, SHARE_HEADER_BYTES, ShareFormat, share_mask, share_word_index};
 use super::super::gf2::{Bits, bit_fields};
@@ -236,8 +238,13 @@ impl Structure {
 
     /// The residual and the payload at `values`, one for each unit.
     pub(crate) fn evaluate(&self, values: &[u32]) -> (Bits, SecretBytes) {
+        // The share's bytes and fields, wiped where they end (AUD-022).
         let Some(mixed) = self.mixed else {
-            let bytes: Vec<u8> = values.iter().map(|&value| (value & 0xff) as u8).collect();
+            let bytes: Zeroizing<Vec<u8>> = values
+                .iter()
+                .map(|&value| (value & 0xff) as u8)
+                .collect::<Vec<_>>()
+                .into();
             let end = bytes.len() - CRC32_BYTES;
             let recorded = checksum_at(&bytes, end).unwrap_or(0);
             return self.layout.evaluate(&bytes[..end], recorded, &[]);
@@ -246,18 +253,21 @@ impl Structure {
         let cbor_length = self.layout.length();
         let end = mixed_end(self.layout);
         let checksum = &bytes[..CRC32_BYTES];
-        let body: Vec<u8> = (0..SHARE_HEADER_BYTES + cbor_length)
+        let body: Zeroizing<Vec<u8>> = (0..SHARE_HEADER_BYTES + cbor_length)
             .map(|index| bytes[CRC32_BYTES + index] ^ share_mask(checksum, index))
-            .collect();
-        let mut fields = vec![
-            (u64::from(body[0] ^ mixed.version()), 8),
-            (u64::from(body[1]) ^ cbor_length as u64, 8),
-        ];
+            .collect::<Vec<_>>()
+            .into();
+        let mut fields = Vec::with_capacity(3 + bytes.len().saturating_sub(end));
+        fields.push((u64::from(body[0] ^ mixed.version()), 8));
+        fields.push((u64::from(body[1]) ^ cbor_length as u64, 8));
         fields.extend(bytes[end..].iter().map(|&byte| (u64::from(byte), 8)));
         fields.push((u64::from(leftover), leftover_bits));
         let recorded = checksum_at(&bytes, 0).unwrap_or(0);
-        self.layout
-            .evaluate(&body[SHARE_HEADER_BYTES..], recorded, &fields)
+        let evaluated = self
+            .layout
+            .evaluate(&body[SHARE_HEADER_BYTES..], recorded, &fields);
+        fields.iter_mut().for_each(|(value, _)| value.zeroize());
+        evaluated
     }
 }
 

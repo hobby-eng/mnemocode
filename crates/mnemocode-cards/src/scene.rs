@@ -163,7 +163,7 @@ pub fn ellipse_path(x: f64, y: f64, x_scale: f64, y_scale: f64) -> Path {
 }
 
 /// An image on a page: the pixels, or a whole JPEG file.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub enum Pixels {
     /// Three RGB bytes per pixel, rows from the top, and an opacity byte per pixel if any is not 255.
     Rgb {
@@ -176,8 +176,15 @@ pub enum Pixels {
     Jpeg(&'static [u8]),
 }
 
+/// Redacted: artwork recoloured for a card shows its code (AUD-022-SEC002).
+impl fmt::Debug for Pixels {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        redacted(f, "pixels")
+    }
+}
+
 /// An image, shared by the pages that draw it.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct Picture {
     /// Its width in pixels.
     pub width: u32,
@@ -185,6 +192,17 @@ pub struct Picture {
     pub height: u32,
     /// Its pixels.
     pub pixels: Pixels,
+}
+
+/// Its size only: its pixels are redacted (AUD-022-SEC002).
+impl fmt::Debug for Picture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Picture")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("pixels", &self.pixels)
+            .finish()
+    }
 }
 
 /// Its pixels wiped when the last page lets it go: artwork recoloured for a card shows its colour
@@ -731,6 +749,25 @@ pub fn centred_run_start(span: f64, count: usize, size: f64, gap: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture shows its size, never its pixels, which can carry a card's code (AUD-022-SEC002).
+    #[test]
+    fn a_picture_is_printed_without_its_pixels() {
+        let picture = Picture {
+            width: 1,
+            height: 1,
+            pixels: Pixels::Rgb {
+                data: vec![0x8b, 0x0c, 0x06],
+                alpha: None,
+            },
+        };
+        let shown = format!("{picture:?}");
+        assert!(
+            shown.contains("width: 1") && shown.contains("redacted"),
+            "{shown}"
+        );
+        assert!(!shown.contains("139"), "{shown}");
+    }
 
     #[test]
     fn the_bundled_font_reads() {

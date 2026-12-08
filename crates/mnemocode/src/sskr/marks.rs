@@ -254,6 +254,8 @@ fn add_unit_model(models: &mut Vec<UnitModel>, units: ReadingUnits, prefixes: bo
             bits.truncate(count);
         }
         if let Some(candidates) = &mut prefix.candidates {
+            // The lists cut off own their values: wiped before they go (AUD-022).
+            candidates[count..].iter_mut().for_each(Zeroize::zeroize);
             candidates.truncate(count);
         }
         prefix.decoys = count < length;

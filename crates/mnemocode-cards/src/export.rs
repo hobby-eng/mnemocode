@@ -25,6 +25,7 @@ use mnemocode::sskr::forms::ShareFormat;
 use mnemocode::sskr::set::{SetError, read_set};
 #[cfg(feature = "sskr")]
 use mnemocode::sskr::share::{Share, TransportError};
+use zeroize::Zeroizing;
 
 #[cfg(feature = "sskr")]
 use crate::content::{CardCodes, SskrLayout};
@@ -495,13 +496,40 @@ pub fn write_pdf<E: From<PdfError>, W: Write>(
     Ok(pdf.finish(font)?)
 }
 
-/// The PDF of `pages` in memory, as [`write_pdf`] writes it: for what fits there.
+/// The PDF of `pages` in memory, as [`write_pdf`] writes it: for what fits there. Written into a
+/// buffer that wipes what it held, its old room too when it grows, so that a refusal part way
+/// leaves no page of codes behind (AUD-022-SEC001).
 pub fn pdf_of<E: From<PdfError>>(
     font: &UiFont,
     pages: impl IntoIterator<Item = Result<Page, E>>,
 ) -> Result<SecretBytes, E> {
-    let file = write_pdf(font, pages, Vec::new())?;
-    Ok(SecretBytes::large("a card document", file))
+    let mut file = write_pdf(font, pages, WipingBuffer::default())?;
+    Ok(SecretBytes::large(
+        "a card document",
+        std::mem::take(&mut *file.0),
+    ))
+}
+
+/// Bytes written into a buffer that wipes them: when it grows, the room it leaves is wiped.
+#[derive(Default)]
+struct WipingBuffer(Zeroizing<Vec<u8>>);
+
+impl Write for WipingBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let needed = self.0.len().saturating_add(bytes.len());
+        if needed > self.0.capacity() {
+            let mut larger = Zeroizing::new(Vec::with_capacity(needed.max(self.0.capacity() * 2)));
+            larger.extend_from_slice(&self.0);
+            // The smaller one is wiped as it is dropped.
+            self.0 = larger;
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The designs of a preview.
@@ -959,5 +987,21 @@ impl ShareCardSet {
             .and_then(|set| set.render_share(drawing, random, 0))
             .map(|_| ())
             .map_err(|refusal| ExportError::NotPrintable(refusal.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The buffer of an in-memory PDF keeps every byte as it grows, from a room of none.
+    #[test]
+    fn the_wiping_buffer_keeps_what_is_written_as_it_grows() {
+        let mut buffer = WipingBuffer::default();
+        for chunk in [&b"%PDF-1.7\n"[..], &[0x24; 100], b"%%EOF"] {
+            buffer.write_all(chunk).unwrap();
+        }
+        assert_eq!(buffer.0.len(), 114);
+        assert!(buffer.0.starts_with(b"%PDF-1.7\n") && buffer.0.ends_with(b"%%EOF"));
     }
 }
