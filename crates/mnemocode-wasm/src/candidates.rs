@@ -90,8 +90,8 @@ impl SessionIdentity {
         after_secret(|| {
             let key = self.key()?;
             GATE.with_borrow_mut(|gate| gate.decrypt(file, Opener::Identity(key)))
-                .map(|list| list.to_vec())
                 .map_err(|refusal| refused(&refusal))
+                .and_then(|list| handed(&list))
         })
     }
 
@@ -107,9 +107,19 @@ pub fn decrypt_with_passphrase(file: &[u8], passphrase: JsValue) -> Result<Vec<u
     after_secret(|| {
         let passphrase = text(&passphrase)?;
         GATE.with_borrow_mut(|gate| gate.decrypt(file, Opener::Passphrase(&passphrase)))
-            .map(|list| list.to_vec())
             .map_err(|refusal| refused(&refusal))
+            .and_then(|list| handed(&list))
     })
+}
+
+/// The opened `list` copied for the page, refused where the browser does not give the memory
+/// (AUD-020-API001).
+fn handed(list: &[u8]) -> Result<Vec<u8>, JsValue> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(list.len())
+        .map_err(|_| refused(&admission::FileRefusal::NoMemory))?;
+    copy.extend_from_slice(list);
+    Ok(copy)
 }
 
 /// The file of `list` protected as `kind` says: "key" encrypts it to the Scanner's recipient in

@@ -7,7 +7,7 @@ use std::fmt;
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::bip39::phrase::english_tokens;
+use crate::bip39::phrase::{PhraseError, english_tokens};
 use crate::bip39::sizes::{
     DICTIONARY_SIZE, INDEX_BITS, checksum_bits, entropy_bytes, is_word_count,
     word_counts_less_one_text, word_counts_text,
@@ -334,16 +334,23 @@ pub fn unknown_places_of(places: &[Indexes]) -> Vec<usize> {
 }
 
 /// Where a missing-word candidate holds its inserted word, from 0: the first place of a run of
-/// equal words, as the search counts it.
-pub fn inserted_place(written: &[u16], words: &[u16]) -> usize {
+/// equal words, as the search counts it. None where `words` is not `written` with one word put in
+/// (AUD-020-API002).
+pub fn inserted_place(written: &[u16], words: &[u16]) -> Option<usize> {
+    if words.len() != written.len().checked_add(1)? {
+        return None;
+    }
     let mut place = 0;
     while place < written.len() && words[place] == written[place] {
         place += 1;
     }
+    if words[place + 1..] != written[place..] {
+        return None;
+    }
     while place > 0 && words[place - 1] == words[place] {
         place -= 1;
     }
-    place
+    Some(place)
 }
 
 /// The bits of `words` from the first, filling `packed`: the entropy, then what is left of the
@@ -365,13 +372,27 @@ fn pack_words(words: &[u16], packed: &mut [u8; LONGEST_PACKED]) {
     }
 }
 
-/// The BIP39 entropy that `words`, a phrase's indexes, carry, without their checksum bits.
-pub fn entropy_of_words(words: &[u16]) -> SecretBytes {
+/// The BIP39 entropy that `words`, a phrase's indexes, carry, without their checksum bits; refused
+/// for a count no phrase has and an index past the list (AUD-020-API002).
+///
+/// # Errors
+///
+/// [`PhraseError::WordCount`] and [`PhraseError::NotWordNumber`].
+pub fn entropy_of_words(words: &[u16]) -> Result<SecretBytes, PhraseError> {
+    if !is_word_count(words.len()) {
+        return Err(PhraseError::WordCount);
+    }
+    if words
+        .iter()
+        .any(|&word| usize::from(word) >= DICTIONARY_SIZE)
+    {
+        return Err(PhraseError::NotWordNumber);
+    }
     let mut packed = [0_u8; LONGEST_PACKED];
     pack_words(words, &mut packed);
     let entropy = SecretBytes::copy_of("a phrase's entropy", &packed[..entropy_bytes(words.len())]);
     packed.zeroize();
-    entropy
+    Ok(entropy)
 }
 
 /// Whether the last bits of the last word of `words`, a phrase's indexes, are the BIP39 checksum of
@@ -581,8 +602,22 @@ mod tests {
         wrong[11] = 2;
         assert!(!checksum_fits(&wrong));
         let phrase = Phrase::parse(TWELVE).unwrap();
-        assert_eq!(&*entropy_of_words(&words), &*phrase.entropy().unwrap());
+        assert_eq!(
+            &*entropy_of_words(&words).unwrap(),
+            &*phrase.entropy().unwrap()
+        );
         assert_eq!(last_word_checksum_bits(&words), "0011");
+        // A count no phrase has, and an index past the list (AUD-020-API002).
+        assert_eq!(
+            entropy_of_words(&words[..11]).err(),
+            Some(PhraseError::WordCount)
+        );
+        let mut past = words.clone();
+        past[0] = 2048;
+        assert_eq!(
+            entropy_of_words(&past).err(),
+            Some(PhraseError::NotWordNumber)
+        );
     }
 
     #[test]
@@ -645,8 +680,13 @@ mod tests {
 
     #[test]
     fn an_inserted_word_is_at_the_first_of_its_run() {
-        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 2, 3]), 1);
-        assert_eq!(inserted_place(&[1, 2, 3], &[9, 1, 2, 3]), 0);
-        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 3, 9]), 3);
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 2, 3]), Some(1));
+        assert_eq!(inserted_place(&[1, 2, 3], &[9, 1, 2, 3]), Some(0));
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 3, 9]), Some(3));
+        // Words that are not the written ones with one put in (AUD-020-API002).
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 3]), None);
+        assert_eq!(inserted_place(&[1, 2, 3], &[1]), None);
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 9, 9, 3]), None);
+        assert_eq!(inserted_place(&[], &[]), None);
     }
 }

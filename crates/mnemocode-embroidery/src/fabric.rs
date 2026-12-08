@@ -265,13 +265,17 @@ pub fn centimetres(stitches: usize, count: u64) -> f64 {
 ///
 /// # Errors
 ///
-/// [`PictureError::NarrowerThanPattern`], or [`PictureError::TooTall`] where no width is left.
+/// [`PictureError::NarrowerThanPattern`], [`PictureError::NotAPicture`] for no pixels down, or
+/// [`PictureError::TooTall`] where no width is left.
 pub fn widths(size: (usize, usize)) -> Result<WholeRange, PictureError> {
     if size.0 < MIN_WIDTH {
         return Err(PictureError::NarrowerThanPattern { needed: MIN_WIDTH });
     }
+    if size.1 == 0 {
+        return Err(PictureError::NotAPicture);
+    }
     let mut most = MAX_WIDTH.min(size.0);
-    while most >= MIN_WIDTH && height_of(size, most) > MAX_HEIGHT {
+    while most >= MIN_WIDTH && height_of(size, most).is_none_or(|down| down > MAX_HEIGHT) {
         most -= 1;
     }
     if most < MIN_WIDTH {
@@ -283,9 +287,18 @@ pub fn widths(size: (usize, usize)) -> Result<WholeRange, PictureError> {
 /// The centimetres that `widths` take on fabric of `count`, least and most, to a millimetre: the
 /// least and the most width a person can type that [`typed_width`] takes (AUD-007-FUN002). None
 /// where no millimetre gives a width within them, as for a few stitches on fine linen: a front end
-/// then asks for stitches only.
+/// then asks for stitches only, and where `count` is none or `widths` are no pattern's
+/// (AUD-020-API002).
 #[must_use]
 pub fn centimetre_range(widths: WholeRange, count: u64) -> Option<(f64, f64)> {
+    let patterns = MIN_WIDTH as u64..=MAX_WIDTH as u64;
+    if count == 0
+        || widths.min > widths.max
+        || !patterns.contains(&widths.min)
+        || !patterns.contains(&widths.max)
+    {
+        return None;
+    }
     let taken = |mm: i64| mm > 0 && typed_width(mm as f64 / 10.0, widths, count).is_some();
     let low = (centimetres(widths.min as usize, count) * 10.0).floor() as i64 - 1;
     let high = (centimetres(widths.max as usize, count) * 10.0).ceil() as i64 + 1;
@@ -336,7 +349,7 @@ pub fn offered_sizes(size: (usize, usize), fabric: Fabric) -> Vec<OfferedSize> {
             Some(OfferedSize {
                 format,
                 across,
-                down: height_of(size, across),
+                down: height_of(size, across)?,
             })
         })
         .collect();
@@ -373,7 +386,7 @@ pub fn width_in(size: (usize, usize), format: Format, count: u64) -> Option<usiz
 fn width_within(size: (usize, usize), (width, height): (f64, f64), count: u64) -> Option<usize> {
     let most_down = stitches_in(height, count).min(MAX_HEIGHT);
     let mut across = stitches_in(width, count).min(MAX_WIDTH).min(size.0);
-    while across >= MIN_WIDTH && height_of(size, across) > most_down {
+    while across >= MIN_WIDTH && height_of(size, across).is_none_or(|down| down > most_down) {
         across -= 1;
     }
     (across >= MIN_WIDTH).then_some(across)
@@ -427,7 +440,13 @@ mod tests {
         assert_eq!(width_in((1000, 1414), A4, 14), Some(104));
         // A wide picture turns the sheet: 152 across, 101 down.
         assert_eq!(width_in((3000, 2000), A4, 14), Some(152));
-        assert_eq!(height_of((3000, 2000), 152), 101);
+        assert_eq!(height_of((3000, 2000), 152), Some(101));
+        // Nothing across or down, and a height past any count (AUD-020-API002).
+        assert_eq!(height_of((0, 2000), 152), None);
+        assert_eq!(height_of((3000, 0), 152), None);
+        assert_eq!(height_of((3000, 2000), 0), None);
+        assert_eq!(height_of((1, usize::MAX), 2), None);
+        assert_eq!(widths((3000, 0)), Err(PictureError::NotAPicture));
         // A very long picture holds fewer across than the short side.
         assert_eq!(width_in((1000, 3000), A4, 14), Some(50));
         // Finer fabric, more stitches.
@@ -543,6 +562,11 @@ mod tests {
             Some((7.3, 7.4))
         );
         assert_eq!(centimetre_range(WholeRange::new(40, 40), 36), None);
+        // No fabric, and widths no pattern has (AUD-020-API002).
+        assert_eq!(centimetre_range(WholeRange::new(40, 80), 0), None);
+        assert_eq!(centimetre_range(WholeRange::new(80, 40), 14), None);
+        assert_eq!(centimetre_range(WholeRange::new(0, 40), 14), None);
+        assert_eq!(centimetre_range(WholeRange::new(40, u64::MAX), 14), None);
     }
 
     #[test]
@@ -560,7 +584,7 @@ mod tests {
                 let Some(across) = width_in(size, *format, count) else {
                     continue;
                 };
-                let sheet = sheet_for(across, height_of(size, across), count);
+                let sheet = sheet_for(across, height_of(size, across).unwrap(), count);
                 assert!(
                     sheet.width.min(sheet.height) <= format.short,
                     "{} {size:?} {count}: {sheet:?}",

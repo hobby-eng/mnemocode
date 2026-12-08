@@ -366,9 +366,9 @@ impl WordCandidateSearch {
     fn places_of(&self, words: &[u16]) -> Vec<usize> {
         match &self.search {
             WordSearch::UnknownWords(..) => self.unknown_places(),
-            WordSearch::MissingWord(written) => {
-                vec![inserted_place(written.as_slice(), words)]
-            }
+            WordSearch::MissingWord(written) => inserted_place(written.as_slice(), words)
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -405,7 +405,7 @@ impl WordCandidateSearch {
             .warning
             .or(answer.as_ref().and_then(|answer| answer.warning));
         if let Some(list) = &mut self.entropies {
-            list.push_entropy(&entropy_of_words(words))?;
+            list.push_entropy(&entropy_of_words(words)?)?;
         }
         if self.count <= self.max_shown || matched {
             let places = self.places_of(words);
