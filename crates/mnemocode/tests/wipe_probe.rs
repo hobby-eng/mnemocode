@@ -299,6 +299,14 @@ fn dates_of_patterns_and_words_of_places(phrase: &Phrase) {
     let searched =
         || assert!(decoding_sample(Mode::Seedshift, &answer, WORDS).expect("a search") > 0);
     assert_eq!(found_during(searched), 0, "a date search");
+    // The complete dates typed beside a pattern, as they are read.
+    let month_and_day = |month: usize, day: usize| month + (day << 8);
+    mark(&[2004, month_and_day(3, 2), 2007, month_and_day(6, 5)]);
+    let typed = || {
+        let line = "02-03-2004 05-06-2007 0?-01-2005";
+        drop(DatesAnswer::parse(line, Some(WORDS), true).expect("dates"));
+    };
+    assert_eq!(found_during(typed), 0, "the typed dates");
     // The words of a place as typed, and refused at a later one.
     let indexes: Vec<usize> = (0..6)
         .map(|place| phrase.index(place).expect("a word"))

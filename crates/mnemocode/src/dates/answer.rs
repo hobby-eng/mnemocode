@@ -156,8 +156,9 @@ impl DatesAnswer {
             0
         };
         check_counts(typed.len(), forgotten, words)?;
-        let mut known = Vec::new();
-        let mut found = Vec::new();
+        // The typed dates are wiped where they end, made to their count (AUD-018 review).
+        let mut known = zeroize::Zeroizing::new(Vec::with_capacity(typed.len()));
+        let mut found = Vec::with_capacity(forgotten);
         let mut incomplete_places = Vec::new();
         for (index, text) in typed.into_iter().enumerate() {
             let place = index + 1;

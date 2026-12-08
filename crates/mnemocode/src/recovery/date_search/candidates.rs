@@ -228,7 +228,7 @@ impl EarlierShifts {
                 year += DICTIONARY_SIZE as u16;
             }
         }
-        stands.sort_by_key(|stand| stand.date);
+        stands.sort_unstable_by_key(|stand| stand.date);
         stands
     }
 
