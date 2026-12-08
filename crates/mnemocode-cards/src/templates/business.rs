@@ -277,6 +277,13 @@ const fn physical_style(style: BusinessStyle, index: usize) -> PhysicalStyle {
     }
 }
 
+/// The design that card `index` of `style` shows when the designs start at `offset`: each taken
+/// round the designs first, so that no offset overflows (AUD-022-API002).
+const fn design_at(style: BusinessStyle, index: usize, offset: usize) -> PhysicalStyle {
+    let designs = PhysicalStyle::ALL.len();
+    physical_style(style, index % designs + offset % designs)
+}
+
 /// The theme of a sheet of `style`: the design's own, or the mixed sheet's.
 const fn study_theme_of(style: BusinessStyle) -> StudyTheme {
     match style {
@@ -456,7 +463,7 @@ struct Context<'a> {
 impl Context<'_> {
     /// The design that card `index` shows.
     const fn design_of(&self, index: usize) -> PhysicalStyle {
-        physical_style(self.style, index + self.offset)
+        design_at(self.style, index, self.offset)
     }
 
     /// The ink of a field of card `index`.
@@ -641,4 +648,23 @@ pub(super) fn render_business_cards(
             .map_err(|error| SheetError::Design(Box::new(error)))
     })?;
     Ok(page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The designs taken in turn from an offset, the largest too (AUD-022-API002).
+    #[test]
+    fn an_offset_starts_the_mixed_designs_without_overflow() {
+        let all = PhysicalStyle::ALL;
+        assert_eq!(design_at(BusinessStyle::Mixed, 1, 2), all[3]);
+        let largest = usize::MAX % all.len();
+        assert_eq!(
+            design_at(BusinessStyle::Mixed, usize::MAX, usize::MAX),
+            all[(2 * largest) % all.len()]
+        );
+        let it = BusinessStyle::Physical(PhysicalStyle::It);
+        assert_eq!(design_at(it, usize::MAX, usize::MAX), PhysicalStyle::It);
+    }
 }

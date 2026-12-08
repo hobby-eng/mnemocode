@@ -12,7 +12,7 @@ use mnemocode::secret::{SecretBytes, SecretText};
 use mnemocode_cards::pdf::{self, PdfError};
 use mnemocode_cards::scene::{MM, MmRect, Page, Path, Rgb, Segment, UiFont, rgb};
 
-use crate::fabric::{Fabric, Sheet, sheet_for};
+use crate::fabric::{AIDA_COUNTS, Fabric, LINEN_COUNTS, Sheet, sheet_for};
 use crate::hide::Hidden;
 use crate::legend::{self, SYMBOLS};
 use crate::pattern::Pattern;
@@ -68,12 +68,24 @@ const PLAIN_ACCENT: Rgb = rgb(0.24, 0.33, 0.42);
 pub enum ChartError {
     /// The PDF could not be written.
     Pdf(PdfError),
+    /// The fabric is none a pattern is given for ([`Fabric::offered`]), such as Aida of no
+    /// stitches, whose sheet would have no size.
+    Fabric(Fabric),
 }
 
 impl fmt::Display for ChartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Pdf(error) => error.fmt(f),
+            Self::Fabric(fabric) => write!(
+                f,
+                "No pattern is made for {}: Aida takes {} to {} stitches an inch, linen {} to {} threads.",
+                fabric.name(),
+                AIDA_COUNTS.min,
+                AIDA_COUNTS.max,
+                LINEN_COUNTS.min,
+                LINEN_COUNTS.max
+            ),
         }
     }
 }
@@ -84,6 +96,7 @@ impl Refusal for ChartError {
     fn code(&self) -> &'static str {
         match self {
             Self::Pdf(error) => error.code(),
+            Self::Fabric(_) => "embroidery.chart.fabric-not-offered",
         }
     }
 }
@@ -92,12 +105,16 @@ impl Refusal for ChartError {
 ///
 /// # Errors
 ///
-/// [`ChartError::Pdf`] where the PDF writer refuses (`export.pdf-documents.*`).
+/// [`ChartError::Pdf`] where the writer refuses, [`ChartError::Fabric`] for a fabric not offered.
 pub fn chart(hidden: &Hidden, fabric: Fabric) -> Result<SecretBytes, ChartError> {
+    if !fabric.offered() {
+        return Err(ChartError::Fabric(fabric));
+    }
     let font = UiFont::load();
     let pattern = hidden.pattern();
     let accent = accent(pattern);
-    let sheet = sheet_for(pattern.width(), pattern.height(), fabric.count());
+    let sheet = sheet_for(pattern.width(), pattern.height(), fabric.count())
+        .ok_or(ChartError::Fabric(fabric))?;
     let pages = [
         cover::page(pattern, &font, fabric, accent),
         key_page(hidden, &font, fabric, accent),
@@ -262,8 +279,13 @@ fn key_page(hidden: &Hidden, font: &UiFont, fabric: Fabric, accent: Rgb) -> Page
     );
     page.line(from, to, accent, 0.5, 1.0);
     let shade = tint(accent, 0.07);
-    let per_skein =
-        STITCHES_PER_SKEIN * fabric.count() * SKEIN_STRANDS / (SKEIN_COUNT * fabric.strands());
+    // At least one, and without overflow: the public type admits a fabric of no stitches, or of
+    // more than any, which would divide by nothing (AUD-019-API002).
+    let per_skein = (STITCHES_PER_SKEIN
+        .saturating_mul(fabric.count())
+        .saturating_mul(SKEIN_STRANDS)
+        / (SKEIN_COUNT * fabric.strands()))
+    .max(1);
     for (i, (row, thread)) in rows.iter().zip(hidden.row_threads()).enumerate() {
         let top = ROWS_TOP + pitch * i as f64;
         if i % 2 == 1 {
@@ -489,6 +511,15 @@ mod tests {
         let pdf = chart(&hidden, crate::fabric::DEFAULT_FABRIC).unwrap();
         let line = legend::line(hidden.rows()).unwrap();
         assert_eq!(legend_of_pdf(&pdf).unwrap().as_str(), line.as_str());
+        // A fabric of no stitches, which the public type admits, is refused: its sheet would have no
+        // size (AUD-019-API002).
+        for fabric in [
+            crate::fabric::Fabric::Aida(0),
+            crate::fabric::Fabric::LinenOverOne(41),
+        ] {
+            let refused = chart(&hidden, fabric).map(|_| ()).unwrap_err();
+            assert_eq!(refused.code(), "embroidery.chart.fabric-not-offered");
+        }
         assert!(legend_of_pdf(b"%PDF-1.7 nothing").is_none());
     }
 

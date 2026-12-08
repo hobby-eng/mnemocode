@@ -44,7 +44,8 @@ const LENGTH_BYTES: usize = 2;
 /// The CRC-32 at the end of the content.
 const CRC_BYTES: usize = 4;
 
-/// The length Padmé pads `length` to: at most 12 % more, leaking O(log log) bits of it.
+/// The length Padmé pads `length` to: at most 12 % more, leaking O(log log) bits of it;
+/// `usize::MAX` for a length so near it that the padded one would not fit (AUD-019-API002).
 pub const fn padme_length(length: usize) -> usize {
     if length < 2 {
         return length;
@@ -52,7 +53,10 @@ pub const fn padme_length(length: usize) -> usize {
     let exponent = usize::BITS - 1 - length.leading_zeros();
     let exponent_bits = u32::BITS - 1 - exponent.leading_zeros() + 1;
     let step = 1_usize << (exponent - exponent_bits);
-    length.div_ceil(step) * step
+    match length.div_ceil(step).checked_mul(step) {
+        Some(padded) => padded,
+        None => usize::MAX,
+    }
 }
 
 /// The largest list: every candidate at the longest entropy with the longest passphrase.
@@ -543,6 +547,8 @@ mod tests {
         assert_eq!(padme_length(100), 104);
         assert_eq!(padme_length(1000), 1024);
         assert_eq!(padme_length(1025), 1088);
+        // Near the largest length the padded one would not fit: the largest, not an overflow.
+        assert_eq!(padme_length(usize::MAX - 1), usize::MAX);
     }
 
     #[test]

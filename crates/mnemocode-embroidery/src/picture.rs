@@ -193,7 +193,8 @@ pub fn grid(file: &[u8], width: usize) -> Result<Grid, PictureError> {
     if source_width < width {
         return Err(PictureError::NarrowerThanPattern { needed: width });
     }
-    let height = height_of((source_width, source_height), width);
+    let height =
+        height_of((source_width, source_height), width).ok_or(PictureError::NotAPicture)?;
     if height > MAX_HEIGHT {
         return Err(PictureError::TooTall);
     }
@@ -233,10 +234,18 @@ pub fn upright_size(file: &[u8]) -> Result<(usize, usize), PictureError> {
 }
 
 /// The stitches down a pattern `width` stitches across of a picture of `size` upright pixels, as
-/// [`grid`] makes it: the picture's shape kept, at least one.
+/// [`grid`] makes it: the picture's shape kept, at least one. None for a size or width of nothing,
+/// and a height past any count (AUD-020-API002).
 #[must_use]
-pub fn height_of((source_width, source_height): (usize, usize), width: usize) -> usize {
-    ((source_height * width + source_width / 2) / source_width.max(1)).max(1)
+pub fn height_of((source_width, source_height): (usize, usize), width: usize) -> Option<usize> {
+    if source_width == 0 || source_height == 0 || width == 0 {
+        return None;
+    }
+    let wide = |value: usize| u128::try_from(value).ok();
+    let scaled = wide(source_height)? * wide(width)? + wide(source_width / 2)?;
+    usize::try_from(scaled / wide(source_width)?)
+        .ok()
+        .map(|height| height.max(1))
 }
 
 /// The pixels of `file`, by the form its first bytes name.

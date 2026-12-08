@@ -304,12 +304,14 @@ pub struct WordCandidateSearch {
 
 impl WordCandidateSearch {
     /// The search of `search`, each candidate compared with `wallet`, if any; refused for more
-    /// combinations than a search takes and a count that is no whole number of 0 or more.
+    /// combinations than a search takes, a count that is no whole number of 0 or more, and a search
+    /// that no reader makes ([`PlaceError::NotASearch`]).
     pub fn new(
         search: WordSearch,
         wallet: Option<Rc<WalletCheck>>,
         limits: WordLimits,
     ) -> Result<Self, WordSearchError> {
+        search.check().map_err(WordSearchError::Place)?;
         check_searchable(search.combinations(), NARROW_WORD_SEARCH)
             .map_err(WordSearchError::Place)?;
         let max_shown = kept_count(limits.max_shown, MAX_SHOWN_CANDIDATES, "maxShown", 0)
@@ -364,9 +366,9 @@ impl WordCandidateSearch {
     fn places_of(&self, words: &[u16]) -> Vec<usize> {
         match &self.search {
             WordSearch::UnknownWords(..) => self.unknown_places(),
-            WordSearch::MissingWord(written) => {
-                vec![inserted_place(written.as_slice(), words)]
-            }
+            WordSearch::MissingWord(written) => inserted_place(written.as_slice(), words)
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -403,7 +405,7 @@ impl WordCandidateSearch {
             .warning
             .or(answer.as_ref().and_then(|answer| answer.warning));
         if let Some(list) = &mut self.entropies {
-            list.push_entropy(&entropy_of_words(words))?;
+            list.push_entropy(&entropy_of_words(words)?)?;
         }
         if self.count <= self.max_shown || matched {
             let places = self.places_of(words);
@@ -597,5 +599,43 @@ mod tests {
         let found = search.count;
         assert!(found > 0 && count > 0);
         assert_eq!(search.shown[0].places.len(), 1);
+    }
+
+    /// A search built by hand that its readers would not make is refused before it runs: a place
+    /// without a word, a word number past the list, a mark past the places, places of no phrase's
+    /// length (AUD-019-API002).
+    #[test]
+    fn a_search_its_readers_would_not_make_is_refused() {
+        let places = |place: Vec<u16>| {
+            let mut all = vec![Indexes::new(vec![1]); 12];
+            all[3] = Indexes::new(place);
+            all
+        };
+        for search in [
+            WordSearch::UnknownWords(places(Vec::new()), vec![3]),
+            WordSearch::UnknownWords(places(vec![2048]), vec![3]),
+            WordSearch::UnknownWords(places(vec![1, 2]), vec![12]),
+            WordSearch::UnknownWords(places(vec![2, 1]), vec![3]),
+            WordSearch::UnknownWords(places(vec![1, 1]), vec![3]),
+            WordSearch::UnknownWords(vec![Indexes::new(vec![1, 2]); 5], vec![0]),
+            WordSearch::MissingWord(Indexes::new(vec![1; 12])),
+        ] {
+            assert!(matches!(
+                WordCandidateSearch::new(search, None, WordLimits::default()),
+                Err(WordSearchError::Place(PlaceError::NotASearch))
+            ));
+        }
+        // The walk itself takes no combination of a place without a word, nor counts past a place
+        // longer than the list.
+        assert!(
+            Combinations::new(vec![Indexes::new(Vec::new())])
+                .next_words()
+                .is_none()
+        );
+        assert!(
+            Combinations::new(vec![Indexes::new(vec![1; 70_000])])
+                .next_words()
+                .is_none()
+        );
     }
 }
