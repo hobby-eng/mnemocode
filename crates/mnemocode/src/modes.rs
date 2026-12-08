@@ -328,9 +328,8 @@ impl Mode {
         Ok(match self {
             Self::Direct => 0.0,
             Self::Seedshift => 1.0,
-            Self::SeedshiftLegacy => {
-                2_f64.powi(-i32::try_from(checksum_bits(word_count)).unwrap_or(0))
-            }
+            // An exact power of two, not powi, whose precision is not specified (AUD-019-FUN005).
+            Self::SeedshiftLegacy => f64::from(1_u32 << checksum_bits(word_count)).recip(),
             // Each of the 2^checksum-bits last words passes once in as many tries.
             Self::SeedshiftLegacyValid => 1.0,
         })

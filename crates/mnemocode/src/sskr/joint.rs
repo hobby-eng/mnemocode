@@ -231,12 +231,18 @@ fn unreadable_share_message(name: usize, marks: usize, text: &str) -> String {
     }
 }
 
-/// The combinations a search of `branches` tries.
-fn combinations_of(branches: &[Branch]) -> f64 {
+/// The combinations a search of `branches` tries, counted exactly: 2 to the open bits of each,
+/// added up, at most `u128::MAX` (AUD-019-FUN005).
+fn combinations_of(branches: &[Branch]) -> u128 {
     branches
         .iter()
-        .map(|branch| 2_f64.powi(branch.open_bits() as i32))
-        .sum()
+        .map(|branch| {
+            u32::try_from(branch.open_bits())
+                .ok()
+                .and_then(|bits| 1_u128.checked_shl(bits))
+                .unwrap_or(u128::MAX)
+        })
+        .fold(0, u128::saturating_add)
 }
 
 /// The value of a field when every branch agrees on it.
@@ -255,8 +261,10 @@ fn plan_of(
     helps: Vec<ElementHelp>,
 ) -> JointPlan {
     let open_bits = branches.iter().map(Branch::open_bits).max().unwrap_or(0);
-    let combinations = combinations_of(&branches);
-    let too_open = combinations > 2_f64.powi(MAX_SEARCH_BITS as i32);
+    let exact = combinations_of(&branches);
+    let too_open = exact > u128::from(MAX_REPAIR_COMBINATIONS);
+    // In floating point only for the estimates of time and false matches.
+    let combinations = exact as f64;
     let marks: Vec<usize> = shares.iter().map(|share| share.marks).collect();
     let assessment = JointAssessment {
         secret_bytes: agreed(&branches, Branch::secret_bytes),
@@ -264,7 +272,7 @@ fn plan_of(
         branches: branches.len(),
         open_bits,
         combinations,
-        expected_false: (combinations - 1.0) / 2_f64.powi(DIGEST_BITS as i32),
+        expected_false: (combinations - 1.0) / (1_u64 << DIGEST_BITS) as f64,
         more_shares: branches
             .iter()
             .map(|branch| branch.shares_to_settle(&marks))
@@ -342,7 +350,7 @@ pub struct JointSearch {
 
 impl JointSearch {
     fn new(branches: Vec<Branch>) -> Self {
-        let total = combinations_of(&branches) as u64;
+        let total = u64::try_from(combinations_of(&branches)).unwrap_or(u64::MAX);
         let current = first_candidate(branches.first());
         Self {
             branches,

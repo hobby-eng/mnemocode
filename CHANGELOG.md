@@ -55,6 +55,7 @@
 - A card file whose metadata names its share set or its document in another form than MnemoCode writes is not taken for cards: that text was shown in the list of what a folder holds, where a crafted file could send the terminal escape sequences.
 - The cards of all the files of a folder keep at most as many codes as one export writes; past that, a file counts as one that holds nothing MnemoCode reads.
 - In the menu's Recover from printed cards, a QR code or a record chosen there keeps all its words: how many words cards hold is asked only once the choice turns out to be cards. The number was asked before the file was read and cut a QR code to that many words, which could give another phrase with a valid checksum.
+- The repair of Shamir shares counts the combinations it would try, and holds them to its limit, in whole numbers: they were powers of two in floating point, whose precision Rust leaves unspecified, so a count of 2^40 could come out just under it and print with commas inside its fraction.
 - A pattern's PDF with many unfinished entries of private data is read in time linear in its length, where it could take minutes.
 - Decode and Re-encode without `--ask-secrets` refuse a set of shares, from a text, a folder or a pattern's PDF, as they refuse one share, which `sskr-combine` reads. They asked for the words of a seed phrase instead.
 
