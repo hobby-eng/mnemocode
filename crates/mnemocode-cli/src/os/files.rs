@@ -971,9 +971,13 @@ mod tests {
     fn a_staging_folder_is_removed_only_while_it_is_the_one_made() {
         in_temporary_folder("mnemocode-swapped-", |folder| {
             let staging = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            // Another program's folder, made before the staging one goes, so that it cannot take
+            // its inode, then put at its name.
+            let other = folder.join("other");
+            fs::create_dir(&other).unwrap();
+            fs::write(other.join("another.txt"), b"another program's").unwrap();
             fs::remove_dir(&staging).unwrap();
-            fs::create_dir(&staging).unwrap();
-            fs::write(staging.join("another.txt"), b"another program's").unwrap();
+            fs::rename(&other, &staging).unwrap();
             assert!(remove_staging(&staging, false).is_err());
             assert!(staging.join("another.txt").exists());
             forget(&staging);
