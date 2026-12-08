@@ -292,16 +292,14 @@ fn device_name(name: &OsStr) -> bool {
         || numbered("LPT")
 }
 
-/// The volume serial number and the identifier of what `handle` holds: its 128-bit one
-/// (`FILE_ID_INFO`), which no file made at its name since has, as its creation time may (NTFS
-/// keeps that of a file removed for one made at its name soon after); where the file system gives
-/// none, its 64-bit index, which on FAT and exFAT names the entry's place in its folder, so that a
-/// file made again at the name may take it.
+/// The volume serial number and the 128-bit identifier of what `handle` holds (`FILE_ID_INFO`),
+/// as secret-protection-core tells its folders: no file made at its name since has them, as its
+/// creation time may (NTFS keeps that of a file removed for one made at its name soon after). None
+/// where the file system gives none: its cleanup then leaves it and names it (AUD-017-SEC006).
 pub(super) fn file_id(handle: std::os::windows::io::BorrowedHandle<'_>) -> Option<(u64, u128)> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ID_INFO, FileIdInfo, GetFileInformationByHandle,
-        GetFileInformationByHandleEx,
+        FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
     };
     let size = u32::try_from(size_of::<FILE_ID_INFO>()).ok()?;
     // SAFETY: an all-zero FILE_ID_INFO is valid; the call fills it.
@@ -315,18 +313,35 @@ pub(super) fn file_id(handle: std::os::windows::io::BorrowedHandle<'_>) -> Optio
             size,
         )
     };
-    if read != 0 {
-        let id = u128::from_le_bytes(information.FileId.Identifier);
-        return Some((information.VolumeSerialNumber, id));
-    }
-    // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is valid; the call fills it.
-    let mut indexed: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: a live handle and a struct that lives for the call.
-    let read = unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &raw mut indexed) };
     (read != 0).then(|| {
-        let index = (u64::from(indexed.nFileIndexHigh) << 32) | u64::from(indexed.nFileIndexLow);
-        (u64::from(indexed.dwVolumeSerialNumber), u128::from(index))
+        let id = u128::from_le_bytes(information.FileId.Identifier);
+        (information.VolumeSerialNumber, id)
     })
+}
+
+/// Marks the file `handle` holds to be removed as its last handle closes: that file, whatever name
+/// it has now, never another that a program put at its name since, as a removal by name could
+/// (AUD-017-SEC006). The handle needs the DELETE right.
+pub(super) fn remove_on_close(handle: std::os::windows::io::BorrowedHandle<'_>) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+    let size = u32::try_from(size_of::<FILE_DISPOSITION_INFO>()).map_err(io::Error::other)?;
+    // SAFETY: a live handle and a struct of the size given, which lives for the call.
+    let set = unsafe {
+        SetFileInformationByHandle(
+            handle.as_raw_handle(),
+            FileDispositionInfo,
+            (&raw const disposition).cast(),
+            size,
+        )
+    };
+    if set == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

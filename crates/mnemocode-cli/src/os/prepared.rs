@@ -416,6 +416,24 @@ pub(crate) fn remove_unused() -> Vec<Left> {
     remove_unused_within(|_| true)
 }
 
+/// Removes the unused file reserved as `file` at `path`, just checked as the one made; whether it
+/// went. On Windows through the handle held since it was made: that file, whatever its name now,
+/// never one another program put at the name between the check and the removal (AUD-017-SEC006).
+/// Unix removes no file through a descriptor: there by its name.
+fn remove_reserved(file: &File, path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        let _by_handle = path;
+        super::windows::remove_on_close(file.as_handle()).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _by_name = file;
+        fs::remove_file(path).is_ok()
+    }
+}
+
 /// [`remove_unused`] for what was made at a path that `within` takes; the rest stays recorded.
 pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> {
     let taken: Vec<Prepared> = {
@@ -436,8 +454,9 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
         }
         match entry.made {
             Made::File(file) if !entry.used => {
+                let removed = known && remove_reserved(&file, &entry.path);
                 drop(file);
-                if (!known || fs::remove_file(&entry.path).is_err()) && entry.path.exists() {
+                if !removed && entry.path.exists() {
                     left.push(Left::EmptyFile(entry.path));
                 }
             }
@@ -456,6 +475,26 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A reserved file that another program replaced at its name is left to it, and one still at
+    /// its name is removed; on Windows through the handle held (AUD-017-SEC006).
+    #[test]
+    fn a_reservation_replaced_at_its_name_is_left_to_the_new_file() {
+        crate::os::in_temporary_folder("mnemocode-replaced-", |folder| {
+            let path = folder.join("codes.txt");
+            reserve_file(&path).unwrap();
+            // Another program puts a file of its own at the name while the reservation is held.
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, b"another program's").unwrap();
+            assert!(remove_unused_within(|made| made.starts_with(folder)).is_empty());
+            assert_eq!(fs::read(&path).unwrap(), b"another program's");
+            let unused = folder.join("cards.pdf");
+            reserve_file(&unused).unwrap();
+            assert!(remove_unused_within(|made| made.starts_with(folder)).is_empty());
+            assert!(!unused.exists());
+        })
+        .unwrap();
+    }
 
     #[test]
     fn what_is_made_for_the_results_stays_within_its_bounds() {

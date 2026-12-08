@@ -605,6 +605,13 @@ pub(super) fn private_file(path: &Path) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_WRITE};
+        // The right to remove a reserved file through its handle, not by its name (os::prepared).
+        options.access_mode(FILE_GENERIC_WRITE | DELETE);
+    }
     let file = options.open(path)?;
     made_while_filling(path);
     Ok(file)
