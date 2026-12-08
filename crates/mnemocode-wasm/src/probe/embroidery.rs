@@ -90,10 +90,15 @@ fn file_entries(pdf: &[u8], met: &mut Met) {
         "add backup file",
         files.add(pdf, JsValue::from_str("patterns/pattern.pdf")),
     );
-    // A root that is no text is refused, the files going with the object (AUD-020-SEC003).
+    // A root that is no text is refused, the files going with the object, and null is none
+    // (AUD-020-SEC003).
     met.refused(
         "finish backup files with a number",
         BackupFiles::new().finish(JsValue::from_f64(1.0)),
+    );
+    met.ok(
+        "finish backup files with null",
+        BackupFiles::new().finish(JsValue::NULL),
     );
     let Some(found) = met.ok(
         "finish backup files",
