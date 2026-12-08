@@ -139,26 +139,35 @@ const fn has_room(made: usize, bytes: usize, more: usize) -> bool {
 }
 
 /// Records `made` at `path`, just made, with its identity. One whose identity cannot be read is
-/// refused now, before the secret, and removed while it is still new and empty: its save and its
-/// cleanup could not tell it from another one put at its name (AUD-017 review).
+/// refused now, before the secret: its save and its cleanup could not tell it from another one put
+/// at its name (AUD-017 review). On Windows a file is removed through its handle; anything else is
+/// left and named, as no name can prove it the one made (AUD-020-SEC004).
 fn record(path: &Path, made: Made) -> Result<(), FileError> {
     // A file's identity read through the handle that made it, a folder's at once (AUD-018-SEC002).
-    let made_identity = match &made {
+    let identity = match &made {
         Made::File(file) => identity_of_file(file),
         Made::Folder { .. } | Made::Task { .. } => identity_of(path),
     };
-    let Some(identity) = made_identity else {
-        match &made {
-            Made::File(file) => {
-                let _removed = remove_reserved(file, path);
-            }
-            Made::Folder { .. } | Made::Task { .. } => {
-                let _removed = fs::remove_dir(path);
-            }
-        }
-        return Err(FileError::System(io::Error::other(
+    record_as(path, made, identity)
+}
+
+/// Records `made` at `path` with the `identity` read as it was made, as [`record`] does.
+fn record_as(path: &Path, made: Made, identity: Option<Identity>) -> Result<(), FileError> {
+    let Some(identity) = identity else {
+        let cause = FileError::System(io::Error::other(
             "The file system gives no identity for what was made for the results, which its cleanup needs.",
-        )));
+        ));
+        let removed = match &made {
+            Made::File(file) => cfg!(windows) && remove_reserved(file, path),
+            Made::Folder { .. } | Made::Task { .. } => false,
+        };
+        if removed {
+            return Err(cause);
+        }
+        return Err(FileError::FailedSaveLeftReservation {
+            reservation: path.to_path_buf(),
+            cause: Box::new(cause),
+        });
     };
     prepared().push(Prepared {
         path: path.to_path_buf(),
@@ -514,6 +523,25 @@ mod tests {
             reserve_file(&unused).unwrap();
             assert!(remove_unused_within(|made| made.starts_with(folder)).is_empty());
             assert!(!unused.exists());
+        })
+        .unwrap();
+    }
+
+    /// A folder made for the results whose identity cannot be read is left and named: no name can
+    /// prove it the one made (AUD-020-SEC004).
+    #[test]
+    fn a_folder_without_an_identity_is_left_and_named() {
+        crate::os::in_temporary_folder("mnemocode-unknown-", |folder| {
+            let path = folder.join("qr");
+            let held = make(&path).unwrap();
+            let made = Made::Folder { beside: None, held };
+            let refused = record_as(&path, made, None).unwrap_err();
+            assert!(
+                matches!(&refused, FileError::FailedSaveLeftReservation { reservation, .. } if *reservation == path),
+                "{refused}"
+            );
+            assert!(path.is_dir());
+            assert!(!is_prepared_folder(&path));
         })
         .unwrap();
     }
