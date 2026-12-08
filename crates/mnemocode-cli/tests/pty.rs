@@ -205,6 +205,57 @@ fn an_abort_at_either_edge_of_the_private_screen_leaves_it() {
     }
 }
 
+/// A switch of the private screen that the terminal refuses is not taken for done: a refused enter
+/// ends the command before any secret is asked, and a refused leave is said, with no summary, and
+/// the command's end leaves the screen from its mark. The tests' builds take the switch that
+/// `MNEMOCODE_TEST_REFUSE_SWITCH` names as refused (AUD-017-SEC001).
+#[test]
+fn a_refused_switch_of_the_private_screen_is_not_taken_for_done() {
+    // A worker gets none of the test's variables, as in the test of an abort above.
+    if std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1") {
+        return;
+    }
+    let refused = "MNEMOCODE_TEST_REFUSE_SWITCH=enter";
+    let session = Session::start("env", &[refused, PROGRAM, "decode", "--ask-secrets"]);
+    let (status, written) = session.end();
+    assert_eq!(status, 1, "{written:?}");
+    assert!(
+        written.contains("The terminal did not take the switch"),
+        "{written:?}"
+    );
+    // No question came: its keys say how to cancel.
+    assert!(!written.contains(" to cancel"), "{written:?}");
+    let refused = "MNEMOCODE_TEST_REFUSE_SWITCH=leave";
+    let arguments = [
+        refused,
+        PROGRAM,
+        "encode",
+        "--ask-secrets",
+        "--mode",
+        "direct",
+        "--format",
+        "unicode",
+        "--backup-check",
+        "no",
+    ];
+    let mut session = Session::start("env", &arguments);
+    session.wait_for_answer_keys();
+    session.press(&format!("{PHRASE}\r"));
+    session.wait_for("Press Enter to clear this screen.");
+    session.press("\r");
+    let (status, written) = session.end();
+    assert_eq!(status, 1, "{written:?}");
+    let entered = written
+        .rfind(ENTER_PRIVATE_SCREEN)
+        .expect("entered the screen");
+    let left = written
+        .rfind("\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h")
+        .expect("left the screen at the end");
+    assert!(left > entered, "{written:?}");
+    assert!(written[left..].contains("The terminal did not take the switch"));
+    assert!(!written.contains("The screen with the result was cleared."));
+}
+
 #[test]
 fn a_stopped_command_goes_on_where_it_was() {
     let mut session = at_the_first_question();

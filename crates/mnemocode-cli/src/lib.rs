@@ -402,6 +402,9 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
         (Err(Stop::Signal(signal)), _) | (_, Some(signal)) => Err(Stop::Signal(signal)),
         (ended, None) => ended,
     };
+    // A private screen whose leave the terminal refused is still marked: tried once more, before
+    // the messages.
+    os::leave_private_screen_now();
     let left = os::remove_left();
     let unused = os::remove_unused();
     let mut status = match ended {

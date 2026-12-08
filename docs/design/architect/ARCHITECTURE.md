@@ -261,7 +261,11 @@ system did not take refuses every secret of the run, as an ending signal would t
 private screen, the terminal's settings and the files made behind. Debug builds take the handler
 that `MNEMOCODE_TEST_REFUSE_HANDLER` names as refused, for the test of that refusal. The private
 screen is marked for an abort before it is entered and unmarked only after its leave is written;
-debug builds abort between the two where `MNEMOCODE_TEST_ABORT_AT` says `enter` or `leave`.
+debug builds abort between the two where `MNEMOCODE_TEST_ABORT_AT` says `enter` or `leave`. Both
+switches are checked writes: a refused enter is left at once and ends the command before any
+secret is asked, and a refused leave ends it with that refusal and no summary, the mark kept, so
+that the command's end writes the leave once more. Debug builds take the switch that
+`MNEMOCODE_TEST_REFUSE_SWITCH` names as refused.
 
 Landlock grants writes only beneath folders made new before the secret: the menu task's folder
 (`design-files` in the folder chosen, `output::preflight_answered`) and a command line's output

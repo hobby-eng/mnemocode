@@ -34,6 +34,12 @@ pub(super) fn abort_if_asked(point: &str) {
     }
 }
 
+/// Whether the tests ask for the private screen's switch at `point` to be taken as refused by the
+/// terminal (signals.rs).
+pub(super) fn test_refused_switch(point: &str) -> bool {
+    std::env::var_os("MNEMOCODE_TEST_REFUSE_SWITCH").is_some_and(|value| value == point)
+}
+
 /// Whether the tests ask for the signal handler `name` to be taken as refused (signals.rs).
 pub(super) fn test_refused_handler(name: &str) -> bool {
     std::env::var_os("MNEMOCODE_TEST_REFUSE_HANDLER").is_some_and(|value| value == name)

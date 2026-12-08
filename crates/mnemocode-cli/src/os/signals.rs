@@ -482,6 +482,12 @@ pub(crate) fn abort_in_tests(point: &str) {
     }
 }
 
+/// Whether the tests' builds are asked to take the private screen's switch at `point` ("enter",
+/// "leave") as refused by the terminal (`MNEMOCODE_TEST_REFUSE_SWITCH`).
+pub(crate) fn switch_refused_in_tests(point: &str) -> bool {
+    cfg!(debug_assertions) && super::env::test_refused_switch(point)
+}
+
 /// Whether the tests' builds are asked to take the handler `name` ("SIGINT", "console") as
 /// refused, as a launcher's policy could refuse it (`MNEMOCODE_TEST_REFUSE_HANDLER`).
 fn refused_in_tests(name: &str) -> bool {
