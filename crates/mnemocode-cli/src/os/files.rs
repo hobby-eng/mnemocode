@@ -478,9 +478,18 @@ pub(crate) fn remove_left() -> Vec<PathBuf> {
     let mut left = Vec::new();
     for (folder, made) in temporary.drain(..) {
         // A folder is noted with the identity it was made with; only a staged file's name, noted
-        // before the save makes it, has none, and may hold a copy of the result.
-        let still = made.is_none_or(|made| identity_of(&folder) == Some(made));
-        if still && remove_any(&folder).is_err() && folder.exists() {
+        // before the save makes it, has none, and may hold a copy of the result. A folder that can
+        // no longer be told from another is left and named, as it may hold a copy too.
+        let removable = match made {
+            None => true,
+            Some(made) => match identity_of(&folder) {
+                Some(now) if now == made => true,
+                // Another's, made at its name since: left alone.
+                Some(_) => continue,
+                None => false,
+            },
+        };
+        if (!removable || remove_any(&folder).is_err()) && folder.exists() {
             left.push(folder);
         }
     }

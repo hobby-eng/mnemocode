@@ -82,7 +82,7 @@ enum Made {
 struct Prepared {
     path: PathBuf,
     made: Made,
-    identity: Option<Identity>,
+    identity: Identity,
     used: bool,
 }
 
@@ -117,10 +117,9 @@ fn room_for(paths: &[&Path]) -> Result<(), FileError> {
 }
 
 impl Prepared {
-    /// Whether its path still holds the one made: never where the identity it was made with could
-    /// not be read (AUD-017-SEC006).
+    /// Whether its path still holds the one made.
     fn still_made(&self) -> bool {
-        self.identity.is_some() && identity_of(&self.path) == self.identity
+        identity_of(&self.path) == Some(self.identity)
     }
 
     /// The bytes of every path this record keeps: its own, and the PDF or the chosen folder.
@@ -139,13 +138,30 @@ const fn has_room(made: usize, bytes: usize, more: usize) -> bool {
     made < MOST_MADE && bytes.saturating_add(more) <= MOST_MADE_PATH_BYTES
 }
 
-fn record(path: &Path, made: Made) {
+/// Records `made` at `path`, just made, with its identity. One whose identity cannot be read is
+/// refused now, before the secret, and removed while it is still new and empty: its save and its
+/// cleanup could not tell it from another one put at its name (AUD-017 review).
+fn record(path: &Path, made: Made) -> Result<(), FileError> {
+    let Some(identity) = identity_of(path) else {
+        match &made {
+            Made::File(file) => {
+                let _removed = remove_reserved(file, path);
+            }
+            Made::Folder { .. } | Made::Task { .. } => {
+                let _removed = fs::remove_dir(path);
+            }
+        }
+        return Err(FileError::System(io::Error::other(
+            "The file system gives no identity for what was made for the results, which its cleanup needs.",
+        )));
+    };
     prepared().push(Prepared {
         path: path.to_path_buf(),
-        identity: identity_of(path),
+        identity,
         made,
         used: false,
     });
+    Ok(())
 }
 
 /// Reserves the new file `path`: made empty and private, and held open, so that its save writes
@@ -154,7 +170,7 @@ pub(crate) fn reserve_file(path: &Path) -> Result<(), FileError> {
     in_parent!(parent::reserve_file(path.to_path_buf()));
     room_for(&[path])?;
     let file = private_file(path)?;
-    record(path, Made::File(file));
+    record(path, Made::File(file))?;
     Ok(())
 }
 
@@ -174,7 +190,7 @@ pub(crate) fn prepare_folder(path: &Path, beside: Option<&Path>) -> Result<(), F
             beside: beside.map(Path::to_path_buf),
             held,
         },
-    );
+    )?;
     Ok(())
 }
 
@@ -201,7 +217,7 @@ pub(crate) fn task_folder(chosen: &Path, name: &str) -> Result<PathBuf, FileErro
                         chosen: chosen.to_path_buf(),
                         held,
                     },
-                );
+                )?;
                 return Ok(folder);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -446,22 +462,23 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
     };
     let mut left = Vec::new();
     for entry in taken {
-        // Another's at the name is left alone; one whose identity was never read is left and
-        // named, as it cannot be told from another's.
-        let known = entry.identity.is_some();
-        if known && !entry.still_made() {
-            continue;
-        }
+        // Another's at the name is left alone; one that can no longer be told from another is left
+        // and named (AUD-017 review); one that is gone needs nothing.
+        let removable = match identity_of(&entry.path) {
+            Some(now) if now == entry.identity => true,
+            None if entry.path.exists() => false,
+            _ => continue,
+        };
         match entry.made {
             Made::File(file) if !entry.used => {
-                let removed = known && remove_reserved(&file, &entry.path);
+                let removed = removable && remove_reserved(&file, &entry.path);
                 drop(file);
                 if !removed && entry.path.exists() {
                     left.push(Left::EmptyFile(entry.path));
                 }
             }
             Made::Folder { .. } | Made::Task { .. } if holds_nothing(&entry.path) => {
-                if (!known || fs::remove_dir(&entry.path).is_err()) && entry.path.exists() {
+                if (!removable || fs::remove_dir(&entry.path).is_err()) && entry.path.exists() {
                     left.push(Left::EmptyFolder(entry.path));
                 }
             }
