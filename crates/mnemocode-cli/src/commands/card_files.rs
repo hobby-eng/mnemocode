@@ -237,6 +237,11 @@ fn ask_words_of(item: &Item, words_given: bool) -> Result<Option<usize>, Ended> 
     if item.cards.is_none() || words_given {
         return Ok(None);
     }
+    ask_card_words().map(Some).map_err(Ended::Stopped)
+}
+
+/// How many words the phrase of printed cards has, as their last cards are decoys; back cancels.
+pub(crate) fn ask_card_words() -> Result<usize, Stop> {
     let choices: Vec<Choice<usize>> = mnemocode::bip39::sizes::WORD_COUNTS
         .into_iter()
         .map(|words| {
@@ -250,16 +255,13 @@ fn ask_words_of(item: &Item, words_given: bool) -> Result<Option<usize>, Ended> 
         lines: vec!["The last cards hold codes that belong to nothing.".to_owned()],
         more: Vec::new(),
     };
-    match ask_list(
+    ask_list(
         crate::commands::menu_entries::PHRASE_WORDS_QUESTION,
         "Words",
         &choices,
         Some(&explanation),
-    ) {
-        Ok(Some(words)) => Ok(Some(words)),
-        Ok(None) => Err(Ended::Stopped(Stop::Cancelled)),
-        Err(stop) => Err(Ended::Stopped(stop)),
-    }
+    )?
+    .ok_or(Stop::Cancelled)
 }
 
 /// Everything that the files at `path` hold, each backup or set once, and how many files hold

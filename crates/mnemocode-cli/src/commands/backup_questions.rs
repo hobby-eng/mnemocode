@@ -197,9 +197,13 @@ impl SourceKind {
 
 /// The options for typing after a file: every file-source selector removed, and with them the
 /// word count and the kind of file, which told how many of the cards' codes are the phrase's and
-/// what a folder was searched for: codes typed are read whole (AUD-008-FUN004).
+/// what a folder was searched for: codes typed are read whole (AUD-008-FUN004). Options that name
+/// no file stay as they are: their word count was said for the codes typed.
 pub(crate) fn typed_after_file(parsed: &Parsed) -> Parsed {
     let mut typed = parsed.clone();
+    if !from_file(parsed) {
+        return typed;
+    }
     for (key, _) in FILE_SOURCES {
         typed.remove(key);
     }
@@ -273,7 +277,7 @@ impl BackupSource<'_> {
 
     /// The next attempt; `problem`, shown first, is why the last could not be used.
     fn next(&mut self, problem: Option<String>) -> Result<Answer, Stop> {
-        let (text, file) = if self.kind == SourceKind::Typed {
+        let (text, mut file) = if self.kind == SourceKind::Typed {
             self.ask_typed(problem)?
         } else {
             let mut problem = problem;
@@ -289,6 +293,15 @@ impl BackupSource<'_> {
                 None => self.other_source(problem)?,
             }
         };
+        // Cards named where codes are typed, no count said for them, have their words asked, as the
+        // reader of cards asks: their last codes are decoys.
+        if let Some(read) = file.as_mut()
+            && read.cards
+            && read.words.is_none()
+            && self.words.is_none()
+        {
+            read.words = Some(super::card_files::ask_card_words()?);
+        }
         Ok(self.answer(text, file))
     }
 
@@ -604,7 +617,7 @@ fn checked_backup(
             Err(again) => return Ok(Err(again)),
         };
         // A record that names its words is held to those said for its source, even where they cut
-        // nothing, as with the options (AUD-019 follow-up).
+        // nothing, as with the options (AUD-019-FUN001).
         if let (None, Some(given), Some(report)) = (length, words.said, reading.repair())
             && given != report.layout.words
         {
@@ -677,11 +690,9 @@ fn checked_backup(
 }
 
 /// `reading` put right by its repair words: those its record names, those --repair names, or those
-/// the person says the codes end with, asked where their count allows it; the mode is asked first
-/// then, as the repair words depend on it. Codes without repair words come back as they are.
-/// --repair follows the command line's rule (given.rs): it agrees with an MNC2 record, an MNC1
-/// record takes none, and a count it does not fit is typed again. `words`: those that cut the codes
-/// of the source they came from.
+/// the person says the codes end with, asked where their count allows it and `words`, the count
+/// that cuts the codes, is none; the mode is asked first then. --repair agrees with an MNC2 record,
+/// an MNC1 record takes none, and a count it does not fit is typed again (given.rs).
 fn with_repair_words(
     reading: BackupReading,
     text: &str,
@@ -716,7 +727,7 @@ fn with_repair_words(
         }
     } else {
         // Codes said to be of printed cards, by their word count, hold no repair words: none is
-        // asked for, as for cards read from their files (AUD-017-UI002, AUD-019 review).
+        // asked for, as for cards read from their files (AUD-017-UI002).
         if words.is_some() {
             return Ok(Ok(reading));
         }
@@ -915,5 +926,9 @@ mod source_tests {
             assert!(!from_file(&typed));
             assert!(!typed.contains_key("words"));
         }
+        // Codes typed again keep the count said for them.
+        let mut parsed = Parsed::new();
+        parsed.insert("words".to_owned(), Given::One("12".to_owned()));
+        assert!(typed_after_file(&parsed).contains_key("words"));
     }
 }

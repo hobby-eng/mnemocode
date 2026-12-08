@@ -1,4 +1,4 @@
-//! The word count goes with the source it was said for (AUD-008-FUN004, AUD-019 follow-up): a file
+//! The word count goes with the source it was said for (AUD-008-FUN004, AUD-019-FUN001): a file
 //! read in place of the one the options name, or codes typed after it, is not cut by --words, and a
 //! record that names its words is held to --words wherever it is named.
 
@@ -113,11 +113,11 @@ fn codes_typed_after_a_file_are_not_cut_by_its_words() {
     read_whole(session);
 }
 
-/// Cards of a 12-word phrase read in place of the first file have their own words asked, as the 24
-/// said for the first would take their decoys too.
-#[test]
-fn cards_read_in_place_of_the_first_file_have_their_words_asked() {
-    let dir = common::folder("source-words-cards");
+/// Cards of a 12-word phrase, given after a file failed with 24 words said for it, at `question`
+/// once the choice `next` is pressed: their own words are asked, as the 24 would take their decoys
+/// too, and they are read as 12.
+fn cards_after_a_missing_file(name: &str, (next, question): (&str, &str)) {
+    let dir = common::folder(name);
     common::saved(
         &dir,
         &[
@@ -133,13 +133,27 @@ fn cards_read_in_place_of_the_first_file_have_their_words_asked() {
         ],
     );
     let mut session = after_a_missing_file(&dir, "24");
-    session.press("1");
-    session.wait_for("Enter the record file name:");
+    session.press(next);
+    session.wait_for(question);
+    // The private question shows its keys before it reads; the visible one reads at once.
+    if question == QUESTION {
+        session.wait_for_answer_keys();
+    }
     session.press(&format!("{}\r", dir.join("cards.pdf").display()));
     session.wait_for("How many words does the seed phrase have?");
     session.press("1");
     session.wait_for("12. about");
     ended(session);
+}
+
+#[test]
+fn cards_read_in_place_of_the_first_file_have_their_words_asked() {
+    cards_after_a_missing_file("source-words-cards", ("1", "Enter the record file name:"));
+}
+
+#[test]
+fn cards_named_where_codes_are_typed_after_a_file_have_their_words_asked() {
+    cards_after_a_missing_file("source-words-typed-cards", ("2", QUESTION));
 }
 
 /// A QR code of an MNC2 record named where codes are typed is held to --words, as with --qr-file:
