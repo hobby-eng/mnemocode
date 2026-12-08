@@ -226,11 +226,21 @@ fn dated(dates: &[Date], word_count: usize) -> Result<Dated, ShiftError> {
 /// The dates in calendar order and their shifts, as [`dated`] gives them.
 type Dated = (Zeroizing<Vec<Date>>, Zeroizing<Vec<u16>>);
 
+/// The phrase's word indexes, and `dates` in calendar order with the shifts they give it, each
+/// wiped where it ends: what both Seedshifts start from.
+fn phrase_and_dates(
+    phrase: &Phrase,
+    dates: &[Date],
+) -> Result<(Zeroizing<Vec<u16>>, Dated), ShiftError> {
+    let indexes = phrase_indexes(phrase);
+    let dated = dated(dates, indexes.len())?;
+    Ok((indexes, dated))
+}
+
 /// The MnemoCode Seedshift record of `phrase` under `dates`, whose masked words keep a valid
 /// checksum.
 pub fn mask(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError> {
-    let indexes = phrase_indexes(phrase);
-    let (dates, shifts) = dated(dates, indexes.len())?;
+    let (indexes, (dates, shifts)) = phrase_and_dates(phrase, dates)?;
     let entropy = Zeroizing::new(entropy_of(&indexes)?);
     let moved_entropy = Zeroizing::new(shifted_entropy(
         &entropy,
@@ -244,8 +254,7 @@ pub fn mask(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError> {
 
 /// The Original Seedshift record of `phrase` under `dates`.
 pub fn mask_legacy(phrase: &Phrase, dates: &[Date]) -> Result<Masked, ShiftError> {
-    let indexes = phrase_indexes(phrase);
-    let (dates, shifts) = dated(dates, indexes.len())?;
+    let (indexes, (dates, shifts)) = phrase_and_dates(phrase, dates)?;
     let shifted = shifted_indexes(&indexes, &shifts, Direction::Mask);
     Ok(masked(shifted, &dates, &shifts))
 }
