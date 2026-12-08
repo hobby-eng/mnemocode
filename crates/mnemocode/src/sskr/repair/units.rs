@@ -72,7 +72,10 @@ impl ShareFormat {
             Self::Indexes => (value + 1).to_string(),
             Self::Unicode => unicode_code(value as usize),
             Self::Colors => rgb_hex(value),
-            Self::ColorsUnicode => colors_to_unicode(&[rgb_hex(value)]).unwrap_or_default(),
+            Self::ColorsUnicode => {
+                let hex = Zeroizing::new(rgb_hex(value));
+                colors_to_unicode(std::slice::from_ref(&*hex)).unwrap_or_default()
+            }
         }
     }
 

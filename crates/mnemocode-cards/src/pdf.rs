@@ -16,7 +16,7 @@ use pdf_writer::types::{BlendMode as PdfBlend, CidFontType, FontFlags, SystemInf
 use pdf_writer::writers::Catalog;
 use pdf_writer::{Chunk, Content, Filter, Name, Rect, Ref, Str};
 use subsetter::GlyphRemapper;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::scene::{Blend, Page, Path, Picture, Pixels, Segment, Step, UiFont};
 
@@ -175,29 +175,27 @@ fn embed_image<W: Write>(
         })?,
         Pixels::Rgb { data, alpha } => {
             let mask = alpha.as_ref().map(|_| ids.next());
+            // Written straight to the sink and wiped: artwork recoloured for a card shows its
+            // colour (AUD-022-SEC001).
+            let image = format!(
+                "/Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8 /Filter /FlateDecode"
+            );
             if let (Some(alpha), Some(mask)) = (alpha, mask) {
-                let compressed = deflated(alpha);
-                output.object(mask, |chunk| {
-                    let mut image = chunk.image_xobject(mask, &compressed);
-                    image.filter(Filter::FlateDecode);
-                    image.width(width);
-                    image.height(height);
-                    image.color_space().device_gray();
-                    image.bits_per_component(8);
-                })?;
+                let compressed = Zeroizing::new(deflated(alpha));
+                output.stream(
+                    mask,
+                    &format!("{image} /ColorSpace /DeviceGray"),
+                    &compressed,
+                )?;
             }
-            let compressed = deflated(data);
-            output.object(id, |chunk| {
-                let mut image = chunk.image_xobject(id, &compressed);
-                image.filter(Filter::FlateDecode);
-                image.width(width);
-                image.height(height);
-                image.color_space().device_rgb();
-                image.bits_per_component(8);
-                if let Some(mask) = mask {
-                    image.s_mask(mask);
-                }
-            })?;
+            let compressed = Zeroizing::new(deflated(data));
+            let masked =
+                mask.map_or_else(String::new, |mask| format!(" /SMask {} 0 R", mask.get()));
+            output.stream(
+                id,
+                &format!("{image} /ColorSpace /DeviceRGB{masked}"),
+                &compressed,
+            )?;
         }
     }
     Ok(id)
@@ -334,7 +332,7 @@ impl DrawnGlyphs {
 
 /// The content of a page and the names of what it uses.
 struct PageContent {
-    bytes: Vec<u8>,
+    bytes: Zeroizing<Vec<u8>>,
     states: BTreeSet<String>,
     images: BTreeSet<String>,
 }
@@ -443,7 +441,7 @@ fn page_content<W: Write>(
         }
     }
     Ok(PageContent {
-        bytes: content.finish().to_vec(),
+        bytes: Zeroizing::new(content.finish().into_vec()),
         states,
         images,
     })
@@ -532,7 +530,7 @@ impl<W: Write> PdfPages<W> {
             }
             None => None,
         };
-        let mut content = page_content(
+        let content = page_content(
             &mut self.output,
             &mut self.ids,
             page,
@@ -542,7 +540,7 @@ impl<W: Write> PdfPages<W> {
         let (page_id, content_id) = (self.ids.next(), self.ids.next());
         // What the page draws, its codes among it, wiped once written.
         let compressed = Zeroizing::new(deflated(&content.bytes));
-        content.bytes.zeroize();
+        drop(content.bytes);
         self.output
             .stream(content_id, "/Filter /FlateDecode", &compressed)?;
         self.kids.push(page_id);
