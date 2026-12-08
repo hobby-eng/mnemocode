@@ -59,6 +59,7 @@
 - A pattern's PDF with many unfinished entries of private data is read in time linear in its length, where it could take minutes.
 - Decode and Re-encode without `--ask-secrets` refuse a set of shares, from a text, a folder or a pattern's PDF, as they refuse one share, which `sskr-combine` reads. They asked for the words of a seed phrase instead.
 - A pattern made from a PNG turns it upright by its EXIF orientation, as it does a JPEG or a WebP: the orientation in a PNG's eXIf chunk was not read.
+- A legend typed with DMC numbers is read with and without them alike: where each corrects a misread row to a different phrase, or either finds several, it is refused as ambiguous, where one correction was taken; the misread row is named only where both name it.
 
 ### Command line
 

@@ -43,7 +43,9 @@ number `s_i` and `c_i` stitches. A format 1 row is typed `symbol:stitches`, as `
 format 2 row names its DMC thread too, `symbol:DMC:stitches`, as `28:310:1725`. Every row of a
 legend has the same form. Rows typed with DMC numbers are read as format 2 and also as format 1
 without the numbers, since a format 1 key prints each row's thread too; a reading as typed is taken
-before one that corrects a misread row.
+before one that corrects a misread row. Where neither reads as it is, a correction counts where the other
+reading gives the same phrase or none; two corrections to different phrases, or several in either,
+mean the legend is read again from the paper.
 
 1. The symbol numbers are all different, from 1 to 70.
 2. The **biggest row** is the one with the most stitches. Two rows sharing the most stitches is no
