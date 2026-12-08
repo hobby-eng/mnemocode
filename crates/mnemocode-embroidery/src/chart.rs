@@ -105,8 +105,7 @@ impl Refusal for ChartError {
 ///
 /// # Errors
 ///
-/// [`ChartError::Pdf`] where the PDF writer refuses (`export.pdf-documents.*`), and
-/// [`ChartError::Fabric`] for a fabric no pattern is given for.
+/// [`ChartError::Pdf`] where the writer refuses, [`ChartError::Fabric`] for a fabric not offered.
 pub fn chart(hidden: &Hidden, fabric: Fabric) -> Result<SecretBytes, ChartError> {
     if !fabric.offered() {
         return Err(ChartError::Fabric(fabric));
@@ -512,7 +511,7 @@ mod tests {
         let line = legend::line(hidden.rows()).unwrap();
         assert_eq!(legend_of_pdf(&pdf).unwrap().as_str(), line.as_str());
         // A fabric of no stitches, which the public type admits, is refused: its sheet would have no
-        // size (AUD-019-API002, AUD-019 follow-up).
+        // size (AUD-019-API002).
         for fabric in [
             crate::fabric::Fabric::Aida(0),
             crate::fabric::Fabric::LinenOverOne(41),
