@@ -56,3 +56,40 @@ fn a_handler_the_system_does_not_take_stops_the_command_before_its_secret() {
     common::saved(&folder, &args);
     assert!(folder.join("codes.txt").exists());
 }
+
+/// Started without a console, as by a scheduler, or in a process group of its own, which starts
+/// with Ctrl+C off, the program still takes its handlers, turns Ctrl+C back on and saves the codes
+/// (AUD-017-SEC002).
+#[cfg(windows)]
+#[test]
+fn a_launch_without_a_console_or_in_a_group_of_its_own_takes_the_handlers() {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    for (name, flags) in [
+        ("detached", DETACHED_PROCESS),
+        ("new-group", CREATE_NEW_PROCESS_GROUP),
+    ] {
+        let folder = common::folder(&format!("handlers-{name}"));
+        let output = common::colour::plain(&mut Command::new(env!("CARGO_BIN_EXE_mnemocode")))
+            .args([
+                "encode",
+                "--mnemonic-file",
+                common::PHRASE,
+                "--mode",
+                "direct",
+                "--format",
+                "unicode",
+                "--output",
+                "codes.txt",
+            ])
+            .creation_flags(flags)
+            .current_dir(&folder)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the program runs");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{name}: {errors}");
+        assert!(folder.join("codes.txt").exists(), "{name}");
+    }
+}
