@@ -169,6 +169,11 @@ impl Protection {
         self.parent = Some(view);
     }
 
+    /// Whether the isolation was entered and held: nothing it needed was refused (AUD-023-SEC001).
+    pub(crate) fn isolation_held(&self) -> bool {
+        self.entered() && self.refused.is_none()
+    }
+
     /// Whether the isolation was entered, whether it held or not.
     pub(crate) fn entered(&self) -> bool {
         self.parent
@@ -650,6 +655,17 @@ mod tests {
                 .refusal()
                 .is_some_and(|text| text.contains("no new sockets"))
         );
+    }
+
+    /// Before the isolation, after it held and after it was refused: only the second holds.
+    #[test]
+    fn the_isolation_holds_only_when_entered_and_not_refused() {
+        let mut protection = Protection::empty();
+        assert!(!protection.isolation_held());
+        protection.isolation = Some(Isolation::default());
+        assert!(protection.entered() && protection.isolation_held());
+        protection.refused = Some("no new sockets".to_owned());
+        assert!(protection.entered() && !protection.isolation_held());
     }
 
     #[test]

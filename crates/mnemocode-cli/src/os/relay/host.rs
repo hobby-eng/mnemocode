@@ -276,11 +276,11 @@ impl Relay<'_> {
         may_make(self.protection.entered(), path)
     }
 
-    /// Whether the worker may write what it made into `path`: once the isolation was entered, a
-    /// reserved file or a path beneath a folder made for the outputs; a file's kind is checked by
-    /// each call that makes one.
+    /// Whether the worker may write what it made into `path`: once the isolation held, not only
+    /// was entered (AUD-023-SEC001), a reserved file or a path beneath a folder made for the
+    /// outputs; a file's kind is checked by each call that makes one.
     pub(super) fn may_fill(&self, path: &Path) -> bool {
-        may_fill(self.protection.entered(), path)
+        may_fill(self.protection.isolation_held(), path)
     }
 
     /// Whether the worker may have the new folder of a task made in `chosen`: before the isolation;
@@ -334,10 +334,9 @@ fn opened_at_logon(path: &Path) -> bool {
     }
 }
 
-/// [`Relay::may_fill`] where the isolation was `entered` or not.
-fn may_fill(entered: bool, path: &Path) -> bool {
-    entered
-        && local(path)
+/// [`Relay::may_fill`] where the isolation `held` or not.
+fn may_fill(held: bool, path: &Path) -> bool {
+    held && local(path)
         && !opened_at_logon(path)
         && (prepared::is_reserved(path) || (plain(path) && prepared::beneath_prepared(path)))
 }
