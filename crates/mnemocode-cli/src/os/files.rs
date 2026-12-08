@@ -639,7 +639,9 @@ fn publish_staged_file(
         Ok(linked) => linked,
         Err(failure) => return Err(after_failed_file(file, &staging, made, failure)),
     };
-    made_while_filling(path, Some(made));
+    // The published file's identity, read through the handle that holds it: a file system that
+    // gives a file another identifier when it is renamed, as FAT may, is followed.
+    made_while_filling(path, identity_of_file(&file).or(Some(made)));
     // A folder made for files before the seed phrase holds one now.
     super::prepared::mark_saved(parent, true);
     if !linked {
@@ -979,6 +981,40 @@ mod tests {
             let own = make_staging(&folder.join(".mnemocode-test-")).unwrap();
             remove_staging(&own, false).unwrap();
             assert!(!own.exists());
+        })
+        .unwrap();
+    }
+
+    /// A folder publication that fails takes back only what it moved in, each while it is still the
+    /// one moved: another program's file beside them, or one put at a moved name, stays, and so does
+    /// the folder; with nothing else there, the folder goes too (AUD-018 review).
+    #[test]
+    fn a_failed_folder_publication_removes_only_what_it_moved() {
+        in_temporary_folder("mnemocode-moved-", |folder| {
+            let target = folder.join("target");
+            fs::create_dir(&target).unwrap();
+            let staging = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            fs::write(staging.join("a.txt"), b"a").unwrap();
+            fs::write(staging.join("b.txt"), b"b").unwrap();
+            let mut moved = Vec::new();
+            move_staged(&staging, &target, &mut moved).unwrap();
+            assert_eq!(moved.len(), 2);
+            assert!(!staging.exists());
+            fs::write(target.join("other.txt"), b"another program's").unwrap();
+            // Made before the moved one goes, so that it cannot take its inode.
+            fs::write(target.join("new.tmp"), b"another program's").unwrap();
+            fs::rename(target.join("new.tmp"), target.join("b.txt")).unwrap();
+            assert!(!remove_moved(&target, &moved));
+            assert!(!target.join("a.txt").exists());
+            assert!(target.join("b.txt").exists() && target.join("other.txt").exists());
+            let alone = folder.join("alone");
+            fs::create_dir(&alone).unwrap();
+            let staging = make_staging(&folder.join(".mnemocode-test-")).unwrap();
+            fs::write(staging.join("a.txt"), b"a").unwrap();
+            let mut moved = Vec::new();
+            move_staged(&staging, &alone, &mut moved).unwrap();
+            assert!(remove_moved(&alone, &moved));
+            assert!(!alone.exists());
         })
         .unwrap();
     }
