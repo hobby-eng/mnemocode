@@ -189,6 +189,10 @@ static CHOSEN_WORDS: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(Non
 /// such cards hold no repair words, which the encoder refuses beside them (AUD-017-UI002).
 static FROM_CARDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the backup read last came from a file of something other than cards, such as a QR code
+/// or a pattern, which holds all its codes and no decoys.
+static FROM_OTHER_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Forgets the words said for cards read before, and that cards were read: another attempt reads
 /// another backup.
 pub(crate) fn forget_chosen_words() {
@@ -196,6 +200,7 @@ pub(crate) fn forget_chosen_words() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     FROM_CARDS.store(false, std::sync::atomic::Ordering::SeqCst);
+    FROM_OTHER_FILE.store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Whether the backup read last came from printed cards, which hold no repair words.
@@ -203,9 +208,16 @@ pub(crate) fn from_cards() -> bool {
     FROM_CARDS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// Whether the backup read last came from a file of something other than cards: all its codes are
+/// its own, whatever a count said for printed cards (AUD-019-FUN001).
+pub(crate) fn from_other_file() -> bool {
+    FROM_OTHER_FILE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The text of `item`, taken to be read, and whether it came from printed cards.
 fn taken(item: &Item) -> SecretText {
     FROM_CARDS.store(item.cards.is_some(), std::sync::atomic::Ordering::SeqCst);
+    FROM_OTHER_FILE.store(item.cards.is_none(), std::sync::atomic::Ordering::SeqCst);
     item.text()
 }
 
