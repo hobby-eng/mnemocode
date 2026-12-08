@@ -13,7 +13,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
 
 use mnemocode::random::Random;
 use mnemocode::secret::SecretBytes;
@@ -25,8 +24,15 @@ use secret_protection_core::rename_new;
 use super::random::SystemRandom;
 
 mod error;
+mod made;
 
 pub(crate) use error::FileError;
+pub(crate) use made::remove_left;
+use made::{
+    FILLING, forget, made_identity, made_while_filling, note, remove_any, remove_made,
+    remove_own_file, remove_staging,
+};
+pub(super) use made::{Identity, identity_of, identity_of_file};
 // In a worker the files are the parent's, which runs each public call here (relay.rs).
 use super::relay::{in_parent, parent, remote};
 
@@ -387,138 +393,6 @@ pub(crate) fn read_bounded(
     Ok(exact)
 }
 
-/// The staging folders and files not yet removed, and the output folders being filled, each with
-/// the identity it was made with, noted once made; an exit at once removes them ([`remove_left`]).
-static TEMPORARY: Mutex<Vec<(PathBuf, Identity)>> = Mutex::new(Vec::new());
-
-/// What this program made, each path with the identity it was made with.
-type MadeHere = Vec<(PathBuf, Option<Identity>)>;
-
-/// The folder made before the seed phrase that a save fills in place, and what this program made
-/// in it: what a failed or cancelled save removes, leaving what another program put there
-/// (AUD-012-FUN004).
-static FILLING: Mutex<Option<(PathBuf, MadeHere)>> = Mutex::new(None);
-
-/// Records `path`, just made with the identity `made`, where it lies in the folder being filled.
-fn made_while_filling(path: &Path, made: Option<Identity>) {
-    if let Ok(mut filling) = FILLING.lock()
-        && let Some((folder, list)) = filling.as_mut()
-        && path.parent() == Some(folder.as_path())
-    {
-        list.push((path.to_path_buf(), made));
-    }
-}
-
-/// Removes from `folder` what this program made in it, each while it is still the one made, and
-/// nothing once `folder` is no longer the one made before the seed phrase.
-fn remove_made(folder: &Path, made: &[(PathBuf, Option<Identity>)]) -> io::Result<()> {
-    if !super::prepared::still_reserved(folder) {
-        return Ok(());
-    }
-    for (path, identity) in made {
-        if identity.is_some() && identity_of(path) == *identity {
-            remove_any(path)?;
-        }
-    }
-    Ok(())
-}
-
-/// What tells a file or folder from another one made at its path since: its device and inode on
-/// Unix, its volume and file identifier on Windows (windows.rs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Identity(u64, u128);
-
-/// The [`Identity`] of what lies at `path`, a link itself and not what it points to; none where it
-/// cannot be read, which no cleanup takes for the one made (AUD-017-SEC006).
-pub(super) fn identity_of(path: &Path) -> Option<Identity> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = fs::symlink_metadata(path).ok()?;
-        Some(Identity(metadata.dev(), u128::from(metadata.ino())))
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use std::os::windows::io::AsHandle;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-        };
-        // Attributes only, a folder too, and a link itself.
-        let held = OpenOptions::new()
-            .access_mode(FILE_READ_ATTRIBUTES)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
-            .ok()?;
-        let (volume, id) = super::windows::file_id(held.as_handle())?;
-        Some(Identity(volume, id))
-    }
-}
-
-/// The [`Identity`] of the file `file` holds, read through its handle: the one made, whatever its
-/// name holds now (AUD-018-SEC002).
-pub(super) fn identity_of_file(file: &File) -> Option<Identity> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = file.metadata().ok()?;
-        Some(Identity(metadata.dev(), u128::from(metadata.ino())))
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsHandle;
-        let (volume, id) = super::windows::file_id(file.as_handle())?;
-        Some(Identity(volume, id))
-    }
-}
-
-/// Records `path`, made with the identity `made`, for [`remove_left`]: noted only once it is made.
-fn note(path: &Path, made: Identity) {
-    if let Ok(mut temporary) = TEMPORARY.lock() {
-        temporary.push((path.to_path_buf(), made));
-    }
-}
-
-/// The identity `path` was noted with.
-fn noted(path: &Path) -> Option<Identity> {
-    let temporary = TEMPORARY.lock().ok()?;
-    temporary
-        .iter()
-        .find(|(noted, _)| noted == path)
-        .map(|(_, made)| *made)
-}
-
-fn forget(path: &Path) {
-    if let Ok(mut temporary) = TEMPORARY.lock() {
-        temporary.retain(|(noted, _)| noted != path);
-    }
-}
-
-/// Removes at once every staging folder that its owner has not removed, and every output folder
-/// still being filled while it is still the one made, for a process about to end; returns those
-/// that could not be removed, which may still hold a private copy.
-pub(crate) fn remove_left() -> Vec<PathBuf> {
-    in_parent!(parent::remove_left());
-    let Ok(mut temporary) = TEMPORARY.lock() else {
-        return Vec::new();
-    };
-    let mut left = Vec::new();
-    for (folder, made) in temporary.drain(..) {
-        // Each is noted, once made, with the identity it was made with. One that can no longer be
-        // told from another is left and named, as it may hold a copy of the result.
-        let removable = match identity_of(&folder) {
-            Some(now) if now == made => true,
-            // Another's, made at its name since: left alone.
-            Some(_) => continue,
-            None => false,
-        };
-        if (!removable || remove_any(&folder).is_err()) && folder.exists() {
-            left.push(folder);
-        }
-    }
-    left
-}
-
 /// The characters of a staging folder's random suffix.
 const SUFFIX: &[u8; 36] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -535,46 +409,6 @@ fn make_staging(prefix: &Path) -> io::Result<PathBuf> {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
-    }
-}
-
-/// The identity of the folder just made at `folder`, for its cleanup to tell it from another; one
-/// that cannot be read is removed while empty, and the making fails.
-fn made_identity(folder: &Path) -> io::Result<Identity> {
-    identity_of(folder).ok_or_else(|| {
-        let _removed = fs::remove_dir(folder);
-        io::Error::other("the folder just made could not be told from another one at its name")
-    })
-}
-
-/// Removes the staging `folder` with all it holds, or only when it is `empty`, while it is still
-/// the one made, as noted; one that is not, or cannot be told from another, stays recorded and is
-/// refused, for the caller to name it (AUD-018-SEC002).
-fn remove_staging(folder: &Path, empty: bool) -> io::Result<()> {
-    if fs::symlink_metadata(folder).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
-        forget(folder);
-        return Ok(());
-    }
-    if identity_of(folder).is_none() || identity_of(folder) != noted(folder) {
-        return Err(io::Error::other(
-            "the staging folder is no longer the one made",
-        ));
-    }
-    if empty {
-        fs::remove_dir(folder)?;
-    } else {
-        fs::remove_dir_all(folder)?;
-    }
-    forget(folder);
-    Ok(())
-}
-
-/// Removes the file or the folder, with all it holds, at `path`.
-fn remove_any(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path)?.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
     }
 }
 
@@ -623,32 +457,6 @@ fn staged_file(prefix: &Path) -> Result<(PathBuf, File, Identity), FileError> {
             Err(error) => return Err(error.into()),
         }
     }
-}
-
-/// Removes the staged file `file` made at `path` with the identity `made`: on Windows through its
-/// handle, that file whatever is at the name now; on Unix by its name, only while that is still the
-/// file made, which no descriptor can remove. One that stays is refused, for the caller to name it.
-fn remove_own_file(file: File, path: &Path, made: Identity) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsHandle;
-        let _by_handle = made;
-        let removed = super::windows::remove_on_close(file.as_handle());
-        drop(file);
-        removed?;
-    }
-    #[cfg(not(windows))]
-    {
-        drop(file);
-        if identity_of(path) != Some(made) {
-            return Err(io::Error::other(
-                "the staged copy is no longer the one made",
-            ));
-        }
-        fs::remove_file(path)?;
-    }
-    forget(path);
-    Ok(())
 }
 
 /// Removes the staged file after a save failed with `failure`; where it stays, the failure says so.
