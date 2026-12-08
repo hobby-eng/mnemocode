@@ -103,4 +103,4 @@ required-features = ["sskr"]
 # The probe of wiped working copies splits a phrase into shares too.
 [[test]]
 name = "wipe_probe"
-required-features = ["sskr"]
+required-features = ["sskr", "search-date"]

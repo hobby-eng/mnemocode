@@ -1,6 +1,12 @@
-//! The library's working copies of word indexes, as wide as `usize` or as `u16`, and of the shifts
-//! the dates give, are wiped where they end, also in a host that does not register the zeroing
-//! allocator (CORE-24, AUD-013-SEC006, AUD-017-SEC004).
+//! The library's working copies of word indexes, as wide as `usize` or as `u16`, of the shifts
+//! the dates give, of the years of a date pattern, of the dates a search walks and of the words a
+//! place allows are wiped where they end, also in a host that does not register the zeroing
+//! allocator (CORE-24, AUD-013-SEC006, AUD-017-SEC004, AUD-018-SEC004).
+//!
+//! Its reach is narrow: the paths named here, with the values marked; blocks of `u16` or `usize`
+//! alignment up to 4,096 bytes only, so not text, nor bytes such as a pattern's months and days;
+//! nothing on the stack or in registers; and nothing that third-party code keeps. A path that
+//! passes is not shown to leave no copy elsewhere.
 //!
 //! This test's global allocator looks at each block of `u16` or `usize` values that is freed
 //! while a library path runs, before it gives the block back to the system's: the memory is still
@@ -25,9 +31,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use common::CountingRandom;
 use mnemocode::bip39::phrase::Phrase;
-use mnemocode::dates::{Date, derive_shifts};
+use mnemocode::bip39::table::english;
+use mnemocode::dates::answer::DatesAnswer;
+use mnemocode::dates::{Date, derive_shifts, parse_date_pattern};
 use mnemocode::modes::Mode;
 use mnemocode::modes::seedshift::{self, Indexes};
+use mnemocode::recovery::date_search::decoding_sample;
+use mnemocode::recovery::places::word_place_of;
 use mnemocode::sskr::split::split_backup;
 
 /// The words of the phrase looked for.
@@ -255,5 +265,62 @@ fn working_copies_of_word_indexes_are_wiped_where_they_end() {
         "derive_shifts"
     );
     assert_eq!(found_during(masked), 0, "Seedshift shifts");
+    dates_of_patterns_and_words_of_places(&phrase);
     assert!(LOOKED.load(Ordering::SeqCst) > 1);
+}
+
+/// Sets the mark to `values`, in their order.
+fn mark(values: &[usize]) {
+    for (mark, &value) in MARK.iter().zip(values) {
+        mark.store(value, Ordering::SeqCst);
+    }
+}
+
+/// The years of a date pattern, the dates a search walks and the words a place allows, each with
+/// a copy left as a control, on the way that ends well and on one refused part way
+/// (AUD-018-SEC004). Run from the one test, as the mark is shared.
+fn dates_of_patterns_and_words_of_places(phrase: &Phrase) {
+    mark(&[2005, 2015, 2025, 2035]);
+    let years: Vec<u16> = vec![2005, 2015, 2025, 2035];
+    assert_eq!(found_during(|| drop(std::hint::black_box(years))), 1);
+    let pattern = || drop(parse_date_pattern("??-??-20?5").expect("a pattern"));
+    assert_eq!(found_during(pattern), 0, "a date pattern");
+    // Refused once its parts are read: February has no day 31.
+    let refused = || assert!(parse_date_pattern("31-02-20?5").is_err());
+    assert_eq!(found_during(refused), 0, "a refused date pattern");
+    // A date as u16 values: its year, then its month and its day.
+    let january = |day: usize| 1 + (day << 8);
+    mark(&[2005, january(1), 2005, january(2)]);
+    let dates: Vec<Date> = (1..=4)
+        .map(|day| Date::new(2005, 1, day).expect("a date"))
+        .collect();
+    assert_eq!(found_during(|| drop(std::hint::black_box(dates))), 1);
+    let answer = DatesAnswer::parse("0?-01-2005 02-03-2004", Some(WORDS), true).expect("dates");
+    let searched =
+        || assert!(decoding_sample(Mode::Seedshift, &answer, WORDS).expect("a search") > 0);
+    assert_eq!(found_during(searched), 0, "a date search");
+    // The words of a place as typed, and refused at a later one.
+    let indexes: Vec<usize> = (0..6)
+        .map(|place| phrase.index(place).expect("a word"))
+        .collect();
+    mark(&indexes);
+    let copy: Vec<u16> = indexes
+        .iter()
+        .map(|&index| u16::try_from(index).expect("a word index"))
+        .collect();
+    assert_eq!(found_during(|| drop(std::hint::black_box(copy))), 1);
+    let typed: Vec<&str> = indexes.iter().map(|&index| english()[index]).collect();
+    let alternatives = typed.join("|");
+    let place = || drop(word_place_of(&alternatives, 1).expect("a place"));
+    assert_eq!(found_during(place), 0, "a place's words");
+    let unknown = format!("{alternatives}|notaword");
+    let refused = || assert!(word_place_of(&unknown, 1).is_err());
+    assert_eq!(found_during(refused), 0, "a refused place");
+    // The words a prefix allows.
+    let starting: Vec<usize> = (0..english().len())
+        .filter(|&index| english()[index].starts_with("pr"))
+        .collect();
+    mark(&starting);
+    let prefix = || drop(word_place_of("pr*", 1).expect("a prefix"));
+    assert_eq!(found_during(prefix), 0, "a prefix's words");
 }

@@ -4,7 +4,6 @@
 
 pub mod answer;
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::refusal::Refusal;
@@ -12,6 +11,7 @@ use crate::search::{CountRefused, kept_count};
 use crate::secret::SecretBytes;
 use crate::text::numbers::{WholeRange, integer_refusal};
 use crate::text::space::trim;
+use zeroize::{Zeroize, Zeroizing};
 
 /// A date of the calendar, checked: a year from 1 through 9999, a month from 1 through 12 and a day
 /// its month has.
@@ -356,25 +356,22 @@ pub fn parse_date(value: &str) -> Result<Date, DatesError> {
 /// month and day in calendar order, repeated to the phrase's length. Refused without a date and
 /// with more than the phrase takes. The shifts and every working copy are wiped where they end
 /// (AUD-017-SEC004).
-pub fn derive_shifts(
-    dates: &[Date],
-    word_count: usize,
-) -> Result<zeroize::Zeroizing<Vec<u16>>, DatesError> {
+pub fn derive_shifts(dates: &[Date], word_count: usize) -> Result<Zeroizing<Vec<u16>>, DatesError> {
     if dates.is_empty() {
         return Err(DatesError::NoDate);
     }
     if dates.len() > maximum_dates(word_count) {
         return Err(DatesError::TooManyDates(word_count));
     }
-    let mut sorted = zeroize::Zeroizing::new(dates.to_vec());
+    let mut sorted = Zeroizing::new(dates.to_vec());
     sorted.sort_unstable();
-    let mut sequence = zeroize::Zeroizing::new(Vec::with_capacity(sorted.len() * 3));
+    let mut sequence = Zeroizing::new(Vec::with_capacity(sorted.len() * 3));
     sequence.extend(
         sorted
             .iter()
             .flat_map(|date| [date.year, u16::from(date.month), u16::from(date.day)]),
     );
-    let mut shifts = zeroize::Zeroizing::new(Vec::with_capacity(word_count));
+    let mut shifts = Zeroizing::new(Vec::with_capacity(word_count));
     shifts.extend(sequence.iter().copied().cycle().take(word_count));
     Ok(shifts)
 }
@@ -387,13 +384,14 @@ pub fn is_date_pattern(value: &str) -> bool {
 }
 
 /// The dates a pattern allows: each part's values, each once, ascending, and a key that names it
-/// in one canonical way, year first, such as 2025-??-05|15.
+/// in one canonical way, year first, such as 2025-??-05|15. Each is held in an owner made to its
+/// length and wiped where it ends (AUD-018-SEC004).
 #[derive(Clone, PartialEq, Eq)]
 pub struct DatePattern {
-    key: String,
-    years: Vec<u16>,
-    months: Vec<u8>,
-    days: Vec<u8>,
+    key: Zeroizing<String>,
+    years: Zeroizing<Vec<u16>>,
+    months: Zeroizing<Vec<u8>>,
+    days: Zeroizing<Vec<u8>>,
 }
 
 /// Redacted: a date pattern is part of the secret.
@@ -407,27 +405,13 @@ impl DatePattern {
     /// A pattern of the given values, held to the rules of a parsed one: each part a value a date
     /// can have, each once and ascending, and at least one real date.
     pub fn new(key: &str, years: &[u16], months: &[u8], days: &[u8]) -> Result<Self, DatesError> {
-        let years = owned_part(years.iter().map(|&year| u64::from(year)), YEARS, "year")?;
-        let months = owned_part(
-            months.iter().map(|&month| u64::from(month)),
-            MONTHS,
-            "month",
-        )?;
-        let days = owned_part(days.iter().map(|&day| u64::from(day)), DAYS, "day")?;
+        let mut owned_key = Zeroizing::new(String::with_capacity(key.len()));
+        owned_key.push_str(key);
         let pattern = Self {
-            key: key.to_owned(),
-            years: years
-                .into_iter()
-                .filter_map(|year| u16::try_from(year).ok())
-                .collect(),
-            months: months
-                .into_iter()
-                .filter_map(|month| u8::try_from(month).ok())
-                .collect(),
-            days: days
-                .into_iter()
-                .filter_map(|day| u8::try_from(day).ok())
-                .collect(),
+            key: owned_key,
+            years: owned_part(years, YEARS, "year")?,
+            months: owned_part(months, MONTHS, "month")?,
+            days: owned_part(days, DAYS, "day")?,
         };
         if pattern.count() == 0 {
             return Err(DatesError::PatternCannotMatchDate);
@@ -494,28 +478,35 @@ impl DatePattern {
     }
 }
 
-/// The values of one part of a pattern, each once and ascending; refused when none can be a date.
-fn owned_part(
-    values: impl Iterator<Item = u64>,
+/// The values of one part of a pattern, each once and ascending, in an owner made to their count
+/// and wiped where it ends; refused when none can be a date.
+fn owned_part<T: Copy + Ord + Into<u64> + Zeroize>(
+    values: &[T],
     range: WholeRange,
     name: &'static str,
-) -> Result<Vec<u64>, DatesError> {
-    let set: BTreeSet<u64> = values.collect();
-    if set.is_empty() || !set.iter().all(|&value| range.contains(value)) {
+) -> Result<Zeroizing<Vec<T>>, DatesError> {
+    let mut part = Zeroizing::new(Vec::with_capacity(values.len()));
+    part.extend_from_slice(values);
+    part.sort_unstable();
+    part.dedup();
+    if part.is_empty() || !part.iter().all(|&value| range.contains(value.into())) {
         return Err(DatesError::PatternCannotMatchValid(name));
     }
-    Ok(set.into_iter().collect())
+    Ok(part)
 }
 
+/// The mask of a lone ?, cut to its part's width.
+const WHOLE_PART: &str = "????";
+
 /// The masks of one part: its values joined by |, each with ? for a forgotten digit, each once; a
-/// lone ? is the whole part.
-fn part_masks(part: &str, width: usize) -> Option<Vec<String>> {
-    let mut masks: Vec<String> = Vec::new();
-    for mask in part.split('|') {
-        let mask = if mask == "?" {
-            "?".repeat(width)
+/// lone ? is the whole part. Each is copied once checked, into an owner wiped where it ends.
+fn part_masks(part: &str, width: usize) -> Option<Zeroizing<Vec<String>>> {
+    let mut masks = Zeroizing::new(Vec::with_capacity(part.split('|').count()));
+    for written in part.split('|') {
+        let mask = if written == "?" {
+            WHOLE_PART.get(..width)?
         } else {
-            mask.to_owned()
+            written
         };
         let form = mask.len() == width
             && mask
@@ -524,42 +515,64 @@ fn part_masks(part: &str, width: usize) -> Option<Vec<String>> {
         if !form {
             return None;
         }
-        if !masks.contains(&mask) {
-            masks.push(mask);
+        if !masks.iter().any(|known: &String| known == mask) {
+            masks.push(mask.to_owned());
         }
     }
     Some(masks)
 }
 
-/// The numbers a mask writes: 10^(its ?) of them.
-fn mask_values(mask: &str) -> Vec<u64> {
-    let mut values = vec![0_u64];
-    for byte in mask.bytes() {
-        let digits: Vec<u64> = if byte == b'?' {
-            (0..10).collect()
-        } else {
-            vec![u64::from(byte - b'0')]
-        };
-        values = values
-            .iter()
-            .flat_map(|value| digits.iter().map(move |digit| value * 10 + digit))
-            .collect();
+/// Whether `mask`, digits and ? for a forgotten one, writes `value` at its width.
+fn writes(mask: &str, value: u64) -> bool {
+    let mut rest = value;
+    let mut fits = true;
+    for byte in mask.bytes().rev() {
+        fits &= byte == b'?' || u64::from(byte.wrapping_sub(b'0')) == rest % 10;
+        rest /= 10;
     }
+    fits && rest == 0
+}
+
+/// The values of `range` that one of `masks` writes, ascending, in an owner made to their count.
+fn matching<T: TryFrom<u64> + Zeroize>(masks: &[String], range: WholeRange) -> Zeroizing<Vec<T>> {
+    let written = |value: &u64| masks.iter().any(|mask| writes(mask, *value));
+    let count = (range.min..=range.max).filter(written).count();
+    let mut values = Zeroizing::new(Vec::with_capacity(count));
+    values.extend(
+        (range.min..=range.max)
+            .filter(written)
+            .filter_map(|value| T::try_from(value).ok()),
+    );
     values
 }
 
-/// The values of `range` that one of `masks` writes, each once, ascending.
-fn matching(masks: &[String], range: WholeRange) -> Vec<u64> {
-    let set: BTreeSet<u64> = masks
+/// The key that names a pattern of these masks, year, month and day, in one canonical way: each
+/// part's masks sorted and joined by |, the parts by -.
+fn pattern_key(parts: [&mut [String]; 3]) -> Zeroizing<String> {
+    let length = parts
         .iter()
-        .flat_map(|mask| mask_values(mask))
-        .filter(|&value| range.contains(value))
-        .collect();
-    set.into_iter().collect()
+        .flat_map(|masks| masks.iter())
+        .map(|mask| mask.len() + 1)
+        .sum();
+    let mut key = Zeroizing::new(String::with_capacity(length));
+    for (place, masks) in parts.into_iter().enumerate() {
+        masks.sort_unstable();
+        if place > 0 {
+            key.push('-');
+        }
+        for (index, mask) in masks.iter().enumerate() {
+            if index > 0 {
+                key.push('|');
+            }
+            key.push_str(mask);
+        }
+    }
+    key
 }
 
 /// The dates `value` stands for, DD-MM-YYYY with ? for a forgotten digit, values joined by |, or ?
 /// for a whole date; refused in another layout, with nothing forgotten, or where no date fits.
+/// Every working copy is wiped where it ends (AUD-018-SEC004).
 pub fn parse_date_pattern(value: &str) -> Result<DatePattern, DatesError> {
     let typed = trim(value);
     let text = if typed == WHOLE_DATE {
@@ -567,29 +580,18 @@ pub fn parse_date_pattern(value: &str) -> Result<DatePattern, DatesError> {
     } else {
         typed
     };
-    let (years, months, days) = read_parts(text, part_masks).ok_or(DatesError::PatternLayout)?;
+    let (mut years, mut months, mut days) =
+        read_parts(text, part_masks).ok_or(DatesError::PatternLayout)?;
     if !is_date_pattern(typed) {
         return Err(DatesError::NothingForgotten);
     }
-    let key_of = |masks: &[String]| {
-        let set: BTreeSet<&String> = masks.iter().collect();
-        set.into_iter().cloned().collect::<Vec<_>>().join("|")
-    };
-    let key = format!("{}-{}-{}", key_of(&years), key_of(&months), key_of(&days));
-    let narrow = |values: Vec<u64>| values;
-    let years: Vec<u16> = narrow(matching(&years, YEARS))
-        .into_iter()
-        .filter_map(|v| u16::try_from(v).ok())
-        .collect();
-    let months: Vec<u8> = narrow(matching(&months, MONTHS))
-        .into_iter()
-        .filter_map(|v| u8::try_from(v).ok())
-        .collect();
-    let days: Vec<u8> = narrow(matching(&days, DAYS))
-        .into_iter()
-        .filter_map(|v| u8::try_from(v).ok())
-        .collect();
-    DatePattern::new(&key, &years, &months, &days)
+    let key = pattern_key([&mut years, &mut months, &mut days]);
+    DatePattern::new(
+        &key,
+        &matching::<u16>(&years, YEARS),
+        &matching::<u8>(&months, MONTHS),
+        &matching::<u8>(&days, DAYS),
+    )
 }
 
 /// Refuses patterns where a key stands for patterns that allow other dates.
