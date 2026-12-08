@@ -202,12 +202,19 @@ pub(crate) fn run_secret(
     if mnemocode::secret::any_lock_refused() {
         warning_with_more(LOCK_WARNING, "memory-lock");
     }
-    done?;
-    report_renamed();
-    if !screen.wait_to_clear()? {
-        return Err(Stop::Cancelled);
-    }
-    screen.leave().map_err(|error| ScreenNotSwitched {
+    let ended = done.and_then(|()| {
+        report_renamed();
+        if screen.wait_to_clear()? {
+            Ok(())
+        } else {
+            Err(Stop::Cancelled)
+        }
+    });
+    // Left on every way out, its refusal said where nothing else ended the command; the drop only
+    // backs this up.
+    let left = screen.leave();
+    ended?;
+    left.map_err(|error| ScreenNotSwitched {
         leaving: true,
         reason: error.to_string(),
     })?;
