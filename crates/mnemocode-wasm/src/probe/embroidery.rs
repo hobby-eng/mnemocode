@@ -90,7 +90,17 @@ fn file_entries(pdf: &[u8], met: &mut Met) {
         "add backup file",
         files.add(pdf, JsValue::from_str("patterns/pattern.pdf")),
     );
-    let found = files.finish(Some("patterns".to_owned()));
+    // A root that is no text is refused, the files going with the object (AUD-020-SEC003).
+    met.refused(
+        "finish backup files with a number",
+        BackupFiles::new().finish(JsValue::from_f64(1.0)),
+    );
+    let Some(found) = met.ok(
+        "finish backup files",
+        files.finish(JsValue::from_str("patterns")),
+    ) else {
+        return;
+    };
     if let Some(Some(text)) = met.ok("found backup text", found.text(0.0)) {
         met.text(&text);
     }
@@ -140,7 +150,12 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
         let name = JsValue::from_str(&format!("shares/share-{place}.pdf"));
         met.ok("add share pattern file", files.add(pdf, name));
     }
-    let found = files.finish(Some("shares".to_owned()));
+    let Some(found) = met.ok(
+        "finish share files",
+        files.finish(JsValue::from_str("shares")),
+    ) else {
+        return;
+    };
     if let Some(found_shares) = met.ok("found share set", found.shares(0.0)) {
         if found_shares.len() != 2 {
             met.failed("found share set");
