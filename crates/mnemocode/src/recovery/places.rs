@@ -44,6 +44,8 @@ pub enum PlaceError {
     UnknownWrittenWord(usize),
     /// More combinations than a search takes, with what makes it smaller.
     TooManyCombinations(&'static str),
+    /// A search built by hand that no reader makes: the library's own refusal.
+    NotASearch,
 }
 
 impl fmt::Display for PlaceError {
@@ -73,6 +75,9 @@ impl fmt::Display for PlaceError {
                 "This search has more than {} combinations: {narrow}.",
                 counting(MAX_SEARCH_COMBINATIONS)
             ),
+            Self::NotASearch => f.write_str(
+                "These places are not a phrase's search: each holds its word numbers ascending, below 2048, a phrase's count of places or one fewer, and each mark names one of them.",
+            ),
         }
     }
 }
@@ -89,6 +94,7 @@ impl Refusal for PlaceError {
             Self::WordCount => "core.candidates.enter-words-you-their-order",
             Self::UnknownWrittenWord(_) => "core.candidates.unknown-english-bip39-word-at-place",
             Self::TooManyCombinations(_) => "core.candidates.search-more-than-combinations",
+            Self::NotASearch => "core.candidates.places-not-a-search",
         }
     }
 }
@@ -223,31 +229,34 @@ impl WordSearch {
     }
 
     /// Refuses a search that its readers would not make, as one built by hand may be: places of no
-    /// phrase's length, a place without a word, a word number past the list, or a mark past the
-    /// places (AUD-019-API002).
+    /// phrase's count, a place without a word, word numbers out of order, repeated or past the list,
+    /// or a mark past the places (AUD-019-API002).
+    #[cfg(feature = "search-word")]
     pub(crate) fn check(&self) -> Result<(), PlaceError> {
-        let words = |indexes: &Indexes| {
+        let within = |indexes: &[u16]| {
             indexes
-                .as_slice()
                 .iter()
                 .all(|&index| usize::from(index) < DICTIONARY_SIZE)
         };
+        // Ascending, each once: so a place holds at most as many words as the list.
+        let ascending = |indexes: &[u16]| indexes.windows(2).all(|pair| pair[0] < pair[1]);
         let fits = match self {
             Self::UnknownWords(places, marked) => {
                 is_word_count(places.len())
-                    && places
-                        .iter()
-                        .all(|place| !place.as_slice().is_empty() && words(place))
+                    && places.iter().all(|place| {
+                        let words = place.as_slice();
+                        !words.is_empty() && within(words) && ascending(words)
+                    })
                     && marked.iter().all(|&at| at < places.len())
             }
             Self::MissingWord(written) => {
-                is_word_count(written.as_slice().len() + 1) && words(written)
+                is_word_count(written.as_slice().len() + 1) && within(written.as_slice())
             }
         };
         if fits {
             Ok(())
         } else {
-            Err(PlaceError::PlaceCount)
+            Err(PlaceError::NotASearch)
         }
     }
 
@@ -389,8 +398,13 @@ pub struct Combinations {
 }
 
 impl Combinations {
-    /// The combinations of `places`, each of which holds at least one word.
+    /// The combinations of `places`, each of which holds at least one word; none at all where one
+    /// holds no word or more than the list has, which no reader gives, so that the walk never
+    /// indexes an empty place nor counts past its counters (AUD-019-API002).
     pub fn new(places: Vec<Indexes>) -> Self {
+        let ended = places
+            .iter()
+            .any(|place| place.as_slice().is_empty() || place.as_slice().len() > DICTIONARY_SIZE);
         let counters = Indexes::new(vec![0; places.len()]);
         let words = Indexes::new(
             places
@@ -403,7 +417,7 @@ impl Combinations {
             counters,
             words,
             started: false,
-            ended: false,
+            ended,
         }
     }
 

@@ -614,13 +614,27 @@ mod tests {
             WordSearch::UnknownWords(places(Vec::new()), vec![3]),
             WordSearch::UnknownWords(places(vec![2048]), vec![3]),
             WordSearch::UnknownWords(places(vec![1, 2]), vec![12]),
+            WordSearch::UnknownWords(places(vec![2, 1]), vec![3]),
+            WordSearch::UnknownWords(places(vec![1, 1]), vec![3]),
             WordSearch::UnknownWords(vec![Indexes::new(vec![1, 2]); 5], vec![0]),
             WordSearch::MissingWord(Indexes::new(vec![1; 12])),
         ] {
             assert!(matches!(
                 WordCandidateSearch::new(search, None, WordLimits::default()),
-                Err(WordSearchError::Place(PlaceError::PlaceCount))
+                Err(WordSearchError::Place(PlaceError::NotASearch))
             ));
         }
+        // The walk itself takes no combination of a place without a word, nor counts past a place
+        // longer than the list.
+        assert!(
+            Combinations::new(vec![Indexes::new(Vec::new())])
+                .next_words()
+                .is_none()
+        );
+        assert!(
+            Combinations::new(vec![Indexes::new(vec![1; 70_000])])
+                .next_words()
+                .is_none()
+        );
     }
 }
