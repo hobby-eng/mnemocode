@@ -10,6 +10,7 @@ use mnemocode::backup::record::parse_record;
 use mnemocode::bip39::sizes::is_word_count;
 use mnemocode::forms::Form;
 use mnemocode::qr::{self, QrError};
+use mnemocode::recovery::marked::MissingCodes;
 use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
 use mnemocode::sskr::share::{Share, ShareInfo};
@@ -84,7 +85,10 @@ pub fn held_in_text(text: &SecretText, records: bool, among_others: bool) -> Hel
     }
     match read_share(line) {
         Ok(read) => Held::Share(read.share, text.clone()),
-        Err(_) if records && (!among_others || looks_like_backup(line)) => {
+        // A QR code of nothing but spaces holds nothing, named on its own too (AUD-018-FUN002).
+        Err(_)
+            if records && !line.trim().is_empty() && (!among_others || looks_like_backup(line)) =>
+        {
             Held::Whole(text.clone())
         }
         Err(_) => Held::Nothing,
@@ -92,22 +96,29 @@ pub fn held_in_text(text: &SecretText, records: bool, among_others: bool) -> Hel
 }
 
 /// Whether `line`, a QR code's text that holds no share, looks like a backup: a record of
-/// MnemoCode, a damaged one included, which then says what is wrong with it; or codes of a form
-/// in the number a phrase takes, with three or six repair words after them or none, checksum or
-/// not. A link or a contact in a QR code beside the backups is none (AUD-017-FUN001).
+/// MnemoCode, a damaged one included, which then says what is wrong with it; codes read as direct
+/// recovery reads them, place by place, in the number a phrase takes, with three or six repair
+/// words after them or none, checksum or not, and in colours whole; or codes with marks. A link or
+/// a contact in a QR code beside the backups is none (AUD-017-FUN001, AUD-018-FUN001).
 fn looks_like_backup(line: &str) -> bool {
     if !matches!(parse_record(line), Ok(None)) {
         return true;
     }
-    Form::ALL.into_iter().any(|form| {
-        form.read(line).is_ok_and(|indexes| {
-            // The indexes read are wiped where they end (CORE-24).
-            let count = zeroize::Zeroizing::new(indexes).len();
-            [0, 3, 6]
-                .into_iter()
-                .any(|repair| count.checked_sub(repair).is_some_and(is_word_count))
-        })
-    })
+    let counted = |count: usize| {
+        [0, 3, 6]
+            .into_iter()
+            .any(|repair| count.checked_sub(repair).is_some_and(is_word_count))
+    };
+    // The forms that take repair words, read as Decode reads codes that may end with them.
+    let placed = [Form::English, Form::Indexes, Form::Unicode]
+        .into_iter()
+        .any(|form| form.places(line).is_ok_and(|places| counted(places.len())));
+    // The colours, read whole; the indexes read are wiped where they end (CORE-24).
+    let colored = [Form::ColorsUnicode, Form::Colors].into_iter().any(|form| {
+        form.read(line)
+            .is_ok_and(|indexes| is_word_count(zeroize::Zeroizing::new(indexes).len()))
+    });
+    placed || colored || (MissingCodes::marked(line) && !MissingCodes::forms(line).is_empty())
 }
 
 /// The text of a QR code image: its hidden record, or else what it shows.
@@ -805,11 +816,28 @@ mod tests {
             ),
             Some(FileKind::Qr)
         );
+        // Nothing but spaces is nothing, named on its own too (AUD-018-FUN002).
+        let blank = qr::png("   ").unwrap();
+        assert_eq!(
+            Collector::of_one_file().add(PathBuf::from("blank.png"), &blank),
+            None
+        );
+        // English codes with repair words after them, plain and hidden behind a link, count as
+        // they read directly (AUD-018-FUN001).
+        let repaired = ["abandon"; 30].join(" ");
+        let mut folder = Collector::new();
+        folder.add(PathBuf::from("plain.png"), &qr::png(&repaired).unwrap());
+        let hidden = qr::hidden::png("https://example.com/menu", &repaired).unwrap();
+        folder.add(PathBuf::from("hidden.png"), &hidden);
+        assert_eq!(folder.finish(Path::new("")).len(), 2);
         let fifteen = ["abandon"; 15].join(" ");
+        let marked = format!("{} ?", ["abandon"; 11].join(" "));
         for (text, backup) in [
             ("MNC1:nothing:english:abandon", true),
             (phrase.as_str(), true),
             (fifteen.as_str(), true),
+            (repaired.as_str(), true),
+            (marked.as_str(), true),
             ("abandon abandon abandon", false),
             ("https://example.com/menu", false),
         ] {
