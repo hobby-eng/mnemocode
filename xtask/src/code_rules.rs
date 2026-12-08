@@ -4,6 +4,7 @@
 
 mod cases;
 pub(crate) mod deps;
+mod fuzz_names;
 mod layers;
 mod lints;
 mod refusals;
@@ -152,6 +153,7 @@ pub(crate) fn run(root: &Path) -> Result<(), Failure> {
     let sources = read_sources(rust, &mut problems);
     check_sources(&mut problems, &sources, &map);
     deps::check(&mut problems, root, &files, &map)?;
+    fuzz_names::check(&mut problems, root)?;
     lints::check_manifests(&mut problems, root, &files, &map)?;
     sizes::check(&mut problems, root, &files, &sources)?;
     sizes::check_tooling(&mut problems, root, &files)?;
