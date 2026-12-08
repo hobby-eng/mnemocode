@@ -290,7 +290,9 @@ fn check_lock_vendor_vectors(
         }
     }
     for package in not_locked_alike(&read(root, "Cargo.lock")?, &read(root, CONSUMER_LOCK)?) {
-        let message = format!("{package}: not as Cargo.lock has it; copy Cargo.lock over it");
+        let message = format!(
+            "{package}: not as Cargo.lock has it; copy Cargo.lock over it, then build it once without --locked, which keeps its versions"
+        );
         problems.report(CONSUMER_LOCK, 1, "CORE-47", &message);
     }
     for upstream in files
