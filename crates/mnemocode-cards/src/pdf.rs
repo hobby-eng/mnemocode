@@ -16,7 +16,7 @@ use pdf_writer::types::{BlendMode as PdfBlend, CidFontType, FontFlags, SystemInf
 use pdf_writer::writers::Catalog;
 use pdf_writer::{Chunk, Content, Filter, Name, Rect, Ref, Str};
 use subsetter::GlyphRemapper;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::scene::{Blend, Page, Path, Picture, Pixels, Segment, Step, UiFont};
 
@@ -337,6 +337,25 @@ struct PageContent {
     images: BTreeSet<String>,
 }
 
+/// A page's drawing, wiped where it is dropped unfinished, as when writing an image fails
+/// (AUD-022-SEC001).
+struct Drawing(Content);
+
+impl Drawing {
+    /// The bytes drawn so far, taken; an empty drawing stays.
+    fn take(&mut self) -> Vec<u8> {
+        std::mem::replace(&mut self.0, Content::new())
+            .finish()
+            .into_vec()
+    }
+}
+
+impl Drop for Drawing {
+    fn drop(&mut self) {
+        self.take().zeroize();
+    }
+}
+
 /// The content of `page`.
 fn page_content<W: Write>(
     output: &mut Output<W>,
@@ -345,7 +364,8 @@ fn page_content<W: Write>(
     shared: &mut Shared,
     drawn: &mut DrawnGlyphs,
 ) -> Result<PageContent, PdfError> {
-    let mut content = Content::new();
+    let mut drawing = Drawing(Content::new());
+    let content = &mut drawing.0;
     let (mut states, mut images) = (BTreeSet::new(), BTreeSet::new());
     for step in &page.steps {
         match step {
@@ -361,7 +381,7 @@ fn page_content<W: Write>(
                 ]);
             }
             Step::Clip { path, even_odd } => {
-                write_path(&mut content, path);
+                write_path(content, path);
                 if *even_odd {
                     content.clip_even_odd();
                 } else {
@@ -380,10 +400,10 @@ fn page_content<W: Write>(
                     stroke: 1000,
                     blend: *blend,
                 };
-                states.insert(enter_state(&mut content, output, ids, shared, value)?);
+                states.insert(enter_state(content, output, ids, shared, value)?);
                 let (red, green, blue) = channels(*color);
                 content.set_fill_rgb(red, green, blue);
-                write_path(&mut content, path);
+                write_path(content, path);
                 content.fill_nonzero();
                 content.restore_state();
             }
@@ -398,11 +418,11 @@ fn page_content<W: Write>(
                     stroke: thousandths(*opacity),
                     blend: Blend::Normal,
                 };
-                states.insert(enter_state(&mut content, output, ids, shared, value)?);
+                states.insert(enter_state(content, output, ids, shared, value)?);
                 let (red, green, blue) = channels(*color);
                 content.set_stroke_rgb(red, green, blue);
                 content.set_line_width(*width as f32);
-                write_path(&mut content, path);
+                write_path(content, path);
                 content.stroke();
                 content.restore_state();
             }
@@ -441,7 +461,7 @@ fn page_content<W: Write>(
         }
     }
     Ok(PageContent {
-        bytes: Zeroizing::new(content.finish().into_vec()),
+        bytes: Zeroizing::new(drawing.take()),
         states,
         images,
     })

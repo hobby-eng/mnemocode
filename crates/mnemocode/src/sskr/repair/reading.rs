@@ -8,7 +8,7 @@ use std::fmt;
 use zeroize::{Zeroize, Zeroizing};
 
 use super::super::forms::{ShareFormat, read_share};
-use super::super::gf2::{Bits, bit_fields, linearize, solve, unit_vectors};
+use super::super::gf2::{Bits, bit_fields_wiped, linearize, solve, unit_vectors};
 use super::super::marks::{AmbiguousMarks, CodeConstraints, ReadBits, ReadingUnits, unit_models};
 use super::super::restore::{FilledElement, SetShare};
 use super::super::share::SHARE_METADATA_BYTES;
@@ -303,8 +303,8 @@ impl ReadingSpace {
         let Some(read_bits) = &reading.units.read_bits else {
             return (residual, payload);
         };
-        let read = bit_fields(
-            &reading
+        let read = bit_fields_wiped(
+            reading
                 .holes
                 .iter()
                 .map(|&hole| {
@@ -315,7 +315,7 @@ impl ReadingSpace {
                         .map_or(0, |bits| (values[hole] ^ bits.value) & bits.mask);
                     (u64::from(change), reading.unit_bits())
                 })
-                .collect::<Vec<_>>(),
+                .collect(),
         );
         (
             residual.shifted_up(reading.unknown_bits()).xor(&read),

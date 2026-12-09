@@ -8,7 +8,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::super::bytewords::{BYTEWORDS, byte_of};
 use super::super::forms::{Mixed, SHARE_HEADER_BYTES, ShareFormat, share_mask, share_word_index};
-use super::super::gf2::{Bits, bit_fields};
+use super::super::gf2::{Bits, bit_fields_wiped};
 use super::super::share::{
     CBOR_BYTE_STRING, CBOR_BYTE_STRING_ONE_BYTE_LENGTH, CBOR_SHORT_LENGTH_LIMIT, CBOR_UINT16_TAG,
     MEMBER_BYTE, NIBBLE_BITS, SHARE_LENGTHS, SSKR_CBOR_TAGS,
@@ -50,10 +50,14 @@ impl ShareFormat {
             Self::Indexes => share_word_index(unit),
             Self::Unicode => index_of_unicode(unit).and_then(|index| u32::try_from(index).ok()),
             Self::Colors => color_value(unit),
-            Self::ColorsUnicode => match unicode_to_color_codes(unit).ok()?.as_slice() {
-                [color] => color_value(color),
-                _ => None,
-            },
+            Self::ColorsUnicode => {
+                // The unit's colour, wiped once valued (AUD-020-SEC001).
+                let colors = Zeroizing::new(unicode_to_color_codes(unit).ok()?);
+                match colors.as_slice() {
+                    [color] => color_value(color),
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -154,12 +158,13 @@ impl CborLayout {
             .into_iter()
             .find(|head| head.len() == self.header)
             .unwrap_or_default();
-        let mut rows: Vec<(u64, usize)> = tag
-            .iter()
-            .chain(&head)
-            .enumerate()
-            .map(|(index, &byte)| (u64::from(cbor[index] ^ byte), 8))
-            .collect();
+        let mut rows = Vec::with_capacity(tag.len() + head.len() + 1);
+        rows.extend(
+            tag.iter()
+                .chain(&head)
+                .enumerate()
+                .map(|(index, &byte)| (u64::from(cbor[index] ^ byte), 8)),
+        );
         rows.push((
             u64::from(cbor[tag.len() + self.header + MEMBER_BYTE] >> NIBBLE_BITS),
             4,
@@ -179,10 +184,14 @@ impl CborLayout {
     /// The residual and the payload of `cbor` in this layout, `recorded` its checksum as written:
     /// the checksum against the CBOR, then `fields` of the form, then the rows of the layout.
     fn evaluate(self, cbor: &[u8], recorded: u32, fields: &[(u64, usize)]) -> (Bits, SecretBytes) {
-        let mut all = vec![(u64::from(crc32(cbor) ^ recorded), CRC32_BYTES * 8)];
+        let mut rows = self.rows(cbor);
+        // At its full room, so that no copy is left behind, and wiped once packed (AUD-020-SEC001).
+        let mut all = Vec::with_capacity(1 + fields.len() + rows.len());
+        all.push((u64::from(crc32(cbor) ^ recorded), CRC32_BYTES * 8));
         all.extend_from_slice(fields);
-        all.extend(self.rows(cbor));
-        (bit_fields(&all), self.payload(cbor))
+        all.extend_from_slice(&rows);
+        rows.iter_mut().for_each(|(value, _)| value.zeroize());
+        (bit_fields_wiped(all), self.payload(cbor))
     }
 }
 

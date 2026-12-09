@@ -278,6 +278,14 @@ pub(crate) fn bit_fields(fields: &[(u64, usize)]) -> Bits {
     packed
 }
 
+/// [`bit_fields`] of fields that tell of a secret, their values wiped once packed
+/// (AUD-020-SEC001).
+pub(crate) fn bit_fields_wiped(mut fields: Vec<(u64, usize)>) -> Bits {
+    let packed = bit_fields(&fields);
+    fields.iter_mut().for_each(|(value, _)| value.zeroize());
+    packed
+}
+
 /// The `count` unit vectors, bit i alone in the i-th.
 pub(crate) fn unit_vectors(count: usize) -> Vec<Bits> {
     (0..count).map(Bits::unit).collect()
