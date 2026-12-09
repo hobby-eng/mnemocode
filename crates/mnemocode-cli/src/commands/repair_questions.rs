@@ -10,7 +10,7 @@ use super::asking::ask_list;
 use crate::gate::Stop;
 use crate::terminal::{Choice, Explanation, readme_link};
 
-/// What stands greyed where repair words were chosen: shares and cards do not take them.
+/// What stands greyed where repair words were chosen: shares do not take them.
 pub(crate) const NOT_WITH_REPAIR: &str = "not with repair words";
 
 /// Whether repair words follow the codes, and how many: `Some(None)` for none, none for back.

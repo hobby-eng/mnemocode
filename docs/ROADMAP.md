@@ -6,6 +6,13 @@ Plans, not promises. Current capabilities are distinguished from future work bel
 
 Each release carries the WebAssembly files of the pages of the [multi-chain wallet tools](https://github.com/hobby-eng/multi-chain-wallet-tools), one for each page and edition: the transformations, records, cards, cross-stitch patterns, hidden QR records, backups read from the files a page is given, the wallet checks of the twelve coins, and recovery of a forgotten word, of forgotten digits of the dates and of damaged Shamir shares, with the list of candidate phrases for the Discovery Scanner. The pages run these files, so the program and the pages run the same compiled code.
 
+## Repair words in more places
+
+- repair words for a cross-stitch pattern: asked after Seedshift as for codes, never written in the PDF or the legend, so that the pattern still looks like any other; the result shows them apart, in English words and word numbers, to be written down and kept elsewhere, and Decode takes them beside a legend read from a PDF or typed, a row that cannot be read standing for the words it carries;
+- repair words for the color forms (Colors, Colors as text): a block of their own, numbered apart, so that the colors of a backup stay as they are and backups made earlier read as before; a color must never read two ways;
+- the sheet for heirs names repair words that were written down apart from printed cards;
+- the check of a backup just written may take its codes alone as well as the codes with their repair words.
+
 ## Faster searches and larger workloads
 
 - speed up recovery of several forgotten words, with the same wallet checks for every supported coin;

@@ -155,7 +155,7 @@ gives the decisions, the evidence and what is open.
 ## Proposed set
 
 The table is the set as proposed; `Cargo.lock` holds the versions in use. Since then sha2 0.11.3,
-zeroize 1.9.2, skrifa 0.50.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
+zeroize 1.9.2, skrifa 0.50.0, image-webp 0.2.5, windows-sys 0.101.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
 replaced the versions below, and with 0.3.0 the core takes secret-protection-core and
 reed-solomon-core, since 2026-12-07 secret-protection-core 0.4.1 and reed-solomon-core 0.4.0 (0.3.1 and 0.3.0 before), and no longer libc
 and windows-sys, which moved to the command line with zeroize and secret-protection-core

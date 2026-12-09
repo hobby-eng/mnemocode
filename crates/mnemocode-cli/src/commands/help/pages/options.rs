@@ -131,7 +131,7 @@ pub(super) const REPAIR: HelpOption = HelpOption {
     value: Some("3|6"),
     summary: "Add 3 or 6 repair words after the codes",
     details: &[
-        "Repair words are computed from the codes, one code each, so that Decode puts a few wrong or unreadable codes right without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. They are as secret as the codes: any as many codes as the phrase has words give it back. For modes direct and seedshift and formats 1, 2 and 3; not with --sskr or cards. Decode then needs --repair with the same number, unless it reads an MNC2 record.",
+        "Repair words are computed from the codes, one code each, so that Decode puts a few wrong or unreadable codes right without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. They are as secret as the codes: any as many codes as the phrase has words give it back. For modes direct and seedshift and formats 1, 2 and 3; not with --sskr; printed cards hold the codes alone. Decode then needs --repair with the same number, unless it reads an MNC2 record.",
     ],
 };
 

@@ -29,7 +29,7 @@ Start with the [README](../README.md) to choose a task. Its sections follow the 
 
 | Guide                                            | What it covers                                                  |
 | ------------------------------------------------ | --------------------------------------------------------------- |
-| [Roadmap](ROADMAP.md)                            | Browser integration, search improvements and mobile plans       |
+| [Roadmap](ROADMAP.md)                            | Browser integration, repair words, searches and mobile plans    |
 | [Releasing](RELEASING.md)                        | Maintainer checks, signed tags, draft signing and publication   |
 | [Design and decisions](design/README.md)         | Architecture, platform protections, crate choices and decisions |
 | [Audit index](audits/README.md)                  | Reports and their original scope, source identities and limits  |

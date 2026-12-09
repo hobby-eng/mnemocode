@@ -40,7 +40,7 @@ Other target names and the canonical build are described in [Releasing](RELEASIN
 
 `mnemocode --help` lists commands. `mnemocode <command> --help` describes the options and examples; `-h` gives a short summary. In a source checkout, replace `mnemocode` with `target/release/mnemocode`.
 
-The Encode menu (including Embroidery) asks for the Seedshift version first and for its dates last, after the remaining settings and just before the seed phrase. Choosing no Seedshift skips dates. Dates stay on the private screen and are never added to the command preview. The equivalent `encode --configure --ask-secrets` (optionally `--format`, or `--sskr` as the menu's Split into shares runs it) or `stitch --configure --ask-secrets` asks the same settings. Plain `--ask-secrets` with explicit settings keeps its existing phrase-then-dates order. On Linux and macOS the isolation is entered once, after the paths are chosen and before the dates and the seed phrase are typed: from then on the command has no network and writes only into the new folder of the task's files. Available protections differ by platform and are reported on the private screen.
+The Encode menu (including Embroidery) asks for the Seedshift version first and for its dates last, after the remaining settings and just before the seed phrase. Choosing no Seedshift skips dates. Dates stay on the private screen and are never added to the command preview. The equivalent `encode --configure --ask-secrets` (optionally `--format`, or `--sskr` as the menu's Split into shares runs it) or `stitch --configure --ask-secrets` asks the same settings. Plain `--ask-secrets` with explicit settings keeps its existing phrase-then-dates order. On Linux and macOS the isolation is entered once, after the paths are chosen and before the dates and the seed phrase are typed: from then on the command has no network and writes only into the new folder of the task's files. Available protections differ by platform; `self-test` reports those that hold.
 
 ## Input files and limits
 
@@ -516,7 +516,7 @@ regardless of the menu choices.
 
 Every file of the task goes into a new folder made inside the folder chosen, `design-files`, or
 `design-files-1` and so on where the name is taken. It is made before the dates and the seed phrase
-are asked, and on Linux every other folder is closed to writing then: nothing that runs in MnemoCode
+are asked, and on Linux and macOS every other folder is closed to writing then: nothing that runs in MnemoCode
 can add, change or remove a file anywhere else, such as a shell's start-up file in the home folder.
 Going back from the dates or the seed phrase keeps that folder. A task left before anything is saved may leave the
 folder empty, and MnemoCode names it.
@@ -524,7 +524,7 @@ folder empty, and MnemoCode names it.
 ## Files named on the command line
 
 Each output that the options name is made before the seed phrase is read: a file empty, private
-and held open, a folder new and private. On Linux no folder is then open to writing but the new
+and held open, a folder new and private. On Linux and macOS no folder is then open to writing but the new
 ones, and the result is written into what was made for it. Where the drive keeps no private
 permissions (FAT32 or exFAT, an external drive on macOS), a warning names that file or folder
 before the seed phrase. The QR images that go with the PDF of shares (`--card-qr-png`), whose names
@@ -542,6 +542,7 @@ it at its name: delete it and run the command again.
 
 Terminal results mark the data to save with `SAVE THIS BACKUP`, or `SAVE THIS SHARE` for each
 Shamir share. Copy the entire block in the displayed order, up to `End of backup` or `End of share`.
+Repair words follow apart, under `REPAIR WORDS`, up to `End of repair words`.
 The data is bold where terminal styling is enabled; the labels remain visible with `NO_COLOR`.
 Seedshift still needs its original dates. Optional original words are for visual checking.
 These display labels are not added to records, QR payloads or redirected data.
