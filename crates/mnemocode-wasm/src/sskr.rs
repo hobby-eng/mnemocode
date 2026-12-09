@@ -19,6 +19,24 @@ use crate::host::{
     text,
 };
 
+#[wasm_bindgen]
+extern "C" {
+    /// A page's `Uint32Array` of group numbers, read where it is: its length first, so that one
+    /// past the bound is refused before any of it is copied (AUD-022-API001).
+    #[wasm_bindgen(typescript_type = "Uint32Array")]
+    pub type GroupNumbers;
+    #[wasm_bindgen(method, structural, getter)]
+    fn length(this: &GroupNumbers) -> u32;
+    #[wasm_bindgen(method, structural, indexing_getter)]
+    fn get(this: &GroupNumbers, index: u32) -> u32;
+}
+
+/// The numbers of `groups`, at most a threshold and a count for each of [`MAX_GROUPS`] groups;
+/// none past them, none of them read.
+fn group_numbers(length: u32, get: impl Fn(u32) -> u32) -> Option<Vec<u32>> {
+    (usize::try_from(length).ok()? <= 2 * MAX_GROUPS).then(|| (0..length).map(get).collect())
+}
+
 /// The shares of one split, each written in one form, in member order.
 #[wasm_bindgen]
 pub struct SplitShares {
@@ -124,17 +142,20 @@ impl SplitShares {
     /// `phrase` itself split into groups, `group_threshold` of them needed: `groups` holds a
     /// threshold and a count for each group in turn, within SSKR's limits (up to 16 groups of up
     /// to 16 shares; a threshold of 1 only for a group of one share). Written in `format`, each
-    /// group's shares in member order, the groups in order; restored and checked as `split`'s. The
-    /// glue copies `groups` in before the bound is checked: a page should pass at most 32 numbers.
+    /// group's shares in member order, the groups in order; restored and checked as `split`'s.
+    /// `groups` is read in place, its length first: past 32 numbers it is refused before any is
+    /// copied, and before the phrase is read.
     #[wasm_bindgen(js_name = splitGroups)]
     pub fn split_groups(
         phrase: JsValue,
         group_threshold: f64,
-        groups: &[u32],
+        groups: &GroupNumbers,
         format: JsValue,
     ) -> Result<SplitShares, JsValue> {
+        let numbers = group_numbers(groups.length(), |index| groups.get(index));
         after_secret(|| {
-            Self::groups_of_text(&text(&phrase)?, group_threshold, groups, &name(&format))
+            let numbers = numbers.ok_or_else(|| refused(&SplitError::Groups))?;
+            Self::groups_of_text(&text(&phrase)?, group_threshold, &numbers, &name(&format))
         })
     }
 
@@ -321,6 +342,24 @@ mod tests {
                 .starts_with("Any 2 of the 3 shares are enough to restore the masked phrase")
         );
         assert!(self_check_sskr(false).is_ok());
+    }
+
+    /// Group numbers past the bound are refused without one of them read; those within are read
+    /// in order (AUD-022-API001).
+    #[test]
+    fn group_numbers_past_the_bound_are_not_read() {
+        let read = std::cell::Cell::new(0);
+        let get = |index| {
+            read.set(read.get() + 1);
+            index + 1
+        };
+        assert_eq!(group_numbers(33, get), None);
+        assert_eq!(read.get(), 0);
+        assert_eq!(group_numbers(4, get), Some(vec![1, 2, 3, 4]));
+        assert_eq!(
+            group_numbers(32, get).map(|numbers| numbers.len()),
+            Some(32)
+        );
     }
 
     /// A split into groups, as the Deriver's panel asks: two groups needed of 2 of 3 and 3 of 5,
