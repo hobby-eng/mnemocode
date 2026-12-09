@@ -332,7 +332,9 @@ pub fn repaired(
         ShareRestoreOutcome::Stopped { lines } => {
             return Ok(ShareRepairOutcome::Stopped { lines });
         }
-        ShareRestoreOutcome::Few { message, lines } => {
+        // Shares of a set without a digest are repaired each alone, as too few are (AUD-027-FUN001).
+        ShareRestoreOutcome::Few { message, lines }
+        | ShareRestoreOutcome::NoDigest { message, lines } => {
             return match export_decision(None, wallet_given) {
                 ShareExportDecision::Trouble(message) => Ok(ShareRepairOutcome::Trouble {
                     message: message.to_owned(),

@@ -289,6 +289,13 @@ impl SearchResult {
                 lines: line_texts(lines),
                 ..Self::default()
             },
+            ShareRestoreOutcome::NoDigest { message, lines } => Self {
+                kind: "trouble",
+                message: Some(message),
+                code: Some(mnemocode::sskr::typed::TroubleCode::NoDigest.code()),
+                lines: line_texts(lines),
+                ..Self::default()
+            },
             ShareRestoreOutcome::Few { message, lines } => Self {
                 kind: "few",
                 message: Some(message),
