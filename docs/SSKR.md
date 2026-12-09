@@ -176,7 +176,7 @@ All the shares are repaired together, as one system of linear equations over GF(
 - all shares of a set carry the same identifier and thresholds, and each has its member number;
 - every share beyond the threshold lies on the polynomial of the others: each of its bytes is a fixed GF(256) combination of theirs, and multiplying by a fixed constant is linear over GF(2).
 
-Elimination solves this without trying any value. What it leaves open is decided by the 32-bit digest that the SSKR library keeps with the secret, where the threshold is 2 or more (a set whose shares each restore it alone keeps no digest, and its repair is not checked so): each combination is checked with HMAC-SHA256 in Gray code order, about 2.5 to 4.5 µs a try depending on the computer, and every one that passes is read as ordinary shares and restored by the SSKR library itself, which checks everything once more.
+Elimination solves this without trying any value. What it leaves open is decided by the 32-bit digest that the SSKR library keeps with the secret. Only a set of threshold 2 or more keeps one, so only such a set is repaired jointly. Marked shares of a set whose shares each restore it alone are not: its phrase is not restored from them, and written again (entry 6 of the menu or `sskr-export`) each is repaired alone, by its own checksum, as below. Each combination is checked with HMAC-SHA256 in Gray code order, about 2.5 to 4.5 µs a try depending on the computer, and every one that passes is read as ordinary shares and restored by the SSKR library itself, which checks everything once more.
 
 Before the search, MnemoCode shows how many combinations are open, how long they take, which marked elements would close the most if read again, and how many more shares would likely settle the rest. A search expected to take up to 12 hours starts at once, about 2^34 combinations, with its progress shown and Ctrl+C to stop it; a longer one needs `--max-tries` or a yes on the private screen, up to 2^40 combinations in all, about a month. Only sets of one group are repaired, which is all that the command line writes; sets of several groups, which the library's `split_groups` and the browser's `splitGroups` write, are restored whole but not repaired.
 
@@ -205,7 +205,7 @@ Every phrase that passes is listed with its fingerprint, and none is chosen. Eac
 
 ### Checking and rewriting repaired shares
 
-After a repair, MnemoCode names each filled-in element, by share and place, so that the written copy can be corrected. A repair proves that the shares fit their checks and, where the set keeps one, the secret digest; it does not prove that the wallet is the intended one, so check the wallet that comes back.
+After a repair, MnemoCode names each filled-in element, by share and place, so that the written copy can be corrected. A joint repair proves that the shares fit their checksums and the secret digest. A share repaired alone, as below, is checked only by its own checksum, even where its set keeps a digest. Neither proves that the wallet is the intended one, so check the wallet that comes back.
 
 To write repaired shares down again without seeing the seed phrase, use entry 6 of the menu, or `mnemocode sskr-export --ask-secrets`, and enter the shares with their marks; each comes back in its own form, unless `--format` names another. With the threshold of shares, they are repaired together, and when more than one set of shares fits, each is shown with the fingerprint of the phrase it holds and none is saved; a wallet check keeps the right one.
 

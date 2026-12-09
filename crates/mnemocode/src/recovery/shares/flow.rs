@@ -21,7 +21,7 @@ use crate::sskr::repair::report::{
     DateWork, NO_PHRASE_FITS, RepairReport, ReportLine, ShareRepairs,
 };
 use crate::sskr::restore::{SetBackup, ShareSet};
-use crate::sskr::typed::{ShareInput, TroubleKind};
+use crate::sskr::typed::{ShareInput, TroubleCode, TroubleKind};
 
 /// What a restore asks of a [`RestoreFlow`].
 pub struct ShareRestoreRequest {
@@ -145,6 +145,15 @@ pub enum ShareRestoreOutcome {
     /// The host stopped the search: nothing is told.
     Stopped {
         /// The lines of the report said before the stop.
+        lines: Vec<ReportLine>,
+    },
+    /// Marked shares of a set whose shares each restore it alone, which keeps no digest: not
+    /// repaired together, and a repair writes each again alone, by its own checksum, as with too
+    /// few (AUD-027-FUN001).
+    NoDigest {
+        /// Why, and how they are repaired.
+        message: String,
+        /// The lines of the report.
         lines: Vec<ReportLine>,
     },
     /// Too few shares to restore a phrase.
@@ -360,6 +369,11 @@ impl RestoreFlow {
                 let few = trouble.kind == TroubleKind::Few;
                 self.ended(if few {
                     ShareRestoreOutcome::Few {
+                        message: trouble.message,
+                        lines,
+                    }
+                } else if trouble.code == TroubleCode::NoDigest {
+                    ShareRestoreOutcome::NoDigest {
                         message: trouble.message,
                         lines,
                     }

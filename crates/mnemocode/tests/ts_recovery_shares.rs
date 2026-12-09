@@ -250,6 +250,9 @@ fn restored_value(outcome: &ShareRestoreOutcome) -> Value {
         ShareRestoreOutcome::NoPhrase { refusal, lines } => json!({
             "kind": "trouble", "lines": lines_value(lines), "message": refusal.to_string(), "question": null,
         }),
+        ShareRestoreOutcome::NoDigest { message, lines } => json!({
+            "kind": "trouble", "lines": lines_value(lines), "message": message, "question": null,
+        }),
         ShareRestoreOutcome::Few { message, lines } => json!({
             "kind": "few", "lines": lines_value(lines), "message": message, "question": null,
         }),
@@ -534,6 +537,56 @@ fn original_seedshift_shares_tell_a_last_word_that_fits_no_phrase() {
         ShareRestoreOutcome::Phrases { found, .. } => {
             assert_eq!(found.phrases.len(), 1);
             assert_eq!(found.phrases[0].unmasked.phrase.text().as_str(), TWELVE);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+// AUD-027-FUN001: a marked share of a set whose shares each restore it alone keeps no digest, so
+// its restore ends as such; a repair, as the browser's repairShares makes it, still writes it again
+// alone, put right by its own checksum.
+#[test]
+fn a_marked_share_of_a_set_of_one_is_repaired_alone_by_its_checksum() {
+    use mnemocode::sskr::split::{Group, split_groups};
+    let phrase = Phrase::parse(TWELVE).unwrap();
+    let groups = [Group {
+        threshold: 1,
+        count: 1,
+    }];
+    let share = split_groups(&phrase, 1, &groups, &mut Filled)
+        .unwrap()
+        .remove(0);
+    let written = share.ur();
+    let whole = written.as_str();
+    let (head, tail) = whole.split_at(whole.len() - 8);
+    let marked = vec![format!("{head}?{}", &tail[2..])];
+    let input = || {
+        let mut input = ShareInput::new(DECODE);
+        input.add(&marked).expect("a marked share");
+        input
+    };
+    let request = ShareRestoreRequest {
+        input: input(),
+        mode: Mode::Direct,
+        dates: None,
+        wallet: None,
+        keep: None,
+        limits: SearchLimits {
+            shares: None,
+            dates: None,
+        },
+        confirmed: false,
+        last_word: None,
+    };
+    let restored = restore_of(request).expect("a restore");
+    assert!(
+        matches!(restored, ShareRestoreOutcome::NoDigest { .. }),
+        "{restored:?}"
+    );
+    match repaired(restored, &input(), None, false).expect("a repair") {
+        ShareRepairOutcome::Shares { shares, .. } => {
+            assert_eq!(shares.len(), 1);
+            assert_eq!(shares[0].record.as_str(), whole);
         }
         other => panic!("{other:?}"),
     }

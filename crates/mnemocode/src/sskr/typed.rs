@@ -91,6 +91,8 @@ pub enum TroubleCode {
     SeveralGroups,
     /// Marked shares not of one set.
     SharesDoNotFit,
+    /// Shares of a set that keeps no digest to repair them together by.
+    NoDigest,
     /// Too much left open.
     TooManyCombinationsOpen,
     /// Shares the restore refuses.
@@ -116,6 +118,7 @@ impl TroubleCode {
             Self::ShareCountRefused => "sskr.share-input.share-count-refused",
             Self::SeveralGroups => "sskr.share-input.several-groups",
             Self::SharesDoNotFit => "sskr.share-input.shares-do-not-fit",
+            Self::NoDigest => "sskr.share-input.no-digest",
             Self::TooManyCombinationsOpen => "sskr.share-input.too-many-combinations-open",
             Self::SharesDoNotRestore => "sskr.share-input.shares-do-not-restore",
         }
@@ -963,6 +966,7 @@ impl ShareInput {
                     NoFitKind::ShareUnreadable => TroubleCode::ShareUnreadable,
                     NoFitKind::SeveralGroups => TroubleCode::SeveralGroups,
                     NoFitKind::SharesDoNotFit => TroubleCode::SharesDoNotFit,
+                    NoFitKind::NoDigest => TroubleCode::NoDigest,
                 },
                 None,
                 reason,
