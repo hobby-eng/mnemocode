@@ -1,6 +1,6 @@
 # Command-line reference
 
-For choosing a backup or recovery method, start with the [README](../README.md). This reference covers download verification, exact input and output formats, and command examples. All phrases and wallet references in examples are public test data.
+For choosing a backup or recovery method, start with the [README](../README.md). This reference covers download verification, exact input and output formats, and command examples; every command and option in short is in the [command reference](CLI_REFERENCE.md). All phrases and wallet references in examples are public test data.
 
 ## Download verification
 

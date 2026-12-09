@@ -4,6 +4,8 @@
 //! `help/pages`.
 
 mod pages;
+#[cfg(test)]
+mod reference;
 
 use mnemocode_cards::templates::CARD_TEMPLATES;
 use pages::{COMMAND_HELP, TOPIC_HELP};
