@@ -171,13 +171,15 @@ pub(crate) fn notes_room<T>(choices: &[Choice<T>]) -> usize {
     TEXT_WIDTH.saturating_sub(LABEL_INDENT + label_width(choices) + NOTE_GAP.len())
 }
 
-/// The lines of a list; the chosen entry has a cyan marker and a bold label. An entry with an
-/// example shows it on a second row.
+/// The lines of a list; the chosen entry has a cyan marker and a bold label. Every entry takes the
+/// same rows, so that none runs into the next: its note whole on one row, and where an
+/// entry of the list has an example on a second row, every entry has one, empty where it has none.
 fn list_lines<T>(choices: &[Choice<T>], selected: usize) -> Vec<String> {
     let channel = Channel::Error;
     let width = label_width(choices);
     let room = notes_room(choices);
     let beside = " ".repeat(LABEL_INDENT + width + NOTE_GAP.len());
+    let examples = choices.iter().any(|choice| choice.example.is_some());
     choices
         .iter()
         .enumerate()
@@ -193,12 +195,8 @@ fn list_lines<T>(choices: &[Choice<T>], selected: usize) -> Vec<String> {
                 " ".to_owned()
             };
             let label = shown_label(choice, chosen);
-            // A note longer than its column goes on under it rather than being cut.
-            let notes = choice
-                .note
-                .as_deref()
-                .map_or_else(Vec::new, |note| super::wrap_text(note, room));
-            let first = match notes.first() {
+            // Whole on one row, never wrapped beside the labels.
+            let first = match choice.note.as_deref() {
                 None => format!("{marker} {number}  {label}"),
                 Some(note) => format!(
                     "{marker} {number}  {label}{}{NOTE_GAP}{}",
@@ -207,15 +205,11 @@ fn list_lines<T>(choices: &[Choice<T>], selected: usize) -> Vec<String> {
                 ),
             };
             let mut rows = vec![first];
-            rows.extend(
-                notes
-                    .iter()
-                    .skip(1)
-                    .map(|note| format!("{beside}{}", paint(channel, style::MUTED, note))),
-            );
             if let Some(example) = &choice.example {
                 let shown = paint(channel, style::MUTED, &shortened(example, room));
                 rows.push(format!("{beside}{shown}"));
+            } else if examples {
+                rows.push(String::new());
             }
             rows
         })
@@ -239,7 +233,9 @@ fn shown_label<T>(choice: &Choice<T>, chosen: bool) -> String {
 fn digits_in_words(digits: &[u32]) -> String {
     let lowest = digits.iter().copied().min().unwrap_or(0);
     let highest = digits.iter().copied().max().unwrap_or(0);
-    if digits.len() as u32 == highest - lowest + 1 {
+    if digits.len() == 1 {
+        lowest.to_string()
+    } else if digits.len() as u32 == highest - lowest + 1 {
         format!("{lowest} to {highest}")
     } else {
         list_in_words(digits, "or")
@@ -281,19 +277,15 @@ fn shortcut_place<T>(choices: &[Choice<T>], key: Key) -> Option<usize> {
         .find(|&place| choices[place].enabled && choices[place].shortcut_at(place) == Some(pressed))
 }
 
-/// Moves across enabled entries only; the current enabled entry is the fallback.
+/// Moves to the entry above or below, a greyed one too, so that the arrows always move and its note
+/// says why it cannot be chosen; it is never chosen or ticked.
 fn next_choice<T>(choices: &[Choice<T>], selected: usize, key: Key) -> usize {
-    let count = choices.len();
-    (1..=count)
-        .map(|step| {
-            if key == Key::Up {
-                (selected + count - step) % count
-            } else {
-                (selected + step) % count
-            }
-        })
-        .find(|&index| choices[index].enabled)
-        .unwrap_or(selected)
+    let count = choices.len().max(1);
+    if key == Key::Up {
+        (selected + count - 1) % count
+    } else {
+        (selected + 1) % count
+    }
 }
 
 fn back_from_list<T>(drawn: &[String], above: usize) -> Chosen<T> {
@@ -598,7 +590,7 @@ pub(crate) fn choose_from<T: Clone>(
             }
             Key::Back => return Ok(back_from_list(&drawn, above())),
             Key::Previous if super::steps_back() => return Ok(back_from_list(&drawn, above())),
-            Key::Enter => selected,
+            Key::Enter if choices[selected].enabled => selected,
             key @ (Key::Digit(_) | Key::Letter(_)) => {
                 let Some(chosen) = shortcut_place(choices, key) else {
                     continue;
@@ -645,7 +637,11 @@ fn checklist_entries<T: Clone>(choices: &[Choice<T>], ticked: &[bool]) -> Vec<Ch
         .iter()
         .zip(ticked)
         .map(|(choice, &on)| Choice {
-            label: format!("{} {}", if on { "[x]" } else { "[ ]" }, choice.label),
+            label: format!(
+                "{} {}",
+                if on && choice.enabled { "[x]" } else { "[ ]" },
+                choice.label
+            ),
             ..choice.clone()
         })
         .collect()
@@ -698,7 +694,7 @@ pub(crate) fn choose_many<T: Clone>(
             Key::Back => return Ok(back_from_list(&drawn, above())),
             Key::Previous if super::steps_back() => return Ok(back_from_list(&drawn, above())),
             Key::Enter => break,
-            Key::Space => ticked[selected] = !ticked[selected],
+            Key::Space if choices[selected].enabled => ticked[selected] = !ticked[selected],
             key @ (Key::Digit(_) | Key::Letter(_)) => {
                 let Some(place) = shortcut_place(choices, key) else {
                     continue;
@@ -995,14 +991,41 @@ mod tests {
         assert_eq!(shortcut_place(&choices, Key::Digit(1)), None);
         assert_eq!(shortcut_place(&choices, Key::Digit(3)), None);
         assert_eq!(shortcut_place(&choices, Key::Digit(4)), Some(3));
-        assert_eq!(next_choice(&choices, 1, Key::Down), 3);
-        assert_eq!(next_choice(&choices, 3, Key::Down), 1);
-        assert_eq!(next_choice(&choices, 1, Key::Up), 3);
-        assert_eq!(next_choice(&choices, 3, Key::Up), 1);
+        // The arrows move onto a greyed entry too, which only its keys cannot choose.
+        assert_eq!(next_choice(&choices, 1, Key::Down), 2);
+        assert_eq!(next_choice(&choices, 3, Key::Down), 0);
+        assert_eq!(next_choice(&choices, 1, Key::Up), 0);
+        assert_eq!(next_choice(&choices, 0, Key::Up), 3);
+        // A greyed entry is never shown ticked.
+        let shown = checklist_entries(&choices, &[true, true, true, true]);
+        assert_eq!(shown[0].label, "[ ] minimum");
+        assert_eq!(shown[1].label, "[x] low");
         assert_eq!(choice_shortcuts(&choices), vec!['2', '4']);
         let shown = list_lines(&choices, 1).join("\n");
         assert!(shown.contains("minimum"));
         assert!(shown.contains("balanced"));
+    }
+
+    /// Every entry of a list takes the same rows: a long note stays on its row, and where one entry
+    /// has an example, the others have an empty row in its place.
+    #[test]
+    fn every_entry_of_a_list_takes_the_same_rows() {
+        let long = "a note far longer than the room that a list leaves beside its labels in a line";
+        let choices = [
+            Choice::noted("first", long, 1),
+            Choice::noted("second", "short", 2),
+        ];
+        assert_eq!(list_lines(&choices, 0).len(), 2);
+        let with_example = [
+            Choice::noted("first", "short", 1),
+            Choice {
+                example: Some("1 2 3".to_owned()),
+                ..Choice::noted("second", "short", 2)
+            },
+        ];
+        let rows = list_lines(&with_example, 0);
+        assert_eq!(rows.len(), 4);
+        assert!(rows[1].is_empty());
     }
 
     #[test]
@@ -1010,5 +1033,6 @@ mod tests {
         let menu = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 's', 'q'];
         assert_eq!(shortcuts_in_words(&menu), "0 to 9, s or q");
         assert_eq!(shortcuts_in_words(&['1', '2', '3']), "1 to 3");
+        assert_eq!(shortcuts_in_words(&['1']), "1");
     }
 }
