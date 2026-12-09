@@ -185,6 +185,7 @@ impl Refusal for CombineError {
             Self::NoFit(NoFitKind::ShareUnreadable, _) => "sskr.share-set.share-unreadable",
             Self::NoFit(NoFitKind::SeveralGroups, _) => "sskr.share-set.several-groups",
             Self::NoFit(NoFitKind::SharesDoNotFit, _) => "sskr.share-set.shares-do-not-fit",
+            Self::NoFit(NoFitKind::NoDigest, _) => "sskr.share-set.no-digest",
             Self::TooManyOpen(_) => "sskr.share-set.too-many-combinations-open",
             Self::NoPhraseFits => "sskr.share-set.no-phrase-fits",
             Self::SeveralPhrases => "sskr.share-set.more-than-one-phrase-fits-shares-read-more",
@@ -799,6 +800,32 @@ fn digest_checks_shares(infos: &[ShareInfo]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Marked shares of a set each of whose shares restores it alone are refused as keeping no
+    /// digest, not as too few: no other share would settle them (AUD-026-API001).
+    #[test]
+    fn marked_shares_of_a_set_of_one_needed_are_refused_as_keeping_no_digest() {
+        use crate::sskr::split::{Group, split_groups};
+        use crate::sskr::testing::Counting;
+        let phrase = Phrase::parse(crate::self_check::vectors::PUBLIC_MNEMONIC).unwrap();
+        let one = Group {
+            threshold: 1,
+            count: 1,
+        };
+        let shares = split_groups(&phrase, 1, &[one], &mut Counting(0)).unwrap();
+        let written = shares[0].ur();
+        let text = written.as_str();
+        let at = text.len() - 8;
+        let marked = format!("{}?{}", &text[..at], &text[at + 2..]);
+        let refused = ShareSet::combine(&[marked.as_str()], None).unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                CombineError::NoFit(crate::sskr::joint::NoFitKind::NoDigest, _)
+            ),
+            "{refused:?}"
+        );
+    }
     use crate::sskr::engine::{Group, split_seeded};
     use crate::sskr::text::compact_ur;
 

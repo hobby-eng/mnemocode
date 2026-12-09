@@ -110,6 +110,9 @@ pub enum NoFitKind {
     SeveralGroups,
     /// Shares that are not of one set as read.
     SharesDoNotFit,
+    /// Shares of a set each of whose shares restores it alone, which keeps no digest to repair them
+    /// together by (AUD-026-API001).
+    NoDigest,
 }
 
 impl NoFitKind {
@@ -119,6 +122,7 @@ impl NoFitKind {
             Self::ShareUnreadable => "share-unreadable",
             Self::SeveralGroups => "several-groups",
             Self::SharesDoNotFit => "shares-do-not-fit",
+            Self::NoDigest => "no-digest",
         }
     }
 }

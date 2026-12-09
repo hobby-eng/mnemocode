@@ -406,6 +406,15 @@ impl JointAssessor {
             ));
         }
         if solved.ways.branches.is_empty() {
+            if solved.ways.no_digest {
+                return Stage::Ended(refusal(
+                    shares,
+                    Verdict::NoFit(NoFitKind::NoDigest),
+                    "Each share of this set restores it alone, so the set keeps no digest to check a repair by, and its marked elements are not filled in: read them again from the written share."
+                        .to_owned(),
+                    None,
+                ));
+            }
             if !solved.ways.needs_more {
                 return Stage::Ended(refusal(
                     shares,
