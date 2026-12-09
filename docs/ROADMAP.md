@@ -13,6 +13,10 @@ Each release carries the WebAssembly files of the pages of the [multi-chain wall
 - the sheet for heirs names repair words that were written down apart from printed cards;
 - the check of a backup just written may take its codes alone as well as the codes with their repair words.
 
+## Shamir shares in groups on the command line
+
+- split a phrase into several groups of shares from the command line and the menu, as the Rust library's `split_groups` and the browser's `splitGroups` already do: a threshold of groups, and each group's own threshold and count.
+
 ## Faster searches and larger workloads
 
 - speed up recovery of several forgotten words, with the same wallet checks for every supported coin;
