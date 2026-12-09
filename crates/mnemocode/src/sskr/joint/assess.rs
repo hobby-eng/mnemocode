@@ -410,7 +410,7 @@ impl JointAssessor {
                 return Stage::Ended(refusal(
                     shares,
                     Verdict::NoFit(NoFitKind::NoDigest),
-                    "Each share of this set restores it alone, so the set keeps no digest to check a repair by, and its marked elements are not filled in: read them again from the written share."
+                    "Each share of this set restores it alone, so the set keeps no digest to check a joint repair by: a share written again is repaired alone, by its own checksum, or read its marked elements again from the written share."
                         .to_owned(),
                     None,
                 ));
