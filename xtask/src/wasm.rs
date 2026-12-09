@@ -4,6 +4,7 @@
 //! probe checks (`probe`).
 
 mod probe;
+pub(crate) mod reference;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -842,6 +843,10 @@ pub(crate) fn verify(root: &Path) -> Result<(), Failure> {
         }
         let wasm = std::fs::read(root.join("dist/wasm").join(name).join("mnemocode.wasm"))?;
         problems.extend(left_out_problems(name, &wasm, profile, &all));
+    }
+    // The reference is written from the page that takes every module, where it is built.
+    if all.iter().any(|(name, _)| name == reference::PROFILE) {
+        problems.extend(reference::problems(root));
     }
     report(
         &problems,

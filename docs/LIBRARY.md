@@ -79,6 +79,8 @@ Files, terminal questions, download verification, output publication and process
 
 ## Browser modules and features
 
+Every function and class of the browser files, with its signature, is in the [WebAssembly API reference](WASM_API.md).
+
 Each page gets the modules and units selected in `wasm-profiles.json`. For example:
 
 ```sh
