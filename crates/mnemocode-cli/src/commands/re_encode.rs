@@ -44,7 +44,7 @@ use crate::terminal::result::part_line;
 use crate::terminal::{
     Channel, Choice, Chosen, Explanation, Lifetime, ListQuestion, NoticeKind, can_redraw, choose,
     clear_private_screen, keep_context, lasting_warning, notice, notice_lines, readme_link,
-    show_protection, wait_for_enter,
+    wait_for_enter,
 };
 
 /// The option that answers the question below the phrase shown, as "Yes, I recognise it" does.
@@ -706,7 +706,6 @@ pub(crate) fn run(parsed: &Parsed, protection: &mut Protection) -> Result<(), St
         assert_terminal()?;
         let prepared = new_backup_asked_until_taken(protection)?;
         clear_private_screen();
-        show_protection(&protection.report());
         prepared
     } else {
         prepare_encode(&fresh)?

@@ -11,7 +11,7 @@ use crate::input::assert_terminal;
 use crate::os::{Protection, Signal, unprotected_swap};
 use crate::output::{report_renamed, warn_of_cloud_copies};
 use crate::terminal::{
-    Interrupted, NoticeKind, PrivateScreen, notice, printable, show_protection, warning_with_more,
+    Interrupted, NoticeKind, PrivateScreen, notice, printable, warning_with_more,
 };
 
 /// How a command ended other than done: refused, cancelled by the person, or ended by a signal.
@@ -150,12 +150,11 @@ pub(crate) const SCREEN_NOT_LEFT: &str = "cli.terminal.private-screen-not-left";
 pub(crate) const SCREEN_STILL_PRIVATE: &str = "The terminal did not take the switch back from the private screen, which may still show what was there. Close this terminal window.";
 
 /// After the isolation that a command's answers waited for: the secret refused where it did not
-/// hold, else what protects the process shown.
+/// hold, else the outputs others may reach named.
 pub(crate) fn isolated(protection: &Protection) -> Result<(), Stop> {
     if let Some(reason) = protection.refusal() {
         return Err(Unprotected(reason).into());
     }
-    show_protection(&protection.report());
     warn_of_shared_outputs();
     Ok(())
 }
@@ -202,7 +201,6 @@ pub(crate) fn run_secret(
         }
         return Err(NoPrivateScreen.into());
     }
-    show_protection(&protection.report());
     warn_of_shared_outputs();
     if let Some(swap) = unprotected_swap() {
         warning_with_more(&swap, "unencrypted-swap");
