@@ -560,6 +560,7 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
             None if may_remain(&entry.path) => false,
             _ => continue,
         };
+        let path = entry.path.clone();
         match entry.made {
             Made::File(_) if entry.used => {}
             // Not told the one made: named, never removed nor called empty (AUD-022-SEC003).
@@ -583,14 +584,11 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
             Made::Folder { .. } if !entry.used => left.push(Left::PartlyFilled(entry.path)),
             _ => {}
         }
-    }
-    // What stays still counts against the bound until the process ends (AUD-022-SEC004).
-    for stays in &left {
-        let (Left::EmptyFile(path)
-        | Left::EmptyFolder(path)
-        | Left::PartlyFilled(path)
-        | Left::Unchecked(path)) = stays;
-        charge_left(path);
+        // What stays, the results too, still counts against the bound until the process ends
+        // (AUD-022-SEC004).
+        if may_remain(&path) {
+            charge_left(&path);
+        }
     }
     left
 }
@@ -745,10 +743,13 @@ mod tests {
             std::io::Write::write_all(&mut file, b"public test record").unwrap();
             mark_saved(&kept, true);
             assert!(!is_reserved(&kept));
+            let before = above().made;
             assert_eq!(
                 remove_unused_within(|path| path.starts_with(folder)),
                 Vec::new()
             );
+            // The result kept still counts against the bounds (AUD-022-SEC004).
+            assert!(above().made > before);
             assert_eq!(fs::read(&kept).unwrap(), b"public test record");
             assert!(!unused.exists());
         })
