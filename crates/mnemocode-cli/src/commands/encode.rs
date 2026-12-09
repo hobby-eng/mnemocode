@@ -38,7 +38,7 @@ use crate::os::{self, FileError, SystemRandom};
 use crate::output::{report_renamed, saves_anything, shown_path};
 use crate::terminal::result::{
     backup_code_lines, plain_fingerprint_line, print, print_part, print_phrase, print_sentence,
-    result_header,
+    repair_code_lines, result_header,
 };
 use crate::terminal::{
     self, Channel, NoticeKind, can_redraw, clear_private_screen, notice, paint, result_hint, saved,
@@ -121,15 +121,16 @@ pub(crate) fn fingerprint_of(phrase: &Phrase) -> Result<String, Stop> {
 
 /// The codes of `backup` under their heading, or under their label for a script.
 pub(crate) fn print_encoded_backup(backup: &Backup, title: &str) -> Result<(), Stop> {
-    print_codes(backup, backup.text()?.as_str(), None, title)
+    print_codes(backup, backup.text()?.as_str(), (None, false), title)
 }
 
 /// The codes `codes` of `backup`, with `repair` repair words after its own where it has them, under
-/// their heading, or under their label for a script.
+/// their heading, or under their label for a script; `cards` where printed cards are saved, which
+/// hold the backup's codes without the repair words.
 fn print_codes(
     backup: &Backup,
     codes: &str,
-    repair: Option<Redundancy>,
+    (repair, cards): (Option<Redundancy>, bool),
     title: &str,
 ) -> Result<(), Stop> {
     let mut label = encoded_output_label(backup.form(), backup.mode());
@@ -148,9 +149,43 @@ fn print_codes(
         print(Channel::Output, &[format!("{label}:")]);
     }
     terminal::keep_result_from_start();
+    // On a terminal the repair words come apart, under their own heading, never as one phrase with
+    // the codes; a script reads all the codes as written, on one line.
+    let Some(repair) = repair.filter(|_| can_redraw(Channel::Output)) else {
+        print(
+            Channel::Output,
+            &backup_code_lines(codes, backup.form(), "backup"),
+        );
+        return Ok(());
+    };
+    let own = backup.text()?;
     print(
         Channel::Output,
-        &backup_code_lines(codes, backup.form(), "backup"),
+        &backup_code_lines(own.as_str(), backup.form(), "backup"),
+    );
+    let indexes = repair_words(backup.indexes(), backup.mode(), repair)?;
+    let words = Form::English
+        .word_codes(&indexes)
+        .ok_or(EncodeOptionError::RepairForm)?;
+    let form = backup.form();
+    let codes = match form {
+        Form::English => None,
+        _ => Some(
+            form.word_codes(&indexes)
+                .ok_or(EncodeOptionError::RepairForm)?,
+        ),
+    };
+    // Within a sentence: Unicode keeps its capital.
+    let label = super::encode_questions::form_label(form).replacen("Word", "word", 1);
+    print(
+        Channel::Output,
+        &repair_code_lines(
+            words.as_str(),
+            codes
+                .as_ref()
+                .map(|codes| (codes.as_str(), form, label.as_str())),
+            cards,
+        ),
     );
     Ok(())
 }
@@ -267,13 +302,18 @@ pub(crate) fn print_original_copy(phrase: &str) {
 /// the fingerprints, and what became of the last word in the legacy mode.
 fn print_result(
     encoding: &Encoding,
-    written: (&SecretText, Option<Redundancy>),
+    written: (&SecretText, Option<Redundancy>, bool),
     phrase: &Phrase,
     masked_words: bool,
     original_copy: bool,
 ) -> Result<(), Stop> {
     let backup = &encoding.backup;
-    print_codes(backup, written.0.as_str(), written.1, "Encoded result")?;
+    print_codes(
+        backup,
+        written.0.as_str(),
+        (written.1, written.2),
+        "Encoded result",
+    )?;
     let english = |indexes: &[u16]| Form::English.codes(indexes);
     if masked_words && !backup.form().written_in_words() {
         print_masked_words(english(encoding.result().shifted.as_slice())?.as_str());
@@ -414,8 +454,6 @@ enum EncodeOptionError {
     RepairForm,
     /// --repair with shares.
     RepairShares,
-    /// --repair with cards.
-    RepairCards,
 }
 
 impl fmt::Display for EncodeOptionError {
@@ -437,7 +475,6 @@ impl fmt::Display for EncodeOptionError {
                 f.write_str("Repair words are written only in formats 1, 2 and 3, one code a word.")
             }
             Self::RepairShares => f.write_str("Repair words are not written with --sskr."),
-            Self::RepairCards => f.write_str("Repair words are not printed on cards."),
         }
     }
 }
@@ -455,7 +492,6 @@ impl Refusal for EncodeOptionError {
             Self::RepairMode => "cli.encode-command.repair-mode",
             Self::RepairForm => "cli.encode-command.repair-form",
             Self::RepairShares => "cli.encode-command.repair-shares",
-            Self::RepairCards => "cli.encode-command.repair-cards",
         }
     }
 }
@@ -509,9 +545,6 @@ pub(crate) fn prepare_encode(parsed: &Parsed) -> Result<PreparedEncode, Stop> {
         }
         if form.written_in_colors() {
             return Err(EncodeOptionError::RepairForm.into());
-        }
-        if cards.is_some() || is_on(parsed, "cards") {
-            return Err(EncodeOptionError::RepairCards.into());
         }
     }
     Ok(PreparedEncode::Plain(
@@ -706,9 +739,10 @@ fn save_results(
             shown_path(&path)
         ));
     }
+    // The sheets' QR code holds what the cards print: the backup's codes, without repair words.
     save_sheet_qr(
         parsed,
-        text,
+        &backup.text()?,
         cards,
         (sheets.0.as_deref(), sheets.1.as_deref()),
     )?;
@@ -741,7 +775,7 @@ fn encode_checked(
     clear_private_screen();
     print_result(
         &encoding,
-        (&written, repair),
+        (&written, repair, cards.is_some()),
         &phrase,
         masked_words,
         original_copy,
@@ -775,7 +809,7 @@ fn encode_checked(
         &mut || {
             print_result(
                 &encoding,
-                (&written, repair),
+                (&written, repair, cards.is_some()),
                 &phrase,
                 masked_words,
                 original_copy,

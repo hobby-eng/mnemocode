@@ -5,7 +5,7 @@
 ### Repair words
 
 - A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes (`encode --repair 3|6`; in the menu, a question after Seedshift). Decode puts a few wrong or unreadable codes right with them, without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. It names the places it replaced and filled, and how many codes were left to check the result with. The codes before the repair words are the backup as it would be without them. [README](README.md#repair-words), [design](docs/design/architect/adr/0013-repair-words.md).
-- Saved codes do not say whether they end with repair words: `decode --repair` names them, and the menu asks where the number of codes fits. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names them itself. Colors, shares, cards and patterns take none.
+- Saved codes do not say whether they end with repair words: `decode --repair` names them, and the menu asks where the number of codes fits. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names them itself. Colors, shares and patterns take none. The result shows the repair words apart from the codes, under their own heading, in English words and then in the backup's form, never as one phrase with the codes. Printed cards can be saved with them and hold the backup's codes alone, as the QR code of their sheets does; the screen then says that the repair words are not on the cards and are to be written down.
 - The sheet for heirs names the repair words; the manual recovery guide has a helper without dependencies that uses them. The startup self-test checks them against vectors computed independently, and so does the WebAssembly files' `selfCheck` of the phrase and recovery modules.
 - In the WebAssembly files, `HeirPage.encodedSheet` takes the number of repair words as its last argument, a refusal of a number of repair words or of a form carries its code (`repair.count`, `repair.form`), `BackupFiles.add` refuses a name that is no text, `EncodedBackup.repairCodes` and `repairRecord` write them, `ReadBackup.repaired` with `repairReplaced`, `repairFilled`, `repairRead` and `repairMargin` reads them, and `checkBackup` takes their number as its last argument.
 
@@ -71,6 +71,7 @@
 
 ### Command line
 
+- Menu lists are drawn evenly: every entry takes the same rows, a note stays whole on its row and is never wrapped under the next entry, and an entry without a sample row keeps an empty one where the others show theirs. The arrow keys move onto a greyed entry too, whose note says why it cannot be chosen; a greyed entry is never shown ticked, as Printable cards were after repair words.
 - An on-or-off option given a value and then given again without one, as `--sskr yes --sskr`, is refused, as it is in the other order: the second one replaced the value, which was then not seen.
 
 ## 0.2.0
