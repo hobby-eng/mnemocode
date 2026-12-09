@@ -12,8 +12,8 @@ use super::keys::Interrupted;
 use super::page::{close_page, open_page};
 use super::{
     CLEAR_SCREEN, Channel, Chosen, ENTER_ALTERNATE_SCREEN, LEAVE_ALTERNATE_SCREEN, NoticeKind,
-    error_line, error_raw, error_raw_checked, fact_line, heading_line, hint, more_line,
-    notice_lines, terminal_available,
+    error_line, error_raw, error_raw_checked, heading_line, hint, more_line, notice_lines,
+    terminal_available,
 };
 
 /// How long a step's context stays: until the next question ends, until the page ends (a result
@@ -299,18 +299,6 @@ pub(crate) fn clear_private_screen() -> bool {
         error_raw(CLEAR_SCREEN);
     }
     cleared
-}
-
-/// Shows on the private screen what protects this process now: "Protection" and its summary.
-pub(crate) fn show_protection(summary: &str) {
-    if !on_private_screen() {
-        return;
-    }
-    let line = format!(
-        "{}\n",
-        fact_line(Channel::Error, "Protection", summary, ANSWER_LABEL_WIDTH)
-    );
-    keep_context(vec![line], Lifetime::Question);
 }
 
 /// The label column of the answers and facts of the questions (terminal-choice.ts).

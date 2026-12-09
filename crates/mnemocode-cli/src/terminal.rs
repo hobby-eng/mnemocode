@@ -34,7 +34,7 @@ pub(crate) use private::{
     ANSWER_LABEL_WIDTH, CLOSING_ROWS, Lifetime, PrivateScreen, answer_accepted,
     clear_private_screen, end_warnings, keep_context, keep_result_from_start, leave_result,
     on_private_screen, question_ended, remember_warning, screen_title, set_progress,
-    set_screen_title, show_protection, show_result, showing_result, step_begin,
+    set_screen_title, show_result, showing_result, step_begin,
 };
 pub(crate) use progress::{ProgressLine, SEARCH_PROGRESS_SECONDS, seconds_of};
 

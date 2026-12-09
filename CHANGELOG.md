@@ -72,6 +72,7 @@
 ### Command line
 
 - Menu lists are drawn evenly: every entry takes the same rows, a note stays whole on its row and is never wrapped under the next entry, and an entry without a sample row keeps an empty one where the others show theirs. The arrow keys move onto a greyed entry too, whose note says why it cannot be chosen; a greyed entry is never shown ticked, as Printable cards were after repair words.
+- The private screen no longer lists the protections that hold before a secret is asked. A protection that does not hold still stops the command, and unencrypted swap and folders that others may read are still named.
 - An on-or-off option given a value and then given again without one, as `--sskr yes --sskr`, is refused, as it is in the other order: the second one replaced the value, which was then not seen.
 
 ## 0.2.0
