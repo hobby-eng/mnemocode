@@ -295,7 +295,7 @@ calls! { relay;
         local(&path) && files::file_starts_with(&path, &prefix)
     }
     /// The first bytes of the file `path`, at most 16.
-    45 file_start(path: PathBuf, most: usize) -> Result<Vec<u8>, FileError> {
+    47 file_start(path: PathBuf, most: usize) -> Result<Vec<u8>, FileError> {
         if local(&path) {
             files::file_start(&path, most.min(16))
         } else {
@@ -423,6 +423,16 @@ pub(super) fn read_any_message(bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every call has a tag of its own, none of the three that the parent reads apart: a call at
+    /// one of those would be read as the other and refused as malformed.
+    #[test]
+    fn every_call_has_a_tag_of_its_own() {
+        let mut seen = std::collections::BTreeSet::from([EXIT, PUBLISH_FOLDER, FOLDER_WRITTEN]);
+        for tag in TAGS {
+            assert!(seen.insert(*tag), "the tag {tag} is taken twice");
+        }
+    }
 
     /// A signal recorded after the worker looked at the signals, while the parent waits for its
     /// input, ends the wait at the next step instead of waiting for a key; input ends it at once.
