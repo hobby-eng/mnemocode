@@ -105,6 +105,7 @@ pub(crate) fn print_lines(lines: &[ReportLine]) {
             ReportLine::More(anchor) => error_line(&more_line(anchor)),
             ReportLine::Hint(text) => hint(text),
             ReportLine::Warning(text) => notice(text, NoticeKind::Warning),
+            ReportLine::Filled(text) => notice(text.as_str(), NoticeKind::Warning),
             ReportLine::Notice(text) => notice(text, NoticeKind::Info),
         }
     }
@@ -755,7 +756,7 @@ fn repair_rows(repairs: &[ShareRepairs]) -> Vec<String> {
         .max()
         .unwrap_or(0);
     let value_width = elements()
-        .map(|e| e.value.chars().count())
+        .map(|e| e.value.as_str().chars().count())
         .max()
         .unwrap_or(0);
     // A position, a space, the value and the room for the "?" of a guess.
@@ -778,10 +779,10 @@ fn repair_rows(repairs: &[ShareRepairs]) -> Vec<String> {
                 } else {
                     " ".to_owned()
                 };
-                let pad = " ".repeat(value_width - element.value.chars().count());
+                let pad = " ".repeat(value_width - element.value.as_str().chars().count());
                 format!(
                     "{position} {}{mark}{pad}",
-                    paint(channel, style::STRONG, &element.value)
+                    paint(channel, style::STRONG, element.value.as_str())
                 )
             })
             .collect();

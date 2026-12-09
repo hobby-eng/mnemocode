@@ -244,14 +244,27 @@ pub fn is_line(text: &str) -> bool {
     };
     let mut words = line_words(text).peekable();
     words.peek().is_some()
-        && words.all(|word| {
-            let parts: Vec<&str> = word.split(':').collect();
-            match parts.as_slice() {
-                [symbol, stitches] => digits(symbol) && digits(stitches),
-                [symbol, thread, stitches] => digits(symbol) && number(thread) && digits(stitches),
-                _ => false,
+        && words.all(|word| match fields(word) {
+            Some((symbol, None, stitches)) => digits(symbol) && digits(stitches),
+            Some((symbol, Some(thread), stitches)) => {
+                digits(symbol) && number(thread) && digits(stitches)
             }
+            None => false,
         })
+}
+
+/// The fields of a row's `token` apart by `:`: its symbol, its DMC number where it has one, and its
+/// stitches; none for fewer than two or more than three, so that a long token is never split whole
+/// (AUD-019-SEC002).
+fn fields(token: &str) -> Option<(&str, Option<&str>, &str)> {
+    let mut parts = token.split(':');
+    let first = parts.next()?;
+    let second = parts.next()?;
+    match (parts.next(), parts.next()) {
+        (None, _) => Some((first, None, second)),
+        (Some(third), None) => Some((first, Some(second), third)),
+        (Some(_), Some(_)) => None,
+    }
 }
 
 /// `rows` as the line a person types back, as `28:1725 25:2163`, or in format 2 `28:310:1725`.
@@ -312,13 +325,29 @@ pub fn parse(text: &str) -> Result<Vec<Row>, LegendError> {
     if tokens.len() > MAX_ROWS {
         return Err(LegendError::TooManyRows);
     }
+    // The rows read before a refusal are wiped with it, as a whole legend's are where it ends
+    // (AUD-019-SEC001).
     let mut rows = Vec::with_capacity(tokens.len());
-    let first_parts = tokens[0].split(':').count();
+    let read = rows_into(&tokens, &mut rows);
+    if read.is_err() {
+        wipe_rows(&mut rows);
+    }
+    read.map(|()| rows)
+}
+
+/// The rows of `tokens` into `rows`, in order; refused at the first that is no row as the first is.
+fn rows_into(tokens: &[&str], rows: &mut Vec<Row>) -> Result<(), LegendError> {
+    let first_named = tokens
+        .first()
+        .and_then(|token| fields(token))
+        .map(|(_, thread, _)| thread.is_some());
     for (index, token) in tokens.iter().enumerate() {
         let place = index + 1;
-        let parts: Vec<&str> = token.split(':').collect();
         // Every row as the first is: with a DMC number, or every row without one.
-        if parts.len() != first_parts || !(2..=3).contains(&parts.len()) {
+        let Some((symbol, thread, stitches)) = fields(token) else {
+            return Err(LegendError::NotARow(place));
+        };
+        if Some(thread.is_some()) != first_named {
             return Err(LegendError::NotARow(place));
         }
         let digits = |part: &str| {
@@ -326,17 +355,17 @@ pub fn parse(text: &str) -> Result<Vec<Row>, LegendError> {
                 .then(|| part.parse::<u32>().ok())
                 .flatten()
         };
-        let symbol = digits(parts[0]).ok_or(LegendError::NotARow(place))?;
-        let stitches = digits(parts[parts.len() - 1]).ok_or(LegendError::NotARow(place))?;
-        let row = if parts.len() == 3 {
-            let thread = dmc::find(parts[1]).ok_or(LegendError::UnknownThread(place))?;
+        let symbol = digits(symbol).ok_or(LegendError::NotARow(place))?;
+        let stitches = digits(stitches).ok_or(LegendError::NotARow(place))?;
+        let row = if let Some(thread) = thread {
+            let thread = dmc::find(thread).ok_or(LegendError::UnknownThread(place))?;
             Row::naming(place, symbol as usize, thread, stitches)?
         } else {
             Row::new(place, symbol as usize, stitches)?
         };
         rows.push(row);
     }
-    Ok(rows)
+    Ok(())
 }
 
 /// The digits that a row of `stitches` carries, as the number its count is divided by: 100 from
@@ -555,7 +584,7 @@ pub fn read(rows: &[Row]) -> Reading {
                 }
             }
         }
-        for stitches in misread_counts(original.stitches) {
+        for &stitches in misread_counts(original.stitches).iter() {
             changed[i] = Row {
                 stitches,
                 ..original
@@ -566,11 +595,11 @@ pub fn read(rows: &[Row]) -> Reading {
         }
         changed[i] = original;
         let mut counts = counts(rows);
-        let as_biggest = moduli_with_biggest(&counts, i);
+        let as_biggest = Zeroizing::new(moduli_with_biggest(&counts, i));
         if let Some(entropy) = entropy_of(rows, &as_biggest) {
             note(entropy, i + 1);
         }
-        if let Some(mut base) = moduli(&counts) {
+        if let Some(mut base) = moduli(&counts).map(Zeroizing::new) {
             for m in [1, 10, 100] {
                 if m != base[i] {
                     let kept = base[i];
@@ -640,9 +669,12 @@ fn entropy_by_counts(rows: &[Row]) -> Option<(SecretBytes, Holds)> {
 
 /// Every count a person may have meant where they wrote `stitches`: one digit changed, or two
 /// neighbouring digits swapped; never with a leading zero, never outside the limits.
-fn misread_counts(stitches: u32) -> Vec<u32> {
-    let digits: Vec<u8> = stitches.to_string().into_bytes();
-    let mut out = Vec::new();
+fn misread_counts(stitches: u32) -> Zeroizing<Vec<u32>> {
+    // The digits of a count stand for part of the phrase: each working copy is wiped.
+    let mut digits = Zeroizing::new(Vec::with_capacity(10));
+    // Ten digits hold any u32: the buffer never grows, so no copy is left behind.
+    let _written = std::io::Write::write_fmt(&mut *digits, format_args!("{stitches}"));
+    let mut out = Zeroizing::new(Vec::with_capacity(digits.len() * 11));
     let mut keep = |candidate: &[u8]| {
         if candidate.len() > 1 && candidate[0] == b'0' {
             return;
@@ -1015,6 +1047,11 @@ mod tests {
         assert_eq!(parse("12:310:3401 7:85"), Err(LegendError::NotARow(2)));
         assert_eq!(parse("12:9999:3401"), Err(LegendError::UnknownThread(1)));
         assert_eq!(dmc::find("6"), dmc::find("06"));
+        // A token of more fields than a row has is no row, however many it has (AUD-019-SEC002).
+        let long = ":1".repeat(1000);
+        assert!(!is_line(&format!("12{long}")));
+        assert_eq!(parse(&format!("12{long}")), Err(LegendError::NotARow(1)));
+        assert_eq!(parse("12:3401 7:310:85"), Err(LegendError::NotARow(2)));
     }
 
     #[test]

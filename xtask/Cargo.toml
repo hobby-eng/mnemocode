@@ -20,7 +20,7 @@ serde_json.workspace = true
 sha2.workspace = true
 # The portable loop dispatch: the default's tail calls, which LLVM does not promise, grow the stack
 # of this debug-assertions build with every instruction run.
-wasmi = { version = "=2.0.4", default-features = false, features = [
+wasmi = { version = "=2.0.5", default-features = false, features = [
   "std",
   "validate",
   "portable-dispatch",

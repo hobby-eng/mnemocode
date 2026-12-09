@@ -50,6 +50,18 @@ pub(crate) enum InputError {
     PdfWithoutLegend,
     /// Files whose backup could not be read, as the reader of an answer's files refused them.
     Files(Box<dyn Refusal>),
+    /// A folder of more files to read than the most that are read: how many that is.
+    TooManyFiles(usize),
+    /// A folder with folders deeper than are read: how many levels are read.
+    TooDeep(usize),
+    /// Files whose cards hold more codes than are read: how many are.
+    TooManyCardCodes(usize),
+    /// A folder with more folders inside it than are read: how many are (AUD-024-API002).
+    TooManyFolders(usize),
+    /// A file of a folder whose start could not be read: it may hold a backup (AUD-026-FUN001).
+    UnreadableInFolder(PathBuf),
+    /// A folder of more entries than are looked at: how many are (AUD-027-FUN002).
+    TooManyEntries(usize),
 }
 
 impl std::fmt::Display for InputError {
@@ -77,6 +89,31 @@ impl std::fmt::Display for InputError {
                 "This PDF keeps no legend that MnemoCode can read, as when another program saved it again: type the rows of its floss key instead.",
             ),
             Self::Files(error) => error.fmt(f),
+            Self::TooManyCardCodes(most) => write!(
+                f,
+                "The cards of these files hold more than {most} codes, which are not all read: give the folder of one backup, as one past them would not be seen."
+            ),
+            Self::TooDeep(levels) => write!(
+                f,
+                "This folder has folders more than {levels} levels down, which are not read: give a folder nearer to the backup, as one below them would not be seen."
+            ),
+            Self::TooManyEntries(most) => write!(
+                f,
+                "A folder here holds more than {most} files and folders, which are not all looked at: give a folder nearer to the backup, as one past them would not be seen."
+            ),
+            Self::TooManyFolders(most) => write!(
+                f,
+                "This folder holds more than {most} folders, with the folders inside them, which are not all read: give a folder nearer to the backup, as one past them would not be seen."
+            ),
+            Self::UnreadableInFolder(path) => write!(
+                f,
+                "The file {} of this folder could not be read, and it may hold a backup: nothing is chosen. Let it be read, or move it out of the folder.",
+                secret_protection_core::displayable(&path.to_string_lossy())
+            ),
+            Self::TooManyFiles(most) => write!(
+                f,
+                "This folder holds more than {most} files ending in .pdf, .png, .jpg or .jpeg, with the folders inside it: give the folder of the backup, or move the files out that are no backup, as one beyond them would not be seen."
+            ),
         }
     }
 }
@@ -95,6 +132,12 @@ impl Refusal for InputError {
             Self::Terminal(_) => TERMINAL_FAILED,
             Self::PdfWithoutLegend => "cli.input.pdf-without-legend",
             Self::Files(error) => error.code(),
+            Self::TooManyFiles(_) => "cli.input.folder-too-many-files",
+            Self::TooDeep(_) => "cli.input.folder-too-deep",
+            Self::TooManyCardCodes(_) => "cli.input.folder-too-many-card-codes",
+            Self::TooManyFolders(_) => "cli.input.folder-too-many-folders",
+            Self::UnreadableInFolder(_) => "cli.input.folder-file-unreadable",
+            Self::TooManyEntries(_) => "cli.input.folder-too-many-entries",
         }
     }
 }

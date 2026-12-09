@@ -649,6 +649,51 @@ fn one_share_is_written_again_alone_and_a_wallet_check_of_it_is_refused() {
     assert_refused_with_reserved(&folder, &wallet, WALLET_NEEDS_THRESHOLD, &[NEVER]);
 }
 
+/// A marked share of a set whose shares each restore it alone, which keeps no digest, is repaired
+/// by its own checksum and written again, as one share of too few is (AUD-027-FUN001).
+#[test]
+fn a_marked_share_of_a_set_of_one_is_repaired_alone_and_written_again() {
+    use mnemocode::bip39::phrase::Phrase;
+    use mnemocode::random::{Random, RandomError};
+    use mnemocode::self_check::vectors::PUBLIC_MNEMONIC;
+    use mnemocode::sskr::split::{Group, split_groups};
+    struct Counting(u8);
+    impl Random for Counting {
+        fn fill(&mut self, bytes: &mut [u8]) -> Result<(), RandomError> {
+            for byte in bytes {
+                *byte = self.0;
+                self.0 = self.0.wrapping_add(1);
+            }
+            Ok(())
+        }
+    }
+    let folder = folder("export-one");
+    let groups = [Group {
+        threshold: 1,
+        count: 1,
+    }];
+    let phrase = Phrase::parse(PUBLIC_MNEMONIC).unwrap();
+    let share = split_groups(&phrase, 1, &groups, &mut Counting(7))
+        .unwrap()
+        .remove(0);
+    let written = ShareFormat::Ur.write(&share);
+    let text = written.as_str();
+    // One pair of letters of the UR read as unknown.
+    let (head, tail) = text.split_at(text.len() - 8);
+    fs::write(folder.join("one.txt"), format!("{head}?{}\n", &tail[2..])).unwrap();
+    saved(
+        &folder,
+        &[
+            "sskr-export",
+            "--share-file",
+            "one.txt",
+            "--output",
+            "again.txt",
+        ],
+    );
+    assert_eq!(read(&folder, "again.txt"), format!("{text}\n").into_bytes());
+}
+
 #[test]
 fn a_set_that_restores_its_phrase_is_written_again_whole() {
     let folder = folder("export-set");

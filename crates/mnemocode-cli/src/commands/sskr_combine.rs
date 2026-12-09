@@ -21,7 +21,7 @@ use mnemocode::refusal::Refusal;
 use mnemocode::search::{Search, Step as SearchStep};
 use mnemocode::sskr::repair::report::{DateWork, NO_PHRASE_FITS};
 use mnemocode::sskr::restore::ShareSet;
-use mnemocode::sskr::typed::{ShareTrouble, TroubleKind};
+use mnemocode::sskr::typed::{ShareTrouble, TroubleCode, TroubleKind};
 
 use super::asking::{WHAT_NOW, or_back_or_cancel};
 use super::backup_questions::{
@@ -272,6 +272,9 @@ pub(crate) struct RestoreRules {
     pub(crate) few: fn(&mut Recovery, ShareTrouble) -> Result<AfterFew, Stop>,
     /// Whether several phrases, without a wallet, ask for one to tell the right set.
     pub(crate) one: bool,
+    /// Whether marked shares of a set that keeps no digest go on as too few do, each repaired
+    /// alone by its own checksum, as an export repairs them (AUD-027-FUN001).
+    pub(crate) alone: bool,
 }
 
 /// Asks for the dates of a Seedshift phrase of `words` words, ? standing for a forgotten digit,
@@ -321,7 +324,8 @@ fn last_word_for(r: &mut Recovery, hand: &SharesInHand) -> Result<Step, Stop> {
     if !backup.gives_several() {
         return Ok(Step::Search);
     }
-    let known: Vec<Date> = dates.known().iter().collect();
+    let known: zeroize::Zeroizing<Vec<Date>> =
+        zeroize::Zeroizing::new(dates.known().iter().collect());
     Ok(match ask_original_last_word(&backup, &known)? {
         LastWordAnswer::Phrase(_, word) => {
             r.last_word = Some(word);
@@ -601,7 +605,10 @@ pub(crate) fn restore_phrases(r: &mut Recovery, rules: &RestoreRules) -> Result<
                 let read = assess_shares(&mut r.shares)?;
                 match hand.read(r, read)? {
                     None => step_after_shares(r, hand.words),
-                    Some(trouble) if trouble.kind == TroubleKind::Few => {
+                    Some(trouble)
+                        if trouble.kind == TroubleKind::Few
+                            || (rules.alone && trouble.code == TroubleCode::NoDigest) =>
+                    {
                         if (rules.few)(r, trouble)? == AfterFew::Few {
                             return Ok(Restoring::Few);
                         }
@@ -823,6 +830,7 @@ fn use_restored_shares(
     let rules = RestoreRules {
         few: few_for_restore,
         one: purpose.is_some(),
+        alone: false,
     };
     loop {
         let restored = match restore_phrases(&mut r, &rules)? {

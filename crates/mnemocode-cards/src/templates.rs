@@ -15,6 +15,7 @@ use std::rc::Rc;
 use mnemocode::forms::colors::ColorsError;
 use mnemocode::random::Random;
 use mnemocode::refusal::Refusal;
+use zeroize::Zeroizing;
 
 use self::business::{
     BUSINESS_ASPECT, BusinessImage, render_business_cards, sheet_captions as business_captions,
@@ -24,6 +25,7 @@ use crate::content::{ColorCards, ContentError};
 use crate::details::CompanySector;
 use crate::scene::{FitError, Page, Picture, UiFont};
 use crate::settings::{PageSize, SHEET_SIZES_TEXT};
+use crate::sheet::frame::separate_card_index;
 use crate::sheet::{SheetError, SheetShape};
 
 // A page read back keeps as many codes as a sheet lays out (printed.rs).
@@ -446,6 +448,9 @@ impl CardTemplate {
         if fragment.is_some() && !self.draws_separate_cards() {
             return Err(TemplateError::SheetsOnly);
         }
+        // A share whose QR code holds it whole prints only as a sheet: settled once, for the
+        // drawing and for the codes its metadata keeps alike (AUD-019-API004).
+        let fragment = separate_card_index(cards, fragment)?;
         let mut page = match self.style {
             CardStyle::Business(style) => render_business_cards(
                 drawing,
@@ -461,15 +466,19 @@ impl CardTemplate {
         // export has one document ID, of the real codes and the export's mark, which a sheet and
         // separate cards share whatever decoys each keeps, and another export does not.
         let all = cards.codes.colors.len();
-        let numbered: Vec<String> = (0..all)
+        let numbered: Zeroizing<Vec<String>> = (0..all)
             .map(|index| cards.codes.numbered(index, " "))
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         let real = cards.own().map_or(all, |own| own.min(all));
         let places = fragment.map_or(0..all, |at| at..at + 1);
-        let mut identified = numbered[..real].to_vec();
-        if let Some(mark) = cards.export {
-            identified.push(format!("export {mark:016x}"));
-        }
+        // The labels taken where they lie, not copied (AUD-020-SEC002).
+        let export = cards.export.map(|mark| format!("export {mark:016x}"));
+        let identified: Vec<&str> = numbered[..real]
+            .iter()
+            .map(String::as_str)
+            .chain(export.as_deref())
+            .collect();
         page.kept = Some(crate::printed::Kept {
             document: crate::printed::document_id(&identified),
             share: cards.reference.clone(),

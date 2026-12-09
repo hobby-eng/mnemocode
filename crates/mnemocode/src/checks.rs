@@ -316,7 +316,7 @@ const SSKR_INTEGRITY: [Row; 1] = [sskr::INTEGRITY];
 #[cfg(feature = "sskr")]
 const SSKR_REPAIR: [Row; 1] = [sskr::REPAIR];
 #[cfg(feature = "sskr")]
-const SSKR_SPLIT: [Row; 1] = [sskr::SPLIT];
+const SSKR_SPLIT: [Row; 2] = [sskr::SPLIT, sskr::GROUPS];
 /// The rows of the searches, each with its feature.
 #[cfg(feature = "search-date")]
 const DATE_ROWS: [Row; 1] = [date_search::ROW];
@@ -350,8 +350,9 @@ pub enum Part {
     Recovery,
 }
 
-/// The rows of the phrase part.
-const PHRASE_ROWS: [&str; 8] = [
+/// The rows of the phrase part; the repair words, which a backup is written and read with, are
+/// checked by the recovery part too.
+const PHRASE_ROWS: [&str; 9] = [
     "Core integrity",
     "Public vectors",
     "Representation matrix",
@@ -360,6 +361,7 @@ const PHRASE_ROWS: [&str; 8] = [
     "BIP39 seed",
     "Word hints",
     "Re-encoding",
+    "Repair words",
 ];
 
 impl Part {
@@ -373,12 +375,13 @@ impl Part {
             #[cfg(feature = "sskr")]
             Self::Sskr => matches!(
                 row.name,
-                "SSKR integrity" | "Share repair" | "Share split and restore"
+                "SSKR integrity" | "Share repair" | "Share split and restore" | "Share groups"
             ),
             Self::Recovery => matches!(
                 row.name,
                 "Dates"
                     | "Backup reading"
+                    | "Repair words"
                     | "Marked codes search"
                     | "Word search"
                     | "Backup check"
@@ -822,6 +825,23 @@ fn word_hints(_: Tier) -> Result<(), CheckFailure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each row is run by a binding's `selfCheck` too, as one of its parts: the repair words had none.
+    #[test]
+    fn every_row_belongs_to_a_part() {
+        let mut parts = vec![
+            Part::Phrase,
+            Part::Wallet,
+            Part::Candidates,
+            Part::Qr,
+            Part::Recovery,
+        ];
+        #[cfg(feature = "sskr")]
+        parts.push(Part::Sskr);
+        for row in rows() {
+            assert!(parts.iter().any(|part| part.holds(row)), "{}", row.name());
+        }
+    }
 
     #[test]
     fn every_row_passes_in_both_tiers() {

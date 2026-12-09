@@ -39,6 +39,7 @@ pub(super) fn embroidery_entries(given: Given<'_>, met: &mut Met) {
     let Some(pattern) = met.ok("stitch pattern", made) else {
         return;
     };
+    let _word = met.gave("stitch original last word", pattern.original_last_word());
     let Some(legend) = met.ok("stitch legend", pattern.legend()) else {
         return;
     };
@@ -80,13 +81,31 @@ fn file_entries(pdf: &[u8], met: &mut Met) {
             met.text(&codes);
         }
         met.gave("backup file form", file.form());
+        if met.gave("backup file words", file.words()).is_none() {
+            met.failed("backup file words");
+        }
     }
     let mut files = BackupFiles::new();
     met.ok(
         "add backup file",
         files.add(pdf, JsValue::from_str("patterns/pattern.pdf")),
     );
-    let found = files.finish(Some("patterns".to_owned()));
+    // A root that is no text is refused, the files going with the object, and null is none
+    // (AUD-020-SEC003).
+    met.refused(
+        "finish backup files with a number",
+        BackupFiles::new().finish(JsValue::from_f64(1.0)),
+    );
+    met.ok(
+        "finish backup files with null",
+        BackupFiles::new().finish(JsValue::NULL),
+    );
+    let Some(found) = met.ok(
+        "finish backup files",
+        files.finish(JsValue::from_str("patterns")),
+    ) else {
+        return;
+    };
     if let Some(Some(text)) = met.ok("found backup text", found.text(0.0)) {
         met.text(&text);
     }
@@ -107,6 +126,10 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
     let Some(shares) = met.ok("stitch shares", made) else {
         return;
     };
+    let _word = met.gave(
+        "stitch shares original last word",
+        shares.original_last_word(),
+    );
     if let Some(Some(legend)) = met.ok("stitch share legend", shares.legend(0.0)) {
         met.text(&legend);
         // The first pattern's legend reads back as share 1 of the set of 2, which the split made.
@@ -122,5 +145,26 @@ fn share_entries(given: Given<'_>, met: &mut Met) {
             None => {}
         }
     }
-    met.ok("stitch share pdf", shares.pdf(1.0, None));
+    let pdfs: Vec<Vec<u8>> = [0.0, 1.0]
+        .into_iter()
+        .filter_map(|at| met.ok("stitch share pdf", shares.pdf(at, None)).flatten())
+        .collect();
+    // Both patterns picked as a folder's files give their set back, its shares as text.
+    let mut files = BackupFiles::new();
+    for (place, pdf) in pdfs.iter().enumerate() {
+        let name = JsValue::from_str(&format!("shares/share-{place}.pdf"));
+        met.ok("add share pattern file", files.add(pdf, name));
+    }
+    let Some(found) = met.ok(
+        "finish share files",
+        files.finish(JsValue::from_str("shares")),
+    ) else {
+        return;
+    };
+    if let Some(found_shares) = met.ok("found share set", found.shares(0.0)) {
+        if found_shares.len() != 2 {
+            met.failed("found share set");
+        }
+        met.shares(&found_shares);
+    }
 }

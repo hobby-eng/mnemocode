@@ -40,7 +40,7 @@ use crate::terminal::{
     heading_line, more_line, notice, paint, printable, readme_link, redraw_answer_record,
     start_answer_record, style, terminal_available, wait_for_enter_or_escape,
 };
-use typed_line::command_display;
+use typed_line::{command_display, same_as_label};
 
 /// What Ctrl+C ends a command with.
 const CANCELLED_EXIT_CODE: i32 = 130;
@@ -142,16 +142,6 @@ enum Source {
     Cards,
 }
 
-/// How many words the phrase of printed cards has, which end with codes that belong to nothing:
-/// its --words; none for back.
-fn ask_card_words() -> Result<Option<Vec<String>>, Stop> {
-    let choices: Vec<Choice<usize>> = WORD_COUNTS
-        .map(|words| Choice::new(&phrase_words_answer(words), words))
-        .to_vec();
-    Ok(ask_list(PHRASE_WORDS_QUESTION, "Words", &choices, None)?
-        .map(|words| vec!["--words".to_owned(), words.to_string()]))
-}
-
 /// Where an encoded seed phrase is read from, as options: typed on the private screen, with how many
 /// words the phrase has, or a file encode saved.
 fn ask_source() -> Result<Option<Vec<String>>, Stop> {
@@ -239,10 +229,9 @@ fn ask_source() -> Result<Option<Vec<String>>, Stop> {
         Chosen::Back => return Ok(None),
         Chosen::Cancelled => return Err(Stop::Cancelled),
     };
-    // Cards end with codes that belong to nothing: how many words are theirs.
-    if matches!(source, Some(Source::Cards)) {
-        return Ok(ask_card_words()?.map(|words| [file, words].concat()));
-    }
+    // How many words cards hold, as they end with codes that belong to nothing, is asked once the
+    // file is read and a choice turns out to be cards (card_files.rs): a QR code or a record keeps
+    // all its words (AUD-019-FUN001).
     Ok(Some(file))
 }
 
@@ -254,13 +243,12 @@ fn decode_action() -> Result<Action, Stop> {
     })))
 }
 
-/// Whether `options` of a source name a record file, which names its own mode.
+/// Whether `options` of a source name a file: the command asks its mode, after the words of cards
+/// (card_files.rs), unless a record in it names the mode.
 fn names_its_mode(options: &[String]) -> bool {
-    // The codes of cards name none.
     options
         .first()
         .is_some_and(|option| option == "--input-file")
-        && !options.iter().any(|option| option == "--words")
 }
 
 /// `options` of a source without --find, which Decode alone takes: Re-encode and recover-date list
@@ -830,7 +818,7 @@ fn show_command(run: &[String]) {
     if printable(&command) == command {
         error_line(&format!(
             "\n{}",
-            paint(Channel::Error, style::MUTED, "The same as:")
+            paint(Channel::Error, style::MUTED, same_as_label(cfg!(windows)))
         ));
         error_line(&paint(Channel::Error, style::ACCENT, &command));
     } else {

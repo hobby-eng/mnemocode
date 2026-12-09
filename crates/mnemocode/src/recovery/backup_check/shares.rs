@@ -244,7 +244,7 @@ impl RestoredShares {
     /// Whether undoing `mode` with `dates` gives `phrase`.
     fn unmasks_to(&self, phrase: &Phrase, mode: Mode, dates: &Dates) -> Result<bool, CheckError> {
         let masked = Backup::read(self.phrase.text().as_str(), Form::English, mode)?;
-        let all: Vec<Date> = dates.iter().collect();
+        let all: zeroize::Zeroizing<Vec<Date>> = zeroize::Zeroizing::new(dates.iter().collect());
         Ok(masked
             .candidates(&all)?
             .iter()
@@ -302,17 +302,19 @@ impl ShareBackupCheck {
 
     /// The shares of one answer, as the restore reads them; at least the threshold.
     pub fn shares_of(&self, answer: &str) -> Result<Vec<String>, ShareCheckError> {
-        let shares = self
-            .input
-            .shares_of_answer(answer, false)
-            .map_err(ShareCheckError::Input)?;
+        // Wiped where too few are refused; given whole to the host otherwise.
+        let mut shares = zeroize::Zeroizing::new(
+            self.input
+                .shares_of_answer(answer, false)
+                .map_err(ShareCheckError::Input)?,
+        );
         if shares.len() < self.threshold() {
             return Err(ShareCheckError::SharesRefused(too_few_shares(
                 shares.len(),
                 self.threshold(),
             )));
         }
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// Why the share at `place` cannot be read, as the restore says it.
@@ -349,8 +351,9 @@ impl ShareBackupCheck {
                 BackupFinding::at(BackupPart::Shares, FindingKind::Unreadable, message, places);
             BackupResult::of(Some(found), notes)
         };
+        // The shares read are wiped however the check ends.
         let texts = match self.shares_of(written.backup) {
-            Ok(texts) => texts,
+            Ok(texts) => zeroize::Zeroizing::new(texts),
             Err(error) => return Ok(unreadable(error.to_string(), Vec::new(), Vec::new())),
         };
         for (index, text) in texts.iter().enumerate() {
@@ -383,18 +386,12 @@ fn held_phrase(original: &ShareOriginal) -> Result<Option<Phrase>, ShareCheckErr
     let Some(dates) = &original.dates else {
         return Ok(None);
     };
-    let all: Vec<Date> = dates.iter().collect();
+    let all: zeroize::Zeroizing<Vec<Date>> = zeroize::Zeroizing::new(dates.iter().collect());
     let masked = original
         .mode
         .encode(&original.phrase, &all)
         .map_err(ShareCheckError::Mode)?;
-    let indexes: Vec<usize> = masked
-        .shifted
-        .as_slice()
-        .iter()
-        .map(|&index| usize::from(index))
-        .collect();
-    Phrase::of_indexes(&indexes)
+    Phrase::of_word_numbers(masked.shifted.as_slice())
         .map(Some)
         .map_err(|error| ShareCheckError::Mode(error.into()))
 }

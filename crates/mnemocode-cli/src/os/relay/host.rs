@@ -6,14 +6,13 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use secret_protection_core::{self as spc, Worker, WorkerError};
+use secret_protection_core::{self as spc, TerminalFilter, TerminalStream, Worker, WorkerError};
 
 use super::super::console;
 use super::super::files::{self, FileError};
 use super::super::prepared::{self, Left};
 use super::super::protect::{self, Needs, Protection, View};
 use super::calls::{self, EXIT, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
-use super::screen::Screen;
 use super::wire::{In, Out, malformed};
 
 /// The largest call the parent takes from its worker: the largest file it saves, with room.
@@ -58,7 +57,7 @@ pub(super) struct Relay<'a> {
     /// How many modes were saved so far, the order of the next.
     saved: u64,
     /// What the worker writes to the console, passed on as the program writes it.
-    screen: Screen,
+    screen: Shown,
 }
 
 /// How a run of calls ended.
@@ -86,7 +85,11 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
         protection,
         modes: Vec::new(),
         saved: 0,
-        screen: Screen::default(),
+        // One private screen where both streams reach the same terminal, else one each.
+        screen: Shown::new(console::same_terminal(
+            console::Stream::Output,
+            console::Stream::Error,
+        )),
     };
     let ended = relay.serve(Out::default().put(start), false);
     relay.give_back_modes();
@@ -137,6 +140,13 @@ impl Relay<'_> {
                 EXIT | FOLDER_WRITTEN | PUBLISH_FOLDER => return Err(malformed()),
                 tag => calls::run(tag, &mut input, self)?,
             };
+            // A terminal that took part of a write and refused the rest is given back as it is,
+            // by the common path, and the worker is stopped (`Shown`).
+            if self.screen.failed {
+                return Err(io::Error::other(
+                    "the terminal took no more of what the worker wrote",
+                ));
+            }
         }
     }
 
@@ -198,15 +208,17 @@ impl Relay<'_> {
         Some(number)
     }
 
-    /// Writes what the worker sends to `stream`, its sequences filtered (screen.rs); never to
-    /// standard input.
+    /// Writes what the worker sends to `stream`, its sequences filtered by secret-protection-core's
+    /// `TerminalFilter`; never to standard input. A terminal that refuses a piece takes nothing
+    /// more of the worker's, and [`Relay::serve`] stops it (`Shown`).
     pub(super) fn show(&mut self, stream: console::Stream, bytes: &[u8]) -> io::Result<()> {
-        if stream == console::Stream::Input {
+        let Some(filtered) = terminal_stream(stream) else {
             return Err(refused());
-        }
-        let shown = self.screen.filter(stream, bytes);
-        let written = console::system::write_all(stream, &shown);
-        self.screen.delivered(stream, &shown, written.is_ok());
+        };
+        let terminal = console::system::is_terminal(stream);
+        let written = self.screen.show(filtered, terminal, bytes, |piece| {
+            console::system::write_all(stream, piece)
+        });
         self.mark_screens();
         written
     }
@@ -214,9 +226,13 @@ impl Relay<'_> {
     /// Marks each stream whose terminal the worker left on its private screen, so that this process
     /// leaves it even where it aborts itself (os::signals).
     fn mark_screens(&self) {
-        let up = self.screen.left_up();
+        let up = self.screen.filter.left_up();
         for stream in [console::Stream::Output, console::Stream::Error] {
-            crate::os::mark_private_screen(stream, up.iter().any(|(shown, _)| *shown == stream));
+            let filtered = terminal_stream(stream);
+            crate::os::mark_private_screen(
+                stream,
+                up.iter().any(|(shown, _)| Some(*shown) == filtered),
+            );
         }
     }
 
@@ -245,9 +261,9 @@ impl Relay<'_> {
     /// Clears and leaves the private screen where a worker that stopped left it up, before main's
     /// messages; a worker that ended well left nothing.
     fn give_back_screen(&mut self) {
-        for (stream, bytes) in self.screen.left_up() {
-            if console::system::write_all(stream, bytes).is_ok() {
-                self.screen.given_back(stream);
+        for (stream, bytes) in self.screen.filter.left_up() {
+            if console::system::write_all(console_stream(stream), bytes).is_ok() {
+                self.screen.filter.given_back(stream);
             }
         }
         self.mark_screens();
@@ -260,11 +276,11 @@ impl Relay<'_> {
         may_make(self.protection.entered(), path)
     }
 
-    /// Whether the worker may write what it made into `path`: once the isolation was entered, a
-    /// reserved file or a path beneath a folder made for the outputs; a file's kind is checked by
-    /// each call that makes one.
+    /// Whether the worker may write what it made into `path`: once the isolation held, not only
+    /// was entered (AUD-023-SEC001), a reserved file or a path beneath a folder made for the
+    /// outputs; a file's kind is checked by each call that makes one.
     pub(super) fn may_fill(&self, path: &Path) -> bool {
-        may_fill(self.protection.entered(), path)
+        may_fill(self.protection.isolation_held(), path)
     }
 
     /// Whether the worker may have the new folder of a task made in `chosen`: before the isolation;
@@ -318,10 +334,9 @@ fn opened_at_logon(path: &Path) -> bool {
     }
 }
 
-/// [`Relay::may_fill`] where the isolation was `entered` or not.
-fn may_fill(entered: bool, path: &Path) -> bool {
-    entered
-        && local(path)
+/// [`Relay::may_fill`] where the isolation `held` or not.
+fn may_fill(held: bool, path: &Path) -> bool {
+    held && local(path)
         && !opened_at_logon(path)
         && (prepared::is_reserved(path) || (plain(path) && prepared::beneath_prepared(path)))
 }
@@ -379,7 +394,9 @@ pub(super) fn refused_kind() -> io::Error {
 }
 
 /// What the worker's isolation must confirm: what this process's own does, with no folder to
-/// write in, and on Windows its AppContainer: no network, low integrity.
+/// write in, and on Windows its AppContainer: no network, and low integrity, which
+/// secret-protection-core must confirm for the worker as a whole, where this process may confirm it
+/// from its own primary token (os/protect.rs `integrity_refusal`).
 fn required() -> Vec<spc::Protection> {
     let list = protect::required(false);
     #[cfg(windows)]
@@ -391,8 +408,12 @@ fn required() -> Vec<spc::Protection> {
     list
 }
 
-/// The descriptors open now, where the system lists them.
+/// The descriptors open now, where the system lists them and the strict check reads them: none on
+/// Windows, whose census that check does not take (os/protect.rs).
 fn descriptors() -> Vec<i32> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
     spc::open_channels()
         .map(|open| {
             open.channels
@@ -453,6 +474,72 @@ fn denied_start() -> String {
         .to_owned()
 }
 
+/// What the worker writes, through the filter, and whether a terminal stopped taking it: a write
+/// that ended part way may leave a sequence or a character cut, so nothing more of the worker's
+/// reaches either stream, and the screen is given back as the filter says. A file or a pipe that
+/// refuses, as `| head` closes it, only answers the worker with its error, as before.
+struct Shown {
+    filter: TerminalFilter,
+    failed: bool,
+}
+
+impl Shown {
+    /// One private screen for both streams where they reach the same terminal, else one each.
+    fn new(one_screen: bool) -> Self {
+        let filter = if one_screen {
+            TerminalFilter::one_screen()
+        } else {
+            TerminalFilter::new()
+        };
+        Self {
+            filter,
+            failed: false,
+        }
+    }
+
+    /// Passes `bytes` of `stream` through the filter to `write`, which stops at its first error;
+    /// `terminal` where the stream is one, whose error ends the worker's output.
+    fn show(
+        &mut self,
+        stream: TerminalStream,
+        terminal: bool,
+        bytes: &[u8],
+        mut write: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.failed {
+            return Err(refused());
+        }
+        let mut written = Ok(());
+        self.filter.filter(stream, bytes, |piece| {
+            if written.is_ok() {
+                written = write(piece);
+            }
+        });
+        self.filter.delivered(stream, written.is_ok());
+        if written.is_err() && terminal {
+            self.failed = true;
+        }
+        written
+    }
+}
+
+/// The filter's name for a standard stream that takes writes; none for standard input.
+const fn terminal_stream(stream: console::Stream) -> Option<TerminalStream> {
+    match stream {
+        console::Stream::Output => Some(TerminalStream::Output),
+        console::Stream::Error => Some(TerminalStream::Error),
+        console::Stream::Input => None,
+    }
+}
+
+/// The standard stream the filter names.
+const fn console_stream(stream: TerminalStream) -> console::Stream {
+    match stream {
+        TerminalStream::Output => console::Stream::Output,
+        TerminalStream::Error => console::Stream::Error,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![expect(
@@ -461,6 +548,77 @@ mod tests {
     )]
 
     use super::*;
+
+    /// The worker asks for what this process does, each once, and on Windows for no network and
+    /// low integrity too (AUD-017-SEC003).
+    #[test]
+    fn the_worker_asks_for_each_protection_once() {
+        let list = required();
+        let mut once = list.clone();
+        once.sort_by_key(ToString::to_string);
+        once.dedup();
+        assert_eq!(once.len(), list.len(), "{list:?}");
+        assert!(
+            protect::required(false)
+                .iter()
+                .all(|own| list.contains(own))
+        );
+        assert_eq!(
+            list.contains(&spc::Protection::NoNewSockets),
+            cfg!(windows) || protect::required(false).contains(&spc::Protection::NoNewSockets)
+        );
+        // The worker must have low integrity confirmed whole on Windows, where this process may
+        // read its own token (AUD-017-SEC003).
+        assert_eq!(list.contains(&spc::Protection::LowIntegrity), cfg!(windows));
+    }
+
+    /// A terminal that takes the first piece of a write and refuses the next gets nothing more of
+    /// the worker's on either stream, and the filter names the private screen to leave; a pipe
+    /// that refuses answers with its error and still takes later writes.
+    #[test]
+    fn a_terminal_that_refused_a_write_takes_nothing_more() {
+        let mut shown = Shown::new(true);
+        let mut calls = 0;
+        let mut refuse_second = |_: &[u8]| {
+            calls += 1;
+            if calls == 1 {
+                Ok(())
+            } else {
+                Err(io::Error::from(io::ErrorKind::WriteZero))
+            }
+        };
+        // Long enough to need more than one piece of the filter's 256 bytes.
+        let words = format!("\x1b[?1049h{}", "word ".repeat(200));
+        let first = shown.show(
+            TerminalStream::Error,
+            true,
+            words.as_bytes(),
+            &mut refuse_second,
+        );
+        assert!(first.is_err() && shown.failed);
+        assert!(!shown.filter.left_up().is_empty());
+        let mut later = 0;
+        for stream in [TerminalStream::Output, TerminalStream::Error] {
+            let again = shown.show(stream, true, b"more", |_| {
+                later += 1;
+                Ok(())
+            });
+            assert!(again.is_err());
+        }
+        assert_eq!(later, 0);
+
+        let mut piped = Shown::new(false);
+        let closed = piped.show(TerminalStream::Output, false, b"line\n", |_| {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        });
+        assert!(closed.is_err() && !piped.failed);
+        let mut taken = 0;
+        let next = piped.show(TerminalStream::Output, false, b"line\n", |_| {
+            taken += 1;
+            Ok(())
+        });
+        assert!(next.is_ok() && taken == 1);
+    }
 
     #[test]
     fn a_worker_makes_files_only_of_the_kinds_the_program_writes() {

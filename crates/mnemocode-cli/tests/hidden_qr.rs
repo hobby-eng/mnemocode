@@ -179,3 +179,37 @@ fn public_text_without_hidden_mode_is_refused_by_encode_and_re_encode() {
         );
     }
 }
+
+/// A picture named on its own whose QR code is blank is refused as a picture that holds nothing,
+/// not read as the text of a file (AUD-019-FUN004).
+#[test]
+fn a_blank_qr_code_named_on_its_own_is_said_to_hold_nothing() {
+    let dir = folder("blank-qr");
+    let blank = mnemocode::qr::png("   ").expect("a blank QR code");
+    fs::write(dir.join("blank.png"), &*blank).unwrap();
+    let output = run(
+        &dir,
+        &["decode", "--input-file", "blank.png", "--mode", "direct"],
+    );
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(
+        said.contains("This picture holds no backup or share"),
+        "{said}"
+    );
+    assert!(!said.contains("UTF-8"), "{said}");
+}
+
+/// A QR code of a backup given where shares are asked for is said to hold no share,
+/// where it was said to hold nothing (AUD-019-FUN004).
+#[test]
+fn a_backup_s_qr_code_given_as_a_share_is_said_to_hold_no_share() {
+    let dir = folder("backup-qr-as-share");
+    let phrase = format!("{} about", ["abandon"; 11].join(" "));
+    let qr = mnemocode::qr::png(&phrase).expect("a QR code");
+    fs::write(dir.join("backup.png"), &*qr).unwrap();
+    let output = run(&dir, &["sskr-combine", "--share-file", "backup.png"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("This picture holds no share"), "{said}");
+}

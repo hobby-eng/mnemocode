@@ -13,6 +13,7 @@ use k256::{ProjectivePoint, PublicKey, Scalar};
 use ripemd::Ripemd160;
 use sha2::{Digest, Sha256};
 use sha3::Keccak256;
+use zeroize::Zeroizing;
 
 /// The bytes of a HASH160 and of an account of 20 bytes.
 pub const HASH160_BYTES: usize = 20;
@@ -41,17 +42,27 @@ pub enum Alphabet {
     Ripple,
 }
 
-/// The data of Base58Check `text` in `alphabet`, its checksum taken off; none where it does not read
-/// or its checksum is wrong.
-pub fn checked_data(text: &str, alphabet: Alphabet) -> Option<Vec<u8>> {
+/// The data of Base58Check `text` in `alphabet`, its checksum taken off, wiped where it ends; none
+/// where it does not read or its checksum is wrong.
+pub fn checked_data(text: &str, alphabet: Alphabet) -> Option<Zeroizing<Vec<u8>>> {
     let alphabet = match alphabet {
         Alphabet::Bitcoin => bs58::Alphabet::BITCOIN,
         Alphabet::Ripple => bs58::Alphabet::RIPPLE,
     };
-    let bytes = bs58::decode(text).with_alphabet(alphabet).into_vec().ok()?;
-    let split = bytes.len().checked_sub(CHECKSUM_BYTES)?;
-    let (data, checksum) = bytes.split_at(split);
-    (Sha256::digest(Sha256::digest(data))[..CHECKSUM_BYTES] == *checksum).then(|| data.to_vec())
+    // Decoded into a wiped buffer of the most it can take, never one that grows: the data may be a
+    // WIF's private key (AUD-019-SEC001).
+    let mut bytes = Zeroizing::new(vec![0_u8; text.len()]);
+    let length = bs58::decode(text)
+        .with_alphabet(alphabet)
+        .onto(&mut bytes[..])
+        .ok()?;
+    let split = length.checked_sub(CHECKSUM_BYTES)?;
+    let (data, checksum) = bytes[..length].split_at(split);
+    (Sha256::digest(Sha256::digest(data))[..CHECKSUM_BYTES] == *checksum).then(|| {
+        let mut kept = Zeroizing::new(Vec::with_capacity(split));
+        kept.extend_from_slice(data);
+        kept
+    })
 }
 
 /// A Bech32 or Bech32m string read: its prefix in lower case and its groups of five bits.
@@ -149,8 +160,9 @@ pub fn keccak_account(public_key: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// `account` as EIP-55 writes it: the hexadecimal digits from 8 of Keccak-256 of the lower-case
-/// digits in capitals.
-pub fn eip55(account: &[u8]) -> String {
+/// digits in capitals. An account is 20 bytes, so that each digit has its digit of the hash
+/// (AUD-019-API002).
+pub fn eip55(account: &[u8; HASH160_BYTES]) -> String {
     let lower: String = account.iter().map(|byte| format!("{byte:02x}")).collect();
     let hash = Keccak256::digest(lower.as_bytes());
     lower
@@ -229,9 +241,8 @@ mod tests {
 
     #[test]
     fn eip55_capitalises_by_the_hash() {
-        let account: Vec<u8> = (0..20)
-            .map(|at| u8::try_from(at * 7).unwrap_or(0))
-            .collect();
+        let account: [u8; HASH160_BYTES] =
+            std::array::from_fn(|at| u8::try_from(at * 7).unwrap_or(0));
         let written = eip55(&account);
         assert_eq!(
             written.to_ascii_lowercase(),

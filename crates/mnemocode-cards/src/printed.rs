@@ -11,6 +11,7 @@ use std::fmt::{self, Write as _};
 
 use mnemocode::secret::{SecretBytes, SecretText};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroize;
 
 /// The keyword of a PNG `iTXt` chunk that holds XMP.
 pub const PNG_KEYWORD: &str = "XML:com.adobe.xmp";
@@ -47,13 +48,23 @@ impl std::fmt::Debug for Kept {
     }
 }
 
+/// The codes wiped when let go, where the zeroing allocator is not in use too (AUD-020-SEC002).
+impl Drop for Kept {
+    fn drop(&mut self) {
+        for (label, colour) in &mut self.swatches {
+            label.zeroize();
+            colour.zeroize();
+        }
+    }
+}
+
 /// The document ID of a set of cards whose codes, numbered as their cards label them, are
 /// `numbered`: the same for every file of the set, another for any other set.
 #[must_use]
-pub fn document_id(numbered: &[String]) -> String {
+pub fn document_id(numbered: &[impl AsRef<str>]) -> String {
     let mut hash = Sha256::new();
     for code in numbered {
-        hash.update(code.as_bytes());
+        hash.update(code.as_ref().as_bytes());
         hash.update(b"\n");
     }
     let digest = hash.finalize();
@@ -179,6 +190,13 @@ pub fn pages_in(file: &[u8]) -> Vec<Page> {
 /// such bound: none past it, read no further than a page beyond (AUD-012-SEC005).
 #[must_use]
 pub fn pages_within(file: &[u8], most_codes: usize) -> Vec<Page> {
+    pages_bounded(file, most_codes).unwrap_or_default()
+}
+
+/// [`pages_within`], none where the file keeps more than `most_codes` codes, told apart from a
+/// file of no cards: a search that stops there is not whole (AUD-024-FUN001).
+#[must_use]
+pub fn pages_bounded(file: &[u8], most_codes: usize) -> Option<Vec<Page>> {
     let mut pages = Vec::new();
     let mut codes = 0;
     let mut from = 0;
@@ -192,12 +210,12 @@ pub fn pages_within(file: &[u8], most_codes: usize) -> Vec<Page> {
         {
             codes += page.codes.len();
             if codes > most_codes {
-                return Vec::new();
+                return None;
             }
             pages.push(page);
         }
     }
-    pages
+    Some(pages)
 }
 
 /// The page that an XMP `packet` of this program's cards keeps; none for any other packet. The
@@ -260,8 +278,14 @@ fn is_share_reference(text: &str) -> bool {
                 .parse::<u8>()
                 .is_ok_and(|number| (1..=16).contains(&number))
     };
-    let parts: Vec<&str> = text.split('-').collect();
-    matches!(parts[..], [set, group, member]
+    // Held to the longest reference first, and taken part by part, so that no long text is split
+    // whole (AUD-019-SEC002).
+    if text.len() > "FFFF-16-16".len() {
+        return false;
+    }
+    let mut parts = text.split('-');
+    matches!((parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(set), Some(group), Some(member), None)
         if set.len() == 4
             && set.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
             && place(group)
@@ -470,6 +494,8 @@ mod tests {
                 "{reference:?}"
             );
         }
+        // A reference of many parts is refused by its length, never split whole (AUD-019-SEC002).
+        assert!(!is_share_reference(&"4BBF-1-2".repeat(1000)));
         for other in [
             format!("{document}\u{1b}[2J"),
             document.to_uppercase(),
@@ -527,6 +553,8 @@ mod tests {
         let file = [page.as_bytes(), page.as_bytes(), page.as_bytes()].concat();
         assert_eq!(pages_within(&file, 3 * MOST_PAGE_CODES).len(), 3);
         assert!(pages_within(&file, 3 * MOST_PAGE_CODES - 1).is_empty());
+        assert!(pages_bounded(&file, 3 * MOST_PAGE_CODES - 1).is_none());
+        assert!(pages_bounded(b"no cards", 0).is_some_and(|pages| pages.is_empty()));
         assert!(pages_within(&file, 0).is_empty());
         assert_eq!(MOST_FILE_CODES, 16 * 16 * MOST_PAGE_CODES);
     }

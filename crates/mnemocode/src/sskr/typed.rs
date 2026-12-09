@@ -91,6 +91,8 @@ pub enum TroubleCode {
     SeveralGroups,
     /// Marked shares not of one set.
     SharesDoNotFit,
+    /// Shares of a set that keeps no digest to repair them together by.
+    NoDigest,
     /// Too much left open.
     TooManyCombinationsOpen,
     /// Shares the restore refuses.
@@ -116,6 +118,7 @@ impl TroubleCode {
             Self::ShareCountRefused => "sskr.share-input.share-count-refused",
             Self::SeveralGroups => "sskr.share-input.several-groups",
             Self::SharesDoNotFit => "sskr.share-input.shares-do-not-fit",
+            Self::NoDigest => "sskr.share-input.no-digest",
             Self::TooManyCombinationsOpen => "sskr.share-input.too-many-combinations-open",
             Self::SharesDoNotRestore => "sskr.share-input.shares-do-not-restore",
         }
@@ -370,9 +373,11 @@ fn phrase_kind(text: &str) -> Option<PhraseKind> {
         if form == Form::English {
             return Some(PhraseKind::Words);
         }
-        let indexes = form.read(text).ok()?;
-        let all: Vec<usize> = indexes.iter().map(|&index| usize::from(index)).collect();
-        Phrase::of_indexes(&all).ok().map(|_| PhraseKind::Encoded)
+        // The indexes are wiped where they end, as Phrase::of_word_numbers wipes its copy.
+        let indexes = zeroize::Zeroizing::new(form.read(text).ok()?);
+        Phrase::of_word_numbers(&indexes)
+            .ok()
+            .map(|_| PhraseKind::Encoded)
     })
 }
 
@@ -394,9 +399,10 @@ fn wrapped_share(parts: &[String], start: usize) -> Option<(String, usize)> {
             continue;
         }
         for separator in [" ", ""] {
-            let text = lines.join(separator);
+            // A join that is no share is wiped as it goes (AUD-019-SEC001).
+            let mut text = zeroize::Zeroizing::new(lines.join(separator));
             if read_share(&text).is_ok() {
-                return Some((text, end + 1));
+                return Some((std::mem::take(&mut *text), end + 1));
             }
         }
     }
@@ -505,19 +511,24 @@ impl ShareInput {
     /// The parts of a share file or paste, empty lines left out and wrapped shares joined;
     /// unreadable parts stay in place. Refuses more parts than a set has shares.
     pub fn parts_of_text(text: &str) -> Result<Vec<String>, SetError> {
-        let parts: Vec<String> = without_byte_order_mark(text)
-            .split(separates_shares)
-            .map(|part| trim(part).to_owned())
-            .filter(|part| !part.is_empty())
-            .collect();
+        // The parts are copies of the shares' text: wiped where they end, also on a refusal; the
+        // shares joined from them are the caller's (AUD-019-SEC001).
+        let parts: zeroize::Zeroizing<Vec<String>> = zeroize::Zeroizing::new(
+            without_byte_order_mark(text)
+                .split(separates_shares)
+                .map(trim)
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        );
         if parts.is_empty() {
-            return Ok(parts);
+            return Ok(Vec::new());
         }
         // Bounds the work below: wrapped or not, the parts make no more shares than a set has.
         check_share_count(parts.len().div_ceil(MAX_WRAPPED_LINES))?;
-        let shares = join_wrapped(&parts);
+        let mut shares = zeroize::Zeroizing::new(join_wrapped(&parts));
         check_share_count(shares.len())?;
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// Why complete shares cannot be restored together: shares of no one set and, unless `more`
@@ -607,29 +618,31 @@ impl ShareInput {
     /// The shares in a text, typed, pasted or read from a file ([`ShareInput::parts_of_text`]);
     /// none for a text without one. A seed phrase is refused as one, `subject` naming the text.
     pub fn shares_of_text(&self, text: &str, subject: &str) -> Result<Vec<String>, InputError> {
-        let shares = Self::parts_of_text(text)?;
+        // Wiped where they end, on a refusal too; the shares given back are the caller's
+        // (AUD-019-SEC001).
+        let mut shares = zeroize::Zeroizing::new(Self::parts_of_text(text)?);
         if shares.is_empty() {
-            return Ok(shares);
+            return Ok(Vec::new());
         }
         // Looked for only when nothing reads as a share: a share in word numbers may have as many
         // numbers as a phrase has words.
         if !shares.iter().any(|share| share_or_marked(share))
-            && let Some(kind) = phrase_kind(&shares.join(" "))
+            && let Some(kind) = phrase_kind(&zeroize::Zeroizing::new(shares.join(" ")))
         {
             return Err(InputError::NotShare(self.not_share(kind, subject)));
         }
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// The shares of one answer, at least one, checked to fit in a set: alone, or `adding` them to
     /// those typed.
     pub fn shares_of_answer(&self, answer: &str, adding: bool) -> Result<Vec<String>, InputError> {
-        let shares = self.shares_of_text(answer, "This is")?;
+        let mut shares = zeroize::Zeroizing::new(self.shares_of_text(answer, "This is")?);
         if shares.is_empty() {
             return Err(InputError::NoShare);
         }
         check_share_count(if adding { self.shares.len() } else { 0 } + shares.len())?;
-        Ok(shares)
+        Ok(std::mem::take(&mut *shares))
     }
 
     /// Adds shares after those typed, each at the next place.
@@ -953,6 +966,7 @@ impl ShareInput {
                     NoFitKind::ShareUnreadable => TroubleCode::ShareUnreadable,
                     NoFitKind::SeveralGroups => TroubleCode::SeveralGroups,
                     NoFitKind::SharesDoNotFit => TroubleCode::SharesDoNotFit,
+                    NoFitKind::NoDigest => TroubleCode::NoDigest,
                 },
                 None,
                 reason,

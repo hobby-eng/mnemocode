@@ -12,7 +12,7 @@ for ports for every host service.
 ## Decision
 
 The library has one port, `random::Random` (fill bytes, fallible), with adapters over getrandom
-0.4.3 in the CLI and in the binding (`wasm_js`), and a deterministic fake in tests. Everything else
+0.4.4 in the CLI and in the binding (`wasm_js`), and a deterministic fake in tests. Everything else
 is linked (the bip39 crate with its PBKDF2, hmac, the vendored engine, qrcodegen, rqrr, png, fonts) or stays with the host:
 the clock (the host times each search's public pace sample and its steps, ADR 0005), files and
 terminal (the CLI). The wallet check is the library's own; the host gives wallet evidence as data

@@ -2,7 +2,31 @@
 
 The `mnemocode` crate provides the same transformations, recovery, shares and wallet checks as the command line. `mnemocode-cards` draws cards and heir sheets; `mnemocode-embroidery` makes cross-stitch patterns whose legend holds a masked phrase; `mnemocode-wasm` exposes selected features to browser hosts. These crates are built from this repository and are not published to crates.io.
 
-Use a path dependency on the checked-out crate, or pin a reviewed Git revision. Keep `Cargo.lock` and the selected features with your application. API details are in the source's rustdoc:
+Use a path dependency on the checked-out crate, or pin a reviewed Git revision. Keep `Cargo.lock` and the selected features with your application.
+
+The vendored SSKR engine's `bc-shamir` asks for `bc-crypto` 0.14.0, which this workspace replaces with its stand-in in `shims/bc-crypto`. Cargo applies only the patches of the root manifest, so your application's root manifest must patch it too; without the patch Cargo builds `bc-crypto` from crates.io, a graph this repository does not check, which pulls in `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620). For a checkout beside your application:
+
+```toml
+[dependencies]
+mnemocode = { path = "../mnemocode/crates/mnemocode" }
+
+[patch.crates-io]
+bc-crypto = { path = "../mnemocode/shims/bc-crypto" }
+```
+
+For a reviewed Git revision, name the same revision in both:
+
+```toml
+[dependencies]
+mnemocode = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
+
+[patch.crates-io]
+bc-crypto = { git = "https://github.com/hobby-eng/mnemocode", rev = "<commit>" }
+```
+
+With the path patch your `Cargo.lock` lists `bc-crypto` with no `source` line; with the Git patch its `source` is `git+https://github.com/hobby-eng/mnemocode?rev=<commit>#<full commit hash>`. A `source` of `registry+https://github.com/rust-lang/crates.io-index` is the crates.io crate: the patch was not applied. [examples/library-consumer](../examples/library-consumer) is an application of the first kind, with path dependencies: `cargo xtask check` lints and runs it from its own lockfile, which restores a published share set, and `code-rules` checks that this lockfile takes the stand-in and that each of its packages has the name, version and source that this workspace's `Cargo.lock` gives it. It compares only those identities, not the dependencies listed under each package; a lockfile records no features, which your manifest selects.
+
+API details are in the source's rustdoc:
 
 ```sh
 cargo doc --locked --no-deps -p mnemocode -p mnemocode-cards -p mnemocode-embroidery
@@ -55,6 +79,8 @@ Files, terminal questions, download verification, output publication and process
 
 ## Browser modules and features
 
+Every function and class of the browser files, with its signature, is in the [WebAssembly API reference](WASM_API.md).
+
 Each page gets the modules and units selected in `wasm-profiles.json`. For example:
 
 ```sh
@@ -62,7 +88,7 @@ cargo xtask wasm build multi-chain/key-derivation
 cargo xtask wasm build multi-chain/discovery-scanner
 ```
 
-Use the generated glue and its matching `.wasm` from the same build; do not mix versions. `cargo xtask release pages` packages all page profiles for release. `cargo xtask wasm verify` checks the profiles, imports, glue and startup behaviour. Available binding modules are:
+Use the generated glue and its matching `.wasm` from the same build; do not mix versions. `cargo xtask release pages` packages every page profile but the test ones, each folder checked first as `wasm verify` checks its `modules.json`, and refuses a folder of a page no profile names, a link on the way to a page and a file that is not a regular one; the archive holds the folders and files checked, and its listing is compared with them. `cargo xtask wasm verify` checks the profiles, imports, glue and startup behaviour. Available binding modules are:
 
 | Feature              | Binding source    | Purpose                                              |
 | -------------------- | ----------------- | ---------------------------------------------------- |
@@ -109,6 +135,8 @@ Each library module has its own error enum implementing `std::error::Error` and 
 
 The Rust crate links the pinned vendored SSKR engine and crypto shim. A host does not load a separate share engine or repeat the TypeScript engine-file hash checks. Known-answer checks live in the library; artifact identity is established by the final application's release verification.
 
+A phrase is split into one group's shares by `sskr::split::split` and `split_backup`, or into several groups by `split_groups(phrase, group_threshold, groups, random)`, each `Group` with its own threshold and count within SSKR's limits (BCR-2020-011: up to 16 groups of up to 16 shares, a threshold of 1 only for a group of one share; otherwise `SplitError::Groups`, `sskr.split.groups`). Every split is restored and each share checked before it is returned. A restore from a group of one share under a group threshold of 1 keeps no SSKR digest and reports the phrase as not checked; the same set restored from a complete group of two or more shares is checked ([SSKR](SSKR.md)). In the browser `SplitShares.splitGroups(phrase, groupThreshold, groups, format)` takes the phrase itself, without a mode, and `groups` as a `Uint32Array` of a threshold and a count for each group in turn (`Uint32Array.from([2, 3, 3, 5])`), at most 16 groups: the array is read where it is, its length first, and one of more than 32 numbers is refused before any is copied or the phrase is read; `shares()` gives them group by group in the form named, such as `ur` or `words` (Bytewords), and `RestoredShares.restore` reads shares of several groups in any form.
+
 Strict restoration is in `sskr::restore`; interactive assessment and repair use `recovery::shares`. Original Seedshift codes that keep the checksum give one or two phrases a date: `backup::re_encoding::with_last_word` picks the one that the last word Encode named gives, `ShareRestoreRequest::last_word` does it for shares, and in the browser `ReadBackup.decode(form, mode, dates, lastWord)`, `ReEncoding(codes, form, mode, dates, lastWord)` and `Recovery.restoreShares(shares, mode, dates, decodeEntry, lastWord)` take the word, undefined for both phrases. Where enough shares give no phrase and no wallet was given, the restore ends in `ShareRestoreOutcome::NoPhrase`: the last word fits none (`core.share-restore.last-word-fits-no-phrase`), or no phrase keeps the checksum (`core.share-restore.no-valid-phrase`); the browser's `SearchResult` gives it as a trouble with that `code`. Preserve the distinction between checked members and incomplete groups whose members cannot yet be checked. A candidate phrase is not a claim that every supplied share was verified. Repairs can leave more than one solution; require selection or wallet evidence before creating a replacement backup. See [share validation](SSKR.md#recovery) and the methods' rustdoc for their exact outcomes.
 
 ## Candidate-list encryption
@@ -137,7 +165,7 @@ Reading goes the other way: `phrase::record_of_legend` turns a typed legend line
 
 With the `sskr` feature, `found` tells what a file holds from its bytes (`found::read_file`): printed cards, which keep their codes as named colour swatches in their XMP design metadata (`mnemocode-cards`' `printed`), a pattern's legend line, or a QR code's record or share; and a `found::Collector` takes the files of a folder, or those a person picked, and lists each backup and each set of shares once, whatever files hold it, with what it holds and why it cannot be read where it is not complete. The command line's search of a folder and the browser's `files` module both use it.
 
-In the browser, the `files` module (`browser-files`) reads the files a page is given: `readBackupFile(bytes)` tells one file's kind ("cards", "qr" or "pattern"), its codes, the kind of codes, the words of a backup, a share's set, member and threshold and the cards' document ID, and refuses a file of nothing MnemoCode reads with `wasm.files.nothing`, which a page may pass over, and one over `backupFileMaxBytes()` with `wasm.files.too-large`. `BackupFiles` takes several files (`add(bytes, name)`, the name any value that is text) and keeps at most 16,384 card codes for all of them, as many as one file may hold; past that a file counts as other. `finish(root)` gives `FoundBackups`, listed as Decode lists a folder: count, other (files that held nothing MnemoCode reads), and for each label, note, isShares, codesKind, trouble, warning, kinds, set, needed, members and their groups, cards, files, the `--format` name of the codes (`form`), the text as a person types it, and a set's shares as `ur:sskr`. `BackupFile.form` names one file's codes the same way: english, indexes, unicode, colors-unicode or colors, a share's own form, or legend. A page bounds a picked folder by `backupFolderMaxFiles()` files and `backupFolderMaxDepth()` folders down, as the command line does; each file has `backupFileMaxBytes()`. `browser-files` takes in `browser-embroidery` and `browser-sskr`. `StitchShares(phrase, dates, picture, stitchesAcross, mode, threshold, shares)` makes one pattern per share, all of the same picture, each with `legend(at)`, `pdf(at, fabric)`, `rows(at)` and `seenDifference(at)`. With the Original Seedshift, `originalLastWord()` of `EncodedBackup`, `SplitShares`, `StitchPattern` and `StitchShares` gives the last word the shift gave, which the person keeps; it is undefined in every other mode. `HeirPage.patternSheet(words, mode, dates)` and `patternSharesSheet(threshold, count, mode, dates)` make the sheets for heirs of a pattern and of the patterns of shares.
+In the browser, the `files` module (`browser-files`) reads the files a page is given: `readBackupFile(bytes)` tells one file's kind ("cards", "qr" or "pattern"), its codes, the kind of codes, the words of a backup, a share's set, member and threshold and the cards' document ID, and refuses a file of nothing MnemoCode reads with `wasm.files.nothing`, which a page may pass over, and one over `backupFileMaxBytes()` with `wasm.files.too-large`. `BackupFiles` takes several files (`add(bytes, name)`, the name any value that is text) and keeps at most 16,384 card codes for all of them, as many as one file may hold; past that a file counts as other and `FoundBackups.incomplete` is true, and a page then takes none of the backups found as the only one. `finish(root)`, the root text, null or undefined (anything else is refused with `core.secret-value.text`, and the files go with the object), gives `FoundBackups`, listed as Decode lists a folder: count, other (files that held nothing MnemoCode reads), and for each label, note, isShares, codesKind, trouble, warning, kinds, set, needed, members and their groups, cards, files, the `--format` name of the codes (`form`), the text as a person types it, and a set's shares as `ur:sskr`. `BackupFile.form` names one file's codes the same way: english, indexes, unicode, colors-unicode or colors, a share's own form, or legend. A page bounds a picked folder by `backupFolderMaxFiles()` files and `backupFolderMaxDepth()` folders down, as the command line does; each file has `backupFileMaxBytes()`. `browser-files` takes in `browser-embroidery` and `browser-sskr`. `StitchShares(phrase, dates, picture, stitchesAcross, mode, threshold, shares)` makes one pattern per share, all of the same picture, each with `legend(at)`, `pdf(at, fabric)`, `rows(at)` and `seenDifference(at)`. With the Original Seedshift, `originalLastWord()` of `EncodedBackup`, `SplitShares`, `StitchPattern` and `StitchShares` gives the last word the shift gave, which the person keeps; it is undefined in every other mode. `HeirPage.patternSheet(words, mode, dates)` and `patternSharesSheet(threshold, count, mode, dates)` make the sheets for heirs of a pattern and of the patterns of shares.
 
 In the browser, `readStitchPdf(bytes)` refuses a document over `stitchPdfMaxBytes()` (64 MiB, the command line's limit) with `wasm.embroidery.pdf-too-large` before it scans it. The bytes are copied into WebAssembly memory before that check, as for every byte argument of the binding, so the page compares the file's size with `stitchPdfMaxBytes()` before it reads the file. The browser module makes whole-backup patterns, and with `StitchShares` the patterns of shares; `readStitchLegend` and `readStitchPdf` refuse a share's legend with `embroidery.phrase.share`, which `readStitchShareLegend` reads as a `StitchShareLegend`, and `readBackupFile` and `BackupFiles` as a share. A legend read back has `corrected`, true where a misread row was corrected, and `correctedRow`, undefined where several rows explain the same phrase. `StitchSizes.fewestCentimetres` and `mostCentimetres` are undefined where no width in millimetres gives the stitches the picture allows, as for a few stitches on fine linen; the page then asks for stitches.
 

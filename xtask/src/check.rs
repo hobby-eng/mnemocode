@@ -6,18 +6,38 @@
 use std::path::Path;
 use std::process::Command;
 
-use crate::{Failure, action_pins, code_rules, copies, markdown, notices, run_tool, wasm};
+use crate::{
+    Failure, action_pins, code_rules, copies, markdown, notices, run_tool, toolchain_pins, wasm,
+};
 
 /// Clippy with `arguments`, warnings refused; a clippy.toml path that does not resolve, which
 /// -D warnings lets pass, refused too.
 pub(crate) fn clippy(root: &Path, arguments: &[&str]) -> Result<(), Failure> {
+    clippy_built(root, arguments, None)
+}
+
+/// A build apart from the workspace's own, in a folder of `target` of its own, so that the other
+/// builds keep their cache.
+struct Apart {
+    folder: &'static str,
+    /// Built with `--cfg fuzzing`, as cargo-fuzz builds.
+    fuzzing: bool,
+}
+
+/// [`clippy`], built `apart` where given.
+fn clippy_built(root: &Path, arguments: &[&str], apart: Option<Apart>) -> Result<(), Failure> {
     let mut all = vec!["clippy", "--locked"];
     all.extend_from_slice(arguments);
     all.extend_from_slice(&["--", "-D", "warnings"]);
-    let output = Command::new("cargo")
-        .args(&all)
-        .current_dir(root)
-        .output()?;
+    let mut command = Command::new("cargo");
+    command.args(&all).current_dir(root);
+    if let Some(apart) = apart {
+        command.env("CARGO_TARGET_DIR", root.join("target").join(apart.folder));
+        if apart.fuzzing {
+            command.env("RUSTFLAGS", "--cfg fuzzing");
+        }
+    }
+    let output = command.output()?;
     let text = String::from_utf8_lossy(&output.stderr);
     eprint!("{text}");
     if !output.status.success() {
@@ -31,28 +51,41 @@ pub(crate) fn clippy(root: &Path, arguments: &[&str]) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Clippy on the command line's fuzz entry points, which exist only with `--cfg fuzzing`, as
-/// cargo-fuzz builds them: in a target folder of their own, so that a break shows before a tag's
-/// fuzz run and the other builds keep their cache (AUD-014).
+/// Clippy on the command line's fuzz entry points and on the fuzz targets, which exist only with
+/// `--cfg fuzzing`, so that a break shows before a tag's fuzz run (AUD-014).
 fn fuzz_entry_points(root: &Path) -> Result<(), Failure> {
+    let fuzzing = || Apart {
+        folder: "fuzzing-cfg",
+        fuzzing: true,
+    };
+    clippy_built(root, &["-p", "mnemocode-cli", "--lib"], Some(fuzzing()))?;
+    // The fuzz targets themselves, a workspace of their own (AUD-016-BLD004).
+    clippy_built(
+        root,
+        &["--manifest-path", "fuzz/Cargo.toml", "--bins"],
+        Some(fuzzing()),
+    )
+}
+
+/// The application outside the workspace that docs/LIBRARY.md shows, built from its own lockfile
+/// with its own patch of bc-crypto, in a target folder of its own: Clippy, then the published
+/// shares restored through it (AUD-017-BLD003). code-rules holds its lockfile to Cargo.lock.
+fn library_consumer(root: &Path) -> Result<(), Failure> {
+    let manifest = "examples/library-consumer/Cargo.toml";
+    let folder = "library-consumer";
+    let apart = Apart {
+        folder,
+        fuzzing: false,
+    };
+    clippy_built(root, &["--manifest-path", manifest], Some(apart))?;
     let status = Command::new("cargo")
-        .args([
-            "clippy",
-            "--locked",
-            "-p",
-            "mnemocode-cli",
-            "--lib",
-            "--",
-            "-D",
-            "warnings",
-        ])
-        .env("RUSTFLAGS", "--cfg fuzzing")
-        .env("CARGO_TARGET_DIR", root.join("target").join("fuzzing-cfg"))
+        .args(["run", "--locked", "--manifest-path", manifest])
+        .env("CARGO_TARGET_DIR", root.join("target").join(folder))
         .current_dir(root)
         .status()?;
     if !status.success() {
         return Err(Failure(
-            "cargo clippy of the fuzz entry points (--cfg fuzzing) failed".to_owned(),
+            "the library outside the workspace did not restore the published shares".to_owned(),
         ));
     }
     Ok(())
@@ -71,6 +104,7 @@ pub(crate) fn run(root: &Path) -> Result<(), Failure> {
     )?;
     clippy(root, &["--workspace", "--all-targets"])?;
     fuzz_entry_points(root)?;
+    library_consumer(root)?;
     clippy(
         root,
         &[
@@ -151,6 +185,7 @@ pub(crate) fn run(root: &Path) -> Result<(), Failure> {
     markdown::run(root)?;
     notices::run(root, true)?;
     action_pins::run(root, std::env::var_os("GITHUB_ACTIONS").is_none())?;
+    toolchain_pins::run(root)?;
     wasm::build_all(root)?;
     wasm::verify(root)?;
     audit(root, false)?;

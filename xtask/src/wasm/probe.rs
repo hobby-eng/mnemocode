@@ -28,8 +28,9 @@ const ROW_SEED: &[u8] = b"\x5e\xb0\x0b\xbd\xdc\xf0\x69\x08\x48\x89\xa8\xab\x91\x
 /// and twice the scrub's reach, so that a row past it shows.
 const PAINTED_BYTES: usize = 512 * 1024;
 const PAINT: u8 = 0xa5;
-/// The glue's slot of undefined.
+/// The glue's slots of undefined and null.
 const UNDEFINED_SLOT: i32 = 1024;
+const NULL_SLOT: i32 = 1025;
 /// The glue's first free slot of its object heap: 1024 slots, then undefined, null, true, false.
 const HEAP_START: usize = 1028;
 /// The first byte of what the emulated `crypto.getRandomValues` gives, and its step.
@@ -59,6 +60,8 @@ enum Operation {
     NumberNew,
     /// `getObject(index) === undefined`.
     IsUndefined,
+    /// `getObject(index) === null`.
+    IsNull,
     /// Strict equality of primitive option values, without copying them to WASM.
     PrimitiveEqual,
     /// `crypto.getRandomValues(…)`: public bytes written where they are asked for.
@@ -69,6 +72,12 @@ enum Operation {
     EntryReturned,
     /// `addHeapObject(getObject(index))`: a reference of its own to an object.
     CloneRef,
+    /// `getObject(index).length`: the length of a page's array.
+    Length,
+    /// `getObject(index)[at >>> 0]`: one number of a page's array, 0 past its end.
+    Index,
+    /// `globalThis.probeNumbers(…)`: a page's `Uint32Array` of the numbers given.
+    Numbers,
 }
 
 /// An object of the emulated page.
@@ -83,6 +92,8 @@ enum Object {
     /// A page's string.
     Text(String),
     Number(f64),
+    /// A page's `Uint32Array`.
+    Numbers(Vec<u32>),
 }
 
 /// The emulated page: its objects by index, and what it watches.
@@ -134,8 +145,16 @@ fn imports_of(glue: &str) -> Vec<(String, Operation)> {
             Operation::PrimitiveEqual
         } else if body.contains("=== undefined") {
             Operation::IsUndefined
+        } else if body.trim() == "const ret = getObject(arg0) === null;" {
+            Operation::IsNull
         } else if body.contains("getRandomValues(") {
             Operation::Random
+        } else if body.trim() == "const ret = getObject(arg0).length;" {
+            Operation::Length
+        } else if body.trim() == "const ret = getObject(arg0)[arg1 >>> 0];" {
+            Operation::Index
+        } else if body.contains("probeNumbers(") {
+            Operation::Numbers
         } else if body.contains("const ret = getObject(arg0);") {
             Operation::CloneRef
         } else if body.contains("const ret = getStringFromWasm0(")
@@ -272,6 +291,36 @@ fn number_get(mut caller: Caller<'_, Page>, out: i32, index: i32) -> Result<(), 
     data[at..at + 4].copy_from_slice(&i32::from(number.is_some()).to_le_bytes());
     data[at + 8..at + 16].copy_from_slice(&number.unwrap_or(0.).to_le_bytes());
     Ok(())
+}
+
+/// The `Uint32Array` of the `length` numbers at `pointer`, added to the emulated page.
+fn numbers_made(caller: &mut Caller<'_, Page>, pointer: i32, length: i32) -> i32 {
+    let numbers = caller
+        .get_export("memory")
+        .and_then(wasmi::Extern::into_memory)
+        .zip(usize::try_from(pointer).ok())
+        .zip(usize::try_from(length).ok())
+        .and_then(|((memory, start), length)| {
+            let bytes = memory.data(&*caller).get(start..start + 4 * length)?;
+            Some(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|word| u32::from_le_bytes(*word))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    caller.data_mut().add(Object::Numbers(numbers))
+}
+
+/// The numbers of the page's array at `index`; a trap for another object, which no probe passes.
+fn numbers_of(page: &Page, index: i32) -> Result<&[u32], wasmi::Error> {
+    match page.get(index) {
+        Some(Object::Numbers(numbers)) => Ok(numbers),
+        _ => Err(wasmi::Error::new("the probe reads the numbers of no array")),
+    }
 }
 
 /// The object that `make` makes of the string at `pointer`, added to the emulated page.
@@ -445,6 +494,13 @@ fn linker(
                     })
                     .map_err(fail)?;
             }
+            Some(Operation::IsNull) => {
+                linker
+                    .func_wrap(&namespace, &name, |_: Caller<'_, Page>, index: i32| {
+                        i32::from(index == NULL_SLOT)
+                    })
+                    .map_err(fail)?;
+            }
             Some(Operation::CloneRef) => {
                 linker
                     .func_wrap(
@@ -456,6 +512,38 @@ fn linker(
                                 caller.data_mut().add(object)
                             }
                             None => index,
+                        },
+                    )
+                    .map_err(fail)?;
+            }
+            Some(Operation::Length) => {
+                linker
+                    .func_wrap(&namespace, &name, |caller: Caller<'_, Page>, index: i32| {
+                        numbers_of(caller.data(), index)
+                            .map(|numbers| i32::try_from(numbers.len()).unwrap_or(i32::MAX))
+                    })
+                    .map_err(fail)?;
+            }
+            Some(Operation::Index) => {
+                linker
+                    .func_wrap(
+                        &namespace,
+                        &name,
+                        |caller: Caller<'_, Page>, index: i32, at: i32| {
+                            let at = usize::try_from(at.cast_unsigned()).unwrap_or(usize::MAX);
+                            numbers_of(caller.data(), index)
+                                .map(|numbers| numbers.get(at).copied().unwrap_or(0).cast_signed())
+                        },
+                    )
+                    .map_err(fail)?;
+            }
+            Some(Operation::Numbers) => {
+                linker
+                    .func_wrap(
+                        &namespace,
+                        &name,
+                        |mut caller: Caller<'_, Page>, pointer: i32, length: i32| {
+                            numbers_made(&mut caller, pointer, length)
                         },
                     )
                     .map_err(fail)?;
@@ -809,6 +897,18 @@ mod numeric_import_tests {
         assert_eq!(imports[1].1, Operation::NumberGet);
         let wrong_cast = glue.replace("F64 -> Externref", "I64 -> Externref");
         assert_eq!(imports_of(&wrong_cast).len(), 1);
+        let null = "__wbg___wbindgen_is_null_example: function(arg0) {\n    const ret = getObject(arg0) === null;\n    return ret;\n}";
+        assert_eq!(imports_of(null)[0].1, Operation::IsNull);
+        // A page's Uint32Array, read in place by splitGroups (AUD-022-API001).
+        let array = "__wbg_length_example: function(arg0) {\n    const ret = getObject(arg0).length;\n}\n__wbg_get_example: function(arg0, arg1) {\n    const ret = getObject(arg0)[arg1 >>> 0];\n}\n__wbg_probeNumbers_example: function(arg0, arg1) {\n    const ret = globalThis.probeNumbers(getArrayU32FromWasm0(arg0, arg1));\n}";
+        let operations: Vec<Operation> = imports_of(array)
+            .into_iter()
+            .map(|(_, operation)| operation)
+            .collect();
+        assert_eq!(
+            operations,
+            [Operation::Length, Operation::Index, Operation::Numbers]
+        );
     }
 }
 

@@ -44,6 +44,16 @@ const RELEASE_PROFILE: [(&str, &str); 3] = [
     ("codegen-units", "1"),
 ];
 
+/// The places of a 'forbid' crate's `unsafe` entry where unsafe code is allowed outside its
+/// integration tests: the crate root's forbid binds the library alone, and each test is a crate of
+/// its own.
+fn outside_tests(unsafe_: &Value) -> Vec<String> {
+    names(unsafe_.get("allowedIn"))
+        .into_iter()
+        .filter(|entry| !entry.starts_with("tests/"))
+        .collect()
+}
+
 /// Whether `inside` (a path under its crate) lies in a file or folder of `allowed`.
 fn in_allowed(inside: &str, allowed: &[String]) -> bool {
     allowed.iter().any(|entry| {
@@ -187,6 +197,10 @@ pub(super) fn check_manifests(
         if level != Some("forbid") {
             continue;
         }
+        for entry in outside_tests(&map["crates"][crate_name]["unsafe"]) {
+            let message = format!("{entry}: a forbid crate allows unsafe code only in tests/");
+            problems.report("module-map.json", 1, "RUST-07", &message);
+        }
         let root_file = [
             format!("{crate_dir}/src/lib.rs"),
             format!("{crate_dir}/src/main.rs"),
@@ -247,5 +261,21 @@ pub(super) fn check_release_profile(problems: &mut Problems, manifest: &str) {
                 &format!("the release profile needs {key} = {value}"),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A 'forbid' crate may allow unsafe code in its integration tests only (AUD-017-BLD001).
+    #[test]
+    fn a_forbid_crate_allows_unsafe_code_only_in_tests() {
+        let entry =
+            json!({"level": "forbid", "allowedIn": ["tests/probe.rs", "src/os/", "tests/"]});
+        assert_eq!(outside_tests(&entry), ["src/os/"]);
+        assert!(outside_tests(&json!({"level": "forbid"})).is_empty());
     }
 }

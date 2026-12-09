@@ -10,6 +10,8 @@
     "vendor/",
     "vectors/",
     "docs/audits/",
+    "docs/WASM_API.md",
+    "docs/CLI_REFERENCE.md",
     "target/",
     "dist/",
     "Cargo.lock"

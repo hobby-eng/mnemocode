@@ -4,47 +4,92 @@
 
 ### Repair words
 
-- A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes (`encode --repair 3|6`; in the menu, a question after Seedshift). Decode puts a few wrong or unreadable codes right with them, without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. It names the places it replaced and filled, and how many codes were left to check the result with. The codes before the repair words are the backup as it would be without them. [README](README.md#repair-words), [design](docs/design/architect/adr/0013-repair-words.md).
-- Saved codes do not say whether they end with repair words: `decode --repair` names them, and the menu asks where the number of codes fits. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names them itself. Colors, shares, cards and patterns take none.
-- The sheet for heirs names the repair words; the manual recovery guide has a helper without dependencies that uses them. The startup self-test checks them against vectors computed independently.
-- In the WebAssembly files, `HeirPage.encodedSheet` takes the number of repair words as its last argument, a refusal of a number of repair words or of a form carries its code (`repair.count`, `repair.form`), `BackupFiles.add` refuses a name that is no text, `EncodedBackup.repairCodes` and `repairRecord` write them, `ReadBackup.repaired` with `repairReplaced`, `repairFilled`, `repairRead` and `repairMargin` reads them, and `checkBackup` takes their number as its last argument.
+- A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words (`encode --repair 3|6`; in the menu, a question after Seedshift). With 3, Decode puts right one wrong code and one unreadable, or three unreadable; with 6, up to three wrong or six unreadable. [README](README.md#repair-words), [design](docs/design/architect/adr/0013-repair-words.md).
+- `decode --repair` names the repair words of saved codes, and the menu asks where the number of codes fits. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names them itself.
+- Repair words are not offered for the Original Seedshift, the color forms (Colors, Colors as text), Shamir shares or cross-stitch patterns; for the color forms and patterns they are planned for the next version ([roadmap](docs/ROADMAP.md)).
+- The result shows the repair words apart from the codes, in English words and in the backup's form.
+- Printed cards can be saved with repair words; they hold the backup's codes alone, and the screen says so.
+- The sheet for heirs names the repair words, the manual recovery guide has a helper for them, and the self-test checks them against independent vectors.
+- WebAssembly: `HeirPage.encodedSheet` and `checkBackup` take the number of repair words as their last argument; `EncodedBackup.repairCodes` and `repairRecord` write them; `ReadBackup.repaired` with `repairReplaced`, `repairFilled`, `repairRead` and `repairMargin` reads them; their refusals carry `repair.count` and `repair.form`; `BackupFiles.add` refuses a name that is not text.
 
 ### Protection
 
-- Every command that reads a secret isolates itself with secret-protection-core before the secret, and checks each protection as the system reports it: no core dumps, no other program reading its memory, no network, no new programs, no file changes outside the new folders and files made for its results, no signals to other processes, and on Linux and macOS nothing left open from the program that started it. A protection that does not hold stops the command before the secret, naming why. This replaces the program's own layer and closes what it left open: on Linux, typing into the terminal, signals and calls to other processes, and descriptors inherited from the launcher; on macOS, a profile that allowed by default.
-- On Windows the work on the secret runs in a sandboxed process (an AppContainer) without network access, writes or access to your files; MnemoCode itself keeps the console and saves the results, only on local drives and only as .txt, .pdf, .png, .jpg, .jpeg or .age files, into folders made for them. A portable copy outside Program Files needs its program file allowed once: [Install and run](README.md#download-an-executable).
-- On macOS a command started as the first program of a terminal session, as by tmux or `ssh -t host mnemocode`, runs in a copy of the program, which can give up the terminal; so does each task of the menu started that way, which offers them all. A copy that stops unexpectedly leaves no private screen behind, and the terminal gets its settings back.
-- On macOS the program gives up its controlling terminal at start, and the executables are signed with the hardened runtime, without which macOS does not keep other programs out of its memory. A copy without it asks for no secret and says so before its first question, where it stopped only at the isolation, after it had made the folders for its results.
-- Every secret an owner keeps is in secret-protection-core's buffers: bytes and text, the dates and word numbers a command keeps, which lay on the heap with their pages locked, and large ones such as a drawn page, a card document or an answer typed at length, which lay on the heap or in an ordinary work area. In the executables each has pages of its own, on Linux in the kernel's secret memory where it gives it, locked where the lock budget holds them and kept out of core dumps and child processes where the system allows; in the browser they stay on the WebAssembly heap, wiped. The library's readers wipe their working copies of what was typed where they end, also in a host without the zeroing allocator: phrases and codes in every form, shares and marked codes, word numbers, dates, records and keys. The working structures of a share's repair, and what the standard library grows inside one call, such as a lower-case copy longer than its text, are left to the zeroing allocator, which the executables and the WebAssembly file register. The zeroing allocator is that crate's too, and the library has no unsafe code left. A native host that forks keeps none of the buffers the library kept before the fork.
-- secret-protection-core also closes the descriptors a launcher left open and reads the table back: one still open, or one whose state cannot be read, stops the command before the secret. It sets the memory cap on Linux and Windows as the command isolates itself, and the cap is now required. On macOS the isolation also checks that the controlling terminal was given up.
-- The swap warning comes from secret-protection-core too: where the control group forbids the program to swap, it speaks of hibernation instead, which still writes memory to an unencrypted swap area.
-- On Linux and macOS the keys of every question come through secret-protection-core's hidden reading of the terminal: it reads the terminal's settings back after it switches them, drops what was typed before, and reads through checked copies of the standard streams. An ending signal puts the terminal back from its handler, before the program's own cleanup.
-- A terminal whose keys cannot be read, such as one whose input is set not to wait, ends the command with the reason and asks nothing again, where a list of choices said only "Cancelled.". On Windows a console that does not switch its echo off ends the question too, where its keys were read and shown.
-- On Linux and macOS a command started from a shell that stops on a defect, an allocation past its memory cap or another abort leaves its private screen first, with what it showed, and gives the terminal its settings back. On Windows a defect does the same and gives the console back. The menu, after a command that a signal ended, clears only that command's screen, so its last message stays.
-- On Linux and macOS a signal that ends or cancels the menu, or on macOS the first program of a terminal session, goes on to the command it runs, rather than leaving it to read the keys typed for the shell: TERM and HUP end both, the command leaving its private screen first; INT and QUIT cancel the command, and the menu asks again. An abort of the menu ends its command too, waits a second at most for it, and turns the echo back on.
-- On Windows the sandboxed process cannot have a file or folder made in a Startup folder, whose items the next logon opens, nor keep more files made for its results than any command makes; the lists it sends are bounded too.
-- An argument that is not Unicode text is refused by its place, and a start from a folder whose path is not Unicode text is refused too, where either became another name with U+FFFD in it. A home folder whose name is not Unicode text is no longer taken for `~`.
+- Every command that reads a secret first isolates itself with secret-protection-core: no core dumps, no other program reading its memory, no network, no new programs, no file changes outside its new output folders, no signals to other processes. A protection that does not hold stops the command before the secret, with the reason.
+- On Windows the secret is handled in a sandboxed process (an AppContainer) without network or file access; results are saved only on local drives, as .txt, .pdf, .png, .jpg, .jpeg or .age files. A portable copy outside Program Files needs its program file allowed once ([Install and run](README.md#download-an-executable)).
+- On macOS a command started as the first program of a terminal session (tmux, `ssh -t host mnemocode`) runs in a copy that can give up the terminal; a copy that stops unexpectedly leaves no private screen behind.
+- On macOS the program gives up its controlling terminal at start, and the executables are signed with the hardened runtime; a copy without it asks for no secret.
+- Secrets live in secret-protection-core's buffers: locked pages, on Linux in the kernel's secret memory where it gives it, kept out of core dumps and child processes. The library wipes its working copies of phrases, codes, shares, word numbers, dates, records and keys, and has no unsafe code left.
+- Descriptors and handles a launcher left open are closed and checked. The memory cap is set on Linux and Windows and is now required.
+- Where the control group forbids swapping, the swap warning speaks of hibernation.
+- A command that may read a secret keeps the system from going to sleep on its own: a logind hold on Linux, a power assertion on macOS, a power request on Windows.
+- On Linux and macOS every question reads its keys through secret-protection-core's hidden terminal reading; an ending signal puts the terminal back.
+- A Ctrl+C typed just as a question opens cancels it.
+- A terminal whose keys cannot be read ends the command with the reason; on Windows so does a console that does not switch its echo off.
+- A command that stops on a defect, its memory cap or an abort leaves its private screen and gives the terminal or console back.
+- On Linux and macOS TERM and HUP end the menu and its command; INT and QUIT cancel the command, and the menu asks again.
+- On Windows the sandboxed process fills its outputs only once the parent's isolation held, can have nothing made in a Startup folder, and what it makes is bounded.
+- On Windows the sandboxed process's console output passes through secret-protection-core's terminal filter.
+- An argument or a start folder that is not Unicode text is refused, and a home folder that is not is no longer taken for `~`.
+- A command stops before the secret where its handlers of Ctrl+C and of ending signals are not taken; signals a launcher blocked, and Ctrl+C a launcher turned off on Windows, are turned back on.
+- A terminal that refuses the private screen ends the command before any secret is asked; one that refuses the switch back is named at the end.
+- On Windows the program stops before the secret unless it runs at low integrity.
+- On Windows files and folders made for the results are told apart by volume and file identifier; one that cannot be identified is left and named.
+- Seedshift's word indexes, dates and shifts, the state of date searches and the word indexes of a phrase are wiped on every way out. In the library `derive_shifts` gives `Zeroizing<Vec<u16>>`, `Mode::effective_shifts` gives `Zeroizing<Vec<u32>>`, `RepairedElement::value` and `ShareRepairs::line` are `SecretText`, and `ReportLine::Filled` is new.
+- The readers wipe more of their working copies: age keys, WIF keys, QR text, share files, backup checks, legends, marked codes, card pages and their drawing, card documents and patterns made in memory, and share repairs. A picture's `Debug` prints its size without its pixels.
+- A card's share reference and a legend's rows are split field by field, at most as many as they have.
 
 ### Libraries
 
-- Reed–Solomon codes come from reed-solomon-core 0.3.0: the repair words, and the correction of each block of a hidden QR record, which no longer uses code of MnemoCode's own. Hidden QR records read as before.
-- The protections, and the safe display of the names, paths and messages that come from outside, come from secret-protection-core 0.3.1.
-- The text rules of cards read Unicode 18.0.0's properties and scripts, the version the normalization of phrases already used: a character new in Unicode 18 is taken on a card, where it was refused.
-- The libraries are at their latest releases, but for three: `rand_core` and `rand_chacha` stay at 0.9, which the SSKR engine's `bc-rand` 0.5.0 takes; `windows-sys` stays at 0.61.2, the one secret-protection-core uses; and `wasm-bindgen` stays at 0.2.129: 0.2.130 builds the JavaScript glue around a table of references, a different interface between the page and the WebAssembly file, which the checks of the files and the pages have yet to take.
+- A phrase can be split into several Shamir groups: `sskr::split::split_groups` in the library, `SplitShares.splitGroups(phrase, groupThreshold, groups, format)` in the WebAssembly files, with `groups` a `Uint32Array` of at most 32 numbers. A group of one share under a group threshold of 1 restores without a digest check; `split`, `split_backup` and the command line keep a threshold of at least 2. The note kept with grouped shares names how many groups and shares are needed, and the full self-test checks a split into groups.
+- Reed–Solomon codes come from reed-solomon-core 0.4.0.
+- The protections and the safe display of outside text come from secret-protection-core 0.4.1.
+- The text rules of cards use Unicode 18.0.0.
+- An application that takes the Rust library by path or by Git must patch `bc-crypto` in its root manifest ([library guide](docs/LIBRARY.md)).
+- Changed Rust interfaces:
+  - `wallet::coins::encodings::eip55` takes `&[u8; 20]`.
+  - `WordCandidateSearch::new` refuses with the new `PlaceError::NotASearch`; `Combinations::new` refuses a place without a word or longer than the list.
+  - `candidates::ListError::NoMemory` and `candidates::admission::FileRefusal::NoMemory` are new.
+  - `mnemocode_embroidery::chart` refuses with the new `ChartError::Fabric` a fabric no pattern is given for (`Fabric::offered`).
+  - `recovery::places::inserted_place` gives `Option<usize>`; `entropy_of_words` gives `Result<SecretBytes, PhraseError>`.
+  - `mnemocode_embroidery::picture::height_of` gives `Option<usize>`; `fabric::widths` refuses with `PictureError::NotAPicture`; `fabric::centimetre_range` and `fabric::sheet_for` give an `Option`.
+  - `mnemocode_cards::pdf::PdfPages` refuses every write after a failed one, and refuses with the new `PdfError::PrivateTooLarge` private data longer than `pdf::piece::MOST_PRIVATE`, 1 MiB.
+  - `mnemocode_cards::scene::Step`, `scene::Picture` and `printed::Kept` wipe on drop: take a field with `Option::take` or a clone. `printed::document_id` takes any slice of text.
+  - In the WebAssembly files `BackupFiles.finish` refuses a root that is not text with `core.secret-value.text`.
+  - `WordSearch::expected` and `expected_of` count places of no phrase's length; `checksum_fits` and `last_word_checksum_bits` take no such indexes.
+  - `wallet::coins::encodings::checked_data` gives `Zeroizing<Vec<u8>>`.
+  - `recovery::shares::flow::ShareRestoreOutcome::NoDigest` is new, for marked shares of a set without a digest; `recovery::shares::repair::repaired` writes each of them again alone.
+  - `WordSearch::UnknownWords(places)` becomes `WordSearch::UnknownWords(places, marked)`; `unknown_places_of(&places)` gives what 0.2.0 named.
+  - `mnemocode_embroidery::held_in_text(text, records)` becomes `held_in_text(text, records, among_others)`.
+- The libraries are at their latest releases, except `rand_core` and `rand_chacha` at 0.9, which `bc-rand` 0.5.0 takes, and `wasm-bindgen` at 0.2.129.
 
 ### Saving
 
-- The files of a menu task go into a new folder made inside the folder chosen, `design-files` (`design-files-1` where that name is taken). On Linux it is the only folder open to writing once the seed phrase is asked: nothing that runs in MnemoCode can add or change a file anywhere else, such as a shell's start-up file or an autostart entry in the home folder, which would run later outside its protections. A task left before anything is saved may leave the folder empty, and MnemoCode names it.
-- The Seedshift dates of a new backup are asked last in the menu, after where it is saved and just before the seed phrase, so that every other folder is closed to writing before they are typed. Shift+Tab at the seed phrase goes back to them. This holds for Encode, Embroidery, Split into shares, the new backup of Re-encode, and `--configure`.
-- On the command line each output is made before the seed phrase is read: a file empty, private and held open, then written in place; a folder new. Missing folders above an output are made private as well, as every folder MnemoCode makes. No existing folder stays open to writing. A command that ends before it saves, refused or cancelled, can leave those empty and names them; a failed save on the private screen can be tried again or skipped, not saved under another name. The QR images of shares that go with a PDF (`--card-qr-png`) go into a new folder named after it, such as `shares-qr-codes`.
-- A folder or file made for the results on a drive that keeps no private permissions, such as a FAT32 or exFAT stick or an external drive on macOS, is named in a warning before the seed phrase, on every system.
+- The files of a menu task go into a new folder, `design-files` (`design-files-1` where that is taken), inside the folder chosen; on Linux and macOS it is the only folder open to writing once the seed phrase is asked. An empty one left behind is named.
+- The Seedshift dates of a new backup are asked last, just before the seed phrase: in Encode, Embroidery, Split into shares, the new backup of Re-encode and `--configure`.
+- On the command line every output is made private and empty before the seed phrase is read, then written in place; no existing folder stays open to writing, and outputs left unused are named. The QR images of shares beside a PDF (`--card-qr-png`) go into a new folder named after it, such as `shares-qr-codes`.
+- An output on a drive without private permissions, such as FAT32, exFAT or an external drive on macOS, is named in a warning before the seed phrase.
+- A failed or cancelled save removes only what MnemoCode made and still holds; what it cannot tell apart is left and named, never removed by its name or called empty.
 
 ### Reading backups from files
 
-- A card file whose metadata names its share set or its document in another form than MnemoCode writes is not taken for cards: that text was shown in the list of what a folder holds, where a crafted file could send the terminal escape sequences.
-- The cards of all the files of a folder keep at most as many codes as one export writes; past that, a file counts as one that holds nothing MnemoCode reads.
-- A pattern's PDF with many unfinished entries of private data is read in time linear in its length, where it could take minutes.
-- Decode and Re-encode without `--ask-secrets` refuse a set of shares, from a text, a folder or a pattern's PDF, as they refuse one share, which `sskr-combine` reads. They asked for the words of a seed phrase instead.
+- A card file whose metadata names its share set or document in another form is not taken for cards.
+- A folder whose cards hold more codes than one export writes is refused; in the browser `FoundBackups.incomplete` says so.
+- Where the menu reads a backup On printed cards, the number of words is asked only once the chosen file turns out to be cards; a QR code or a pattern keeps all its words.
+- With `--words`, a file read in place of another and codes typed in its place are read whole; with `--repair`, codes of another number of words are refused.
+- A folder is refused before any file is read where it holds more than 1,024 files ending in .pdf, .png, .jpg or .jpeg, more than 1,024 folders, a folder of more than 65,536 entries, folders more than 6 levels down, or a file that cannot be read; Ctrl+C ends the look.
+- A PNG or JPEG that holds no backup is refused as such, not as text that is not UTF-8.
+- Marked shares of a set of threshold 1 are refused with `joint::NoFitKind::NoDigest` (`sskr.share-set.no-digest`); `sskr-export`, menu entry 6 and the browser's `Recovery.repairShares` still repair each alone by its checksum.
+- The count of combinations of a share repair is exact.
+- A pattern's PDF with many unfinished entries of private data is read in linear time.
+- Decode and Re-encode without `--ask-secrets` refuse a set of shares, which `sskr-combine` reads.
+- A pattern made from a PNG is turned upright by its EXIF orientation.
+- A legend typed with DMC numbers reads the same with and without them; corrections that differ are refused as ambiguous.
+- Drawing a share's separate card whose QR code holds the whole share writes the sheet's codes into its metadata.
+
+### Command line
+
+- Visual flaws in the menus are fixed.
+- An on-or-off option given a value and then again without one, as `--sskr yes --sskr`, is refused.
 
 ## 0.2.0
 
@@ -90,6 +135,7 @@ MnemoCode is now written in Rust. Each system gets one executable with nothing e
 - A new backup asks whether to use Seedshift and which on one screen: MnemoCode Seedshift, Original Seedshift or No Seedshift. For a form that is always masked, No Seedshift stays greyed.
 - The help of `--ask-secrets` says that standard error must be the terminal too, as its refusal does.
 - A message about a saved file or folder names it by its full path, from the root, so that it can be found wherever the program was started. 0.1.0 named it as it was typed.
+- On Windows the command a task of the menu shows is headed "The same as, in PowerShell:", since its quoting is PowerShell's.
 
 ### Original Seedshift
 

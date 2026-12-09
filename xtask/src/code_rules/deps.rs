@@ -240,21 +240,60 @@ fn files_in<'a>(
         .collect()
 }
 
+/// Whether `lock` takes bc-crypto as the workspace's stand-in, without a registry source.
+fn takes_the_stand_in(lock: &str) -> bool {
+    lock.split("[[package]]\n")
+        .find(|entry| entry.starts_with("name = \"bc-crypto\"\n"))
+        .is_some_and(|entry| !entry.lines().any(|line| line.starts_with("source = ")))
+}
+
+/// The lockfile of the application outside the workspace that docs/LIBRARY.md shows.
+const CONSUMER_LOCK: &str = "examples/library-consumer/Cargo.lock";
+
+/// Each package of `lock` with its version and source, the entry's first lines.
+fn locked_packages(lock: &str) -> BTreeSet<String> {
+    lock.split("[[package]]\n")
+        .skip(1)
+        .map(|entry| {
+            entry
+                .lines()
+                .take_while(|line| !line.is_empty() && !line.starts_with("dependencies"))
+                .filter(|line| !line.starts_with("checksum = "))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+/// The packages of `consumer` that `workspace` does not lock alike, its own left out: none where
+/// the library outside the workspace builds the graph checked here (AUD-017-BLD003).
+fn not_locked_alike(workspace: &str, consumer: &str) -> Vec<String> {
+    let checked = locked_packages(workspace);
+    locked_packages(consumer)
+        .into_iter()
+        .filter(|package| !package.starts_with("name = \"mnemocode-library-consumer\""))
+        .filter(|package| !checked.contains(package))
+        .collect()
+}
+
 fn check_lock_vendor_vectors(
     problems: &mut Problems,
     root: &Path,
     files: &[String],
 ) -> Result<(), Failure> {
-    // The fuzz workspace builds the same engine, so its lockfile takes the stand-in too.
-    for path in ["Cargo.lock", "fuzz/Cargo.lock"] {
-        let lock = read(root, path)?;
-        let stand_in = lock
-            .split("[[package]]\n")
-            .find(|entry| entry.starts_with("name = \"bc-crypto\"\n"));
-        if stand_in.is_none_or(|entry| entry.lines().any(|line| line.starts_with("source = "))) {
+    // The fuzz workspace and the application outside the workspace build the same engine, so
+    // their lockfiles take the stand-in too.
+    for path in ["Cargo.lock", "fuzz/Cargo.lock", CONSUMER_LOCK] {
+        if !takes_the_stand_in(&read(root, path)?) {
             let message = "bc-crypto must be the workspace stand-in, without a registry source";
             problems.report(path, 1, "CORE-47", message);
         }
+    }
+    for package in not_locked_alike(&read(root, "Cargo.lock")?, &read(root, CONSUMER_LOCK)?) {
+        let message = format!(
+            "{package}: not as Cargo.lock has it; copy Cargo.lock over it, then build it once without --locked, which keeps its versions"
+        );
+        problems.report(CONSUMER_LOCK, 1, "CORE-47", &message);
     }
     for upstream in files
         .iter()
@@ -397,6 +436,44 @@ mod tests {
     use std::process::Command;
 
     use super::*;
+
+    /// The rule refuses a lockfile whose bc-crypto comes from crates.io, or that has none, on
+    /// lockfiles made here, and takes the repository's two (AUD-015-BLD003: the negative control
+    /// reads no tracked lockfile it changed).
+    #[test]
+    fn a_lockfile_takes_bc_crypto_only_as_the_stand_in() {
+        let stand_in = "[[package]]\nname = \"bc-crypto\"\nversion = \"0.14.0\"\n\n";
+        let registry = "[[package]]\nname = \"bc-crypto\"\nversion = \"0.14.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n\n";
+        assert!(takes_the_stand_in(stand_in));
+        assert!(!takes_the_stand_in(registry));
+        assert!(!takes_the_stand_in("[[package]]\nname = \"other\"\n"));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        for path in ["Cargo.lock", "fuzz/Cargo.lock", CONSUMER_LOCK] {
+            assert!(
+                takes_the_stand_in(&fs::read_to_string(root.join(path)).unwrap()),
+                "{path}"
+            );
+        }
+    }
+
+    /// The application outside the workspace locks each package as the workspace does; another
+    /// version, or bc-crypto from crates.io, is named (AUD-017-BLD003).
+    #[test]
+    fn the_library_outside_the_workspace_locks_the_graph_checked_here() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let workspace = fs::read_to_string(root.join("Cargo.lock")).unwrap();
+        let consumer = fs::read_to_string(root.join(CONSUMER_LOCK)).unwrap();
+        assert_eq!(
+            not_locked_alike(&workspace, &consumer),
+            Vec::<String>::new()
+        );
+        let own = "[[package]]\nname = \"bc-crypto\"\nversion = \"0.14.0\"\n";
+        let registry = "[[package]]\nname = \"bc-crypto\"\nversion = \"0.14.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+        let newer = "[[package]]\nname = \"bc-crypto\"\nversion = \"0.14.1\"\n";
+        assert!(not_locked_alike(own, own).is_empty());
+        assert_eq!(not_locked_alike(own, registry).len(), 1);
+        assert_eq!(not_locked_alike(own, newer).len(), 1);
+    }
 
     /// `git init` in `folder`.
     fn repository(folder: &Path) {

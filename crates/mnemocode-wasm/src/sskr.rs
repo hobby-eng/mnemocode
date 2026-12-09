@@ -3,20 +3,39 @@
 //! Secrets cross as `JsValue`s that Rust reads (ARCHITECTURE.md §6); returned shares are JS strings
 //! the page drops soon after. A repair that needs a long search belongs to the recovery part.
 
+use mnemocode::bip39::phrase::Phrase;
 use mnemocode::checks::Part;
 use mnemocode::modes::Mode;
 use mnemocode::sskr::forms::{ShareFormat, check_share_qr, read_share};
 use mnemocode::sskr::keeping::{Packaging, share_keeping_note};
 use mnemocode::sskr::repair::report::{RepairReport, ReportLine};
 use mnemocode::sskr::restore::ShareSet;
-use mnemocode::sskr::share::Share;
-use mnemocode::sskr::split::split_backup;
+use mnemocode::sskr::share::{MAX_GROUPS, Share};
+use mnemocode::sskr::split::{Group, SplitError, split_backup, split_groups};
 use wasm_bindgen::prelude::*;
 
 use crate::host::{
     BrowserRandom, after_secret, name, optional_text, phrase_and_dates, place, refused, self_check,
     text,
 };
+
+#[wasm_bindgen]
+extern "C" {
+    /// A page's `Uint32Array` of group numbers, read where it is: its length first, so that one
+    /// past the bound is refused before any of it is copied (AUD-022-API001).
+    #[wasm_bindgen(typescript_type = "Uint32Array")]
+    pub type GroupNumbers;
+    #[wasm_bindgen(method, structural, getter)]
+    fn length(this: &GroupNumbers) -> u32;
+    #[wasm_bindgen(method, structural, indexing_getter)]
+    fn get(this: &GroupNumbers, index: u32) -> u32;
+}
+
+/// The numbers of `groups`, at most a threshold and a count for each of [`MAX_GROUPS`] groups;
+/// none past them, none of them read.
+fn group_numbers(length: u32, get: impl Fn(u32) -> u32) -> Option<Vec<u32>> {
+    (usize::try_from(length).ok()? <= 2 * MAX_GROUPS).then(|| (0..length).map(get).collect())
+}
 
 /// The shares of one split, each written in one form, in member order.
 #[wasm_bindgen]
@@ -57,6 +76,37 @@ impl SplitShares {
         })
     }
 
+    /// [`SplitShares::split_groups`] of the text read.
+    fn groups_of_text(
+        phrase: &str,
+        group_threshold: f64,
+        groups: &[u32],
+        format: &str,
+    ) -> Result<Self, JsValue> {
+        let format = ShareFormat::named(format).map_err(|refusal| refused(&refusal))?;
+        // Bounded before anything is made of them (AUD-022-API001).
+        let (pairs, odd) = groups.as_chunks::<2>();
+        if pairs.is_empty() || pairs.len() > MAX_GROUPS || !odd.is_empty() {
+            return Err(refused(&SplitError::Groups));
+        }
+        let groups: Vec<Group> = pairs
+            .iter()
+            .map(|&[threshold, count]| Group {
+                threshold: place(f64::from(threshold)),
+                count: place(f64::from(count)),
+            })
+            .collect();
+        let phrase = Phrase::parse(phrase).map_err(|refusal| refused(&refusal))?;
+        let shares = split_groups(&phrase, place(group_threshold), &groups, &mut BrowserRandom)
+            .map_err(|refusal| refused(&refusal))?;
+        Ok(Self {
+            shares,
+            format,
+            masked: false,
+            original_last_word: None,
+        })
+    }
+
     /// The note the shares are kept with, saved as `packaging`.
     fn keeping_note_of(&self, packaging: Packaging) -> Result<String, JsValue> {
         share_keeping_note(&self.shares, packaging, self.masked)
@@ -89,7 +139,28 @@ impl SplitShares {
         })
     }
 
-    /// The shares, each written in the form chosen, in member order.
+    /// `phrase` itself split into groups, `group_threshold` of them needed: `groups` holds a
+    /// threshold and a count for each group in turn, within SSKR's limits (up to 16 groups of up
+    /// to 16 shares; a threshold of 1 only for a group of one share). Written in `format`, each
+    /// group's shares in member order, the groups in order; restored and checked as `split`'s.
+    /// `groups` is read in place, its length first: past 32 numbers it is refused before any is
+    /// copied, and before the phrase is read.
+    #[wasm_bindgen(js_name = splitGroups)]
+    pub fn split_groups(
+        phrase: JsValue,
+        group_threshold: f64,
+        groups: &GroupNumbers,
+        format: JsValue,
+    ) -> Result<SplitShares, JsValue> {
+        let numbers = group_numbers(groups.length(), |index| groups.get(index));
+        after_secret(|| {
+            let numbers = numbers.ok_or_else(|| refused(&SplitError::Groups))?;
+            Self::groups_of_text(&text(&phrase)?, group_threshold, &numbers, &name(&format))
+        })
+    }
+
+    /// The shares, each written in the form chosen, in member order, a split into groups group by
+    /// group.
     pub fn shares(&self) -> Vec<String> {
         after_secret(|| {
             self.shares
@@ -103,8 +174,10 @@ impl SplitShares {
     /// restore asks for it to give the phrase back exactly. Undefined in any other mode.
     #[wasm_bindgen(js_name = originalLastWord)]
     pub fn original_last_word(&self) -> Option<String> {
-        self.original_last_word
-            .map(|index| mnemocode::bip39::table::english()[usize::from(index)].to_owned())
+        after_secret(|| {
+            self.original_last_word
+                .map(|index| mnemocode::bip39::table::english()[usize::from(index)].to_owned())
+        })
     }
 
     /// The note the shares are kept with, saved as `packaging` ("file", "folder", "files",
@@ -112,7 +185,8 @@ impl SplitShares {
     #[wasm_bindgen(js_name = keepingNote)]
     pub fn keeping_note(&self, packaging: JsValue) -> Result<String, JsValue> {
         let packaging = Packaging::named(&name(&packaging)).map_err(|refusal| refused(&refusal))?;
-        self.keeping_note_of(packaging)
+        // Under the scrub: the note compares the shares' payloads (AUD-017 review).
+        after_secret(|| self.keeping_note_of(packaging))
     }
 }
 
@@ -178,6 +252,7 @@ impl RestoredShares {
                     ReportLine::Warning(text)
                     | ReportLine::Notice(text)
                     | ReportLine::Hint(text) => Some(text),
+                    ReportLine::Filled(text) => Some(text.as_str().to_owned()),
                     ReportLine::Status { .. } | ReportLine::More(_) => None,
                 })
                 .collect()
@@ -267,5 +342,43 @@ mod tests {
                 .starts_with("Any 2 of the 3 shares are enough to restore the masked phrase")
         );
         assert!(self_check_sskr(false).is_ok());
+    }
+
+    /// Group numbers past the bound are refused without one of them read; those within are read
+    /// in order (AUD-022-API001).
+    #[test]
+    fn group_numbers_past_the_bound_are_not_read() {
+        let read = std::cell::Cell::new(0);
+        let get = |index| {
+            read.set(read.get() + 1);
+            index + 1
+        };
+        assert_eq!(group_numbers(33, get), None);
+        assert_eq!(read.get(), 0);
+        assert_eq!(group_numbers(4, get), Some(vec![1, 2, 3, 4]));
+        assert_eq!(
+            group_numbers(32, get).map(|numbers| numbers.len()),
+            Some(32)
+        );
+    }
+
+    /// A split into groups, as the Deriver's panel asks: two groups needed of 2 of 3 and 3 of 5,
+    /// written as Bytewords and restored by enough shares of both.
+    #[test]
+    fn a_split_into_groups_is_written_and_restored() {
+        let split =
+            SplitShares::groups_of_text(PUBLIC_MNEMONIC, 2.0, &[2, 3, 3, 5], "words").unwrap();
+        let shares = split.shares();
+        assert_eq!(shares.len(), 8);
+        assert!(!shares[0].starts_with("ur:"));
+        let picked = [&shares[0], &shares[2], &shares[3], &shares[5], &shares[7]];
+        let restored = ShareSet::combine(&picked, None).unwrap();
+        assert_eq!(restored.phrase().text().as_str(), PUBLIC_MNEMONIC);
+        assert!(
+            split
+                .keeping_note_of(Packaging::File)
+                .unwrap()
+                .starts_with("These shares belong to 2 groups")
+        );
     }
 }

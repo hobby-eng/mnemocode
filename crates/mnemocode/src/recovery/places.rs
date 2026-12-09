@@ -5,9 +5,9 @@
 use std::fmt;
 
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
-use crate::bip39::phrase::english_tokens;
+use crate::bip39::phrase::{PhraseError, english_tokens};
 use crate::bip39::sizes::{
     DICTIONARY_SIZE, INDEX_BITS, checksum_bits, entropy_bytes, is_word_count,
     word_counts_less_one_text, word_counts_text,
@@ -44,6 +44,8 @@ pub enum PlaceError {
     UnknownWrittenWord(usize),
     /// More combinations than a search takes, with what makes it smaller.
     TooManyCombinations(&'static str),
+    /// A search built by hand that no reader makes: the library's own refusal.
+    NotASearch,
 }
 
 impl fmt::Display for PlaceError {
@@ -73,6 +75,9 @@ impl fmt::Display for PlaceError {
                 "This search has more than {} combinations: {narrow}.",
                 counting(MAX_SEARCH_COMBINATIONS)
             ),
+            Self::NotASearch => f.write_str(
+                "These places are not a phrase's search: each holds its word numbers ascending, below 2048, a phrase's count of places or one fewer, and each mark names one of them.",
+            ),
         }
     }
 }
@@ -89,6 +94,7 @@ impl Refusal for PlaceError {
             Self::WordCount => "core.candidates.enter-words-you-their-order",
             Self::UnknownWrittenWord(_) => "core.candidates.unknown-english-bip39-word-at-place",
             Self::TooManyCombinations(_) => "core.candidates.search-more-than-combinations",
+            Self::NotASearch => "core.candidates.places-not-a-search",
         }
     }
 }
@@ -119,30 +125,35 @@ pub fn word_place_of(written: &str, position: usize) -> Result<Indexes, PlaceErr
     if written == "?" {
         return Ok(every_word());
     }
+    // The words are made to their count, so that no smaller copy is left behind; those of a place
+    // refused part way are wiped too (AUD-018-SEC004). Indexes::new wipes the vector it takes.
     if let Some(prefix) = written.strip_suffix('*') {
-        let words: Vec<u16> = (0..DICTIONARY_SIZE as u16)
-            .filter(|&index| english()[usize::from(index)].starts_with(prefix))
-            .collect();
+        let starts = |index: &u16| english()[usize::from(*index)].starts_with(prefix);
+        let count = (0..DICTIONARY_SIZE as u16).filter(starts).count();
         // The letters are part of a secret word: the message names only their place.
-        if prefix.is_empty() || prefix.contains(['*', '?', '|']) || words.is_empty() {
+        if prefix.is_empty() || prefix.contains(['*', '?', '|']) || count == 0 {
             return Err(PlaceError::NoWordStarts(position));
         }
+        let mut words = Vec::with_capacity(count);
+        words.extend((0..DICTIONARY_SIZE as u16).filter(starts));
         return Ok(Indexes::new(words));
     }
-    let mut words = written
-        .split('|')
-        .map(|word| index_of(word).ok_or(PlaceError::UnknownWord(position)))
-        .collect::<Result<Vec<u16>, PlaceError>>()?;
+    let mut words = Zeroizing::new(Vec::with_capacity(written.split('|').count()));
+    for word in written.split('|') {
+        words.push(index_of(word).ok_or(PlaceError::UnknownWord(position))?);
+    }
     words.sort_unstable();
     words.dedup();
-    Ok(Indexes::new(words))
+    Ok(Indexes::new(std::mem::take(&mut *words)))
 }
 
 /// A search: unknown words at known places, or one word missing at an unknown place.
 #[derive(Debug)]
 pub enum WordSearch {
-    /// The places of the phrase in order, one a word, with their words.
-    UnknownWords(Vec<Indexes>),
+    /// The places of the phrase in order, one a word, with their words, and the places, from 0,
+    /// written as a mark: those that the person asks to have found, also where a mark allows one
+    /// word (AUD-017-FUN002).
+    UnknownWords(Vec<Indexes>, Vec<usize>),
     /// The words there are, in order: one fewer than a phrase has.
     MissingWord(Indexes),
 }
@@ -151,7 +162,7 @@ impl WordSearch {
     /// Reads a phrase with unknown words at known places; at least one must be unknown.
     pub fn unknown_words(text: &str) -> Result<Self, PlaceError> {
         // What was typed is wiped on every way out.
-        let written = zeroize::Zeroizing::new(english_tokens(text));
+        let written = Zeroizing::new(english_tokens(text));
         if !is_word_count(written.len()) {
             return Err(PlaceError::PlaceCount);
         }
@@ -160,21 +171,29 @@ impl WordSearch {
             .enumerate()
             .map(|(place, word)| word_place_of(word, place + 1))
             .collect::<Result<Vec<Indexes>, PlaceError>>()?;
-        if places.iter().all(|place| place.as_slice().len() == 1) {
+        // A place written as ?, a prefix with * or words joined by | is a mark, even where it
+        // allows one word, which the search checks as it checks any (AUD-017-FUN002).
+        let marked: Vec<usize> = written
+            .iter()
+            .enumerate()
+            .filter(|(_, word)| is_mark(word))
+            .map(|(place, _)| place)
+            .collect();
+        if marked.is_empty() {
             return Err(PlaceError::NoPlaceMarked);
         }
-        Ok(Self::UnknownWords(places))
+        Ok(Self::UnknownWords(places, marked))
     }
 
     /// Reads a phrase with one word missing at an unknown place: one word fewer than a valid
     /// length.
     pub fn missing_word(text: &str) -> Result<Self, PlaceError> {
         // What was typed and the indexes read before a refusal are wiped on every way out.
-        let written = zeroize::Zeroizing::new(english_tokens(text));
+        let written = Zeroizing::new(english_tokens(text));
         if !is_word_count(written.len() + 1) {
             return Err(PlaceError::WordCount);
         }
-        let mut words = zeroize::Zeroizing::new(Vec::with_capacity(written.len()));
+        let mut words = Zeroizing::new(Vec::with_capacity(written.len()));
         for (place, word) in written.iter().enumerate() {
             words.push(index_of(word).ok_or(PlaceError::UnknownWrittenWord(place + 1))?);
         }
@@ -184,7 +203,7 @@ impl WordSearch {
     /// The words of every candidate: 12, 15, 18, 21 or 24.
     pub fn word_count(&self) -> usize {
         match self {
-            Self::UnknownWords(places) => places.len(),
+            Self::UnknownWords(places, _) => places.len(),
             Self::MissingWord(written) => written.as_slice().len() + 1,
         }
     }
@@ -192,8 +211,10 @@ impl WordSearch {
     /// The combinations the search checks: the work it takes.
     pub fn combinations(&self) -> u64 {
         match self {
-            Self::UnknownWords(places) => combinations_of(places),
-            Self::MissingWord(_) => self.word_count() as u64 * DICTIONARY_SIZE as u64,
+            Self::UnknownWords(places, _) => combinations_of(places),
+            Self::MissingWord(_) => {
+                (self.word_count() as u64).saturating_mul(DICTIONARY_SIZE as u64)
+            }
         }
     }
 
@@ -203,17 +224,49 @@ impl WordSearch {
     /// average.
     pub fn expected(&self) -> ExpectedCandidates {
         match self {
-            Self::UnknownWords(places) => expected_of(places),
+            Self::UnknownWords(places, _) => expected_of(places),
             // The inserted word is the last only at the last place.
             Self::MissingWord(_) => expected_count(self.combinations(), self.word_count(), false),
         }
     }
 
-    /// The places, from 0, that may hold more than one word; none for a missing word, whose place
-    /// each candidate has on its own.
+    /// Refuses a search that its readers would not make, as one built by hand may be: places of no
+    /// phrase's count, a place without a word, word numbers out of order, repeated or past the list,
+    /// or a mark past the places (AUD-019-API002).
+    #[cfg(feature = "search-word")]
+    pub(crate) fn check(&self) -> Result<(), PlaceError> {
+        let within = |indexes: &[u16]| {
+            indexes
+                .iter()
+                .all(|&index| usize::from(index) < DICTIONARY_SIZE)
+        };
+        // Ascending, each once: so a place holds at most as many words as the list.
+        let ascending = |indexes: &[u16]| indexes.windows(2).all(|pair| pair[0] < pair[1]);
+        let fits = match self {
+            Self::UnknownWords(places, marked) => {
+                is_word_count(places.len())
+                    && places.iter().all(|place| {
+                        let words = place.as_slice();
+                        !words.is_empty() && within(words) && ascending(words)
+                    })
+                    && marked.iter().all(|&at| at < places.len())
+            }
+            Self::MissingWord(written) => {
+                is_word_count(written.as_slice().len() + 1) && within(written.as_slice())
+            }
+        };
+        if fits {
+            Ok(())
+        } else {
+            Err(PlaceError::NotASearch)
+        }
+    }
+
+    /// The places, from 0, written as a mark, which the search fills; none for a missing word,
+    /// whose place each candidate has on its own.
     pub fn unknown_places(&self) -> Vec<usize> {
         match self {
-            Self::UnknownWords(places) => unknown_places_of(places),
+            Self::UnknownWords(_, marked) => marked.clone(),
             Self::MissingWord(_) => Vec::new(),
         }
     }
@@ -223,7 +276,13 @@ impl WordSearch {
 /// 2^(words / 3): at least one where it is not `exact`, since the right phrase is always among the
 /// candidates, and the time of a search is planned by this count.
 fn expected_count(combinations: u64, word_count: usize, exact: bool) -> ExpectedCandidates {
-    let passing = combinations as f64 / f64::from(1_u32 << checksum_bits(word_count));
+    // Places of no phrase's count, as a search built by hand may have, give no wrapped shift
+    // (AUD-019-API002).
+    let one_in = u32::try_from(checksum_bits(word_count))
+        .ok()
+        .and_then(|bits| 1_u64.checked_shl(bits))
+        .map_or(f64::INFINITY, |one_in| one_in as f64);
+    let passing = combinations as f64 / one_in;
     let count = if exact {
         passing
     } else {
@@ -258,6 +317,12 @@ pub fn check_searchable(combinations: u64, narrow: &'static str) -> Result<(), P
     Ok(())
 }
 
+/// Whether a written place is a mark: ?, a prefix with * or words joined by |, also where it
+/// allows one word (AUD-017-FUN002).
+pub fn is_mark(written: &str) -> bool {
+    written == "?" || written.ends_with('*') || written.contains('|')
+}
+
 /// The places, from 0, that a search tries several words in.
 pub fn unknown_places_of(places: &[Indexes]) -> Vec<usize> {
     places
@@ -269,16 +334,23 @@ pub fn unknown_places_of(places: &[Indexes]) -> Vec<usize> {
 }
 
 /// Where a missing-word candidate holds its inserted word, from 0: the first place of a run of
-/// equal words, as the search counts it.
-pub fn inserted_place(written: &[u16], words: &[u16]) -> usize {
+/// equal words, as the search counts it. None where `words` is not `written` with one word put in
+/// (AUD-020-API002).
+pub fn inserted_place(written: &[u16], words: &[u16]) -> Option<usize> {
+    if words.len() != written.len().checked_add(1)? {
+        return None;
+    }
     let mut place = 0;
     while place < written.len() && words[place] == written[place] {
         place += 1;
     }
+    if words[place + 1..] != written[place..] {
+        return None;
+    }
     while place > 0 && words[place - 1] == words[place] {
         place -= 1;
     }
-    place
+    Some(place)
 }
 
 /// The bits of `words` from the first, filling `packed`: the entropy, then what is left of the
@@ -300,18 +372,36 @@ fn pack_words(words: &[u16], packed: &mut [u8; LONGEST_PACKED]) {
     }
 }
 
-/// The BIP39 entropy that `words`, a phrase's indexes, carry, without their checksum bits.
-pub fn entropy_of_words(words: &[u16]) -> SecretBytes {
+/// The BIP39 entropy that `words`, a phrase's indexes, carry, without their checksum bits; refused
+/// for a count no phrase has and an index past the list (AUD-020-API002).
+///
+/// # Errors
+///
+/// [`PhraseError::WordCount`] and [`PhraseError::NotWordNumber`].
+pub fn entropy_of_words(words: &[u16]) -> Result<SecretBytes, PhraseError> {
+    if !is_word_count(words.len()) {
+        return Err(PhraseError::WordCount);
+    }
+    if words
+        .iter()
+        .any(|&word| usize::from(word) >= DICTIONARY_SIZE)
+    {
+        return Err(PhraseError::NotWordNumber);
+    }
     let mut packed = [0_u8; LONGEST_PACKED];
     pack_words(words, &mut packed);
     let entropy = SecretBytes::copy_of("a phrase's entropy", &packed[..entropy_bytes(words.len())]);
     packed.zeroize();
-    entropy
+    Ok(entropy)
 }
 
 /// Whether the last bits of the last word of `words`, a phrase's indexes, are the BIP39 checksum of
 /// the entropy before them.
 pub fn checksum_fits(words: &[u16]) -> bool {
+    // Indexes of no phrase's count have no checksum to fit.
+    if !is_word_count(words.len()) {
+        return false;
+    }
     let mut packed = [0_u8; LONGEST_PACKED];
     pack_words(words, &mut packed);
     let digest = Sha256::digest(&packed[..entropy_bytes(words.len())]);
@@ -321,8 +411,12 @@ pub fn checksum_fits(words: &[u16]) -> bool {
     u32::from(last) & ((1 << bits) - 1) == u32::from(digest[0]) >> (BYTE_BITS - bits)
 }
 
-/// The checksum bits of the last word of `words`, a phrase's indexes, as written.
+/// The checksum bits of the last word of `words`, a phrase's indexes, as written; none for indexes
+/// of no phrase's count.
 pub fn last_word_checksum_bits(words: &[u16]) -> String {
+    if !is_word_count(words.len()) {
+        return String::new();
+    }
     let bits = checksum_bits(words.len());
     let last = u32::from(words.last().copied().unwrap_or(0)) & ((1 << bits) - 1);
     format!("{last:0bits$b}")
@@ -341,8 +435,13 @@ pub struct Combinations {
 }
 
 impl Combinations {
-    /// The combinations of `places`, each of which holds at least one word.
+    /// The combinations of `places`, each of which holds at least one word; none at all where one
+    /// holds no word or more than the list has, which no reader gives, so that the walk never
+    /// indexes an empty place nor counts past its counters (AUD-019-API002).
     pub fn new(places: Vec<Indexes>) -> Self {
+        let ended = places
+            .iter()
+            .any(|place| place.as_slice().is_empty() || place.as_slice().len() > DICTIONARY_SIZE);
         let counters = Indexes::new(vec![0; places.len()]);
         let words = Indexes::new(
             places
@@ -355,7 +454,7 @@ impl Combinations {
             counters,
             words,
             started: false,
-            ended: false,
+            ended,
         }
     }
 
@@ -471,6 +570,21 @@ mod tests {
             WordSearch::unknown_words(TWELVE).unwrap_err(),
             PlaceError::NoPlaceMarked
         );
+        // A mark that allows one word is still a mark: a unique prefix and words joined by | that
+        // are one (AUD-017-FUN002).
+        for marked in [
+            TWELVE.replacen("about", "abou*", 1),
+            TWELVE.replacen("about", "about|about", 1),
+        ] {
+            let WordSearch::UnknownWords(places, marks) =
+                WordSearch::unknown_words(&marked).unwrap()
+            else {
+                panic!("unknown words");
+            };
+            assert!(places.iter().all(|place| place.as_slice().len() == 1));
+            // The marked place is the one the search fills and the result names.
+            assert_eq!(marks, [11]);
+        }
         let missing = WordSearch::missing_word(&TWELVE.replacen("abandon ", "", 1)).unwrap();
         assert_eq!(missing.word_count(), 12);
         assert_eq!(missing.combinations(), 12 * 2048);
@@ -488,8 +602,22 @@ mod tests {
         wrong[11] = 2;
         assert!(!checksum_fits(&wrong));
         let phrase = Phrase::parse(TWELVE).unwrap();
-        assert_eq!(&*entropy_of_words(&words), &*phrase.entropy().unwrap());
+        assert_eq!(
+            &*entropy_of_words(&words).unwrap(),
+            &*phrase.entropy().unwrap()
+        );
         assert_eq!(last_word_checksum_bits(&words), "0011");
+        // A count no phrase has, and an index past the list (AUD-020-API002).
+        assert_eq!(
+            entropy_of_words(&words[..11]).err(),
+            Some(PhraseError::WordCount)
+        );
+        let mut past = words.clone();
+        past[0] = 2048;
+        assert_eq!(
+            entropy_of_words(&past).err(),
+            Some(PhraseError::NotWordNumber)
+        );
     }
 
     #[test]
@@ -510,6 +638,15 @@ mod tests {
                 exact: false
             }
         );
+        // Built by hand with places of no phrase's count: counted without a wrapped shift, and
+        // the checksum helpers take no such indexes (AUD-019-API002).
+        for (places, count) in [(99, 1 << 31), (200, 1)] {
+            let wide = vec![Indexes::new(vec![0, 1]); places];
+            let expected = WordSearch::UnknownWords(wide, vec![0]).expected();
+            assert_eq!(expected.count, count, "{places} places");
+        }
+        assert!(!checksum_fits(&[0; 99]));
+        assert_eq!(last_word_checksum_bits(&[0; 99]), "");
     }
 
     #[test]
@@ -543,8 +680,13 @@ mod tests {
 
     #[test]
     fn an_inserted_word_is_at_the_first_of_its_run() {
-        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 2, 3]), 1);
-        assert_eq!(inserted_place(&[1, 2, 3], &[9, 1, 2, 3]), 0);
-        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 3, 9]), 3);
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 2, 3]), Some(1));
+        assert_eq!(inserted_place(&[1, 2, 3], &[9, 1, 2, 3]), Some(0));
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 3, 9]), Some(3));
+        // Words that are not the written ones with one put in (AUD-020-API002).
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 2, 3]), None);
+        assert_eq!(inserted_place(&[1, 2, 3], &[1]), None);
+        assert_eq!(inserted_place(&[1, 2, 3], &[1, 9, 9, 3]), None);
+        assert_eq!(inserted_place(&[], &[]), None);
     }
 }

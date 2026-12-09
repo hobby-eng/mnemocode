@@ -11,6 +11,7 @@ use super::{WALLET_CHECK_NEEDS_THRESHOLD, variants_message};
 use crate::bip32::{ExtendedKey, fingerprint_hex};
 use crate::modes::Mode;
 use crate::secret::SecretText;
+use crate::sskr::export::PlacesRefused;
 use crate::sskr::forms::ShareFormat;
 use crate::sskr::repair::report::{NO_PHRASE_FITS, RepairReport, ReportLine, ShareRepairs};
 use crate::sskr::restore::{MarkedElement, SetShare, ShareSet};
@@ -133,7 +134,8 @@ pub struct ShareVariant {
 }
 
 /// Every set of `found` with the original fingerprint of its phrase, after the dates: the one that
-/// a wallet check compares with, not that of the masked phrase the shares hold.
+/// a wallet check compares with, not that of the masked phrase the shares hold. Refuses fewer
+/// places than a set's shares, and a place of 0, as a set written again does.
 pub fn variants(
     found: &PhrasesFound,
     places: &[usize],
@@ -143,6 +145,7 @@ pub fn variants(
         .sets
         .iter()
         .map(|set| {
+            PlacesRefused::check(set.shares().len(), places).map_err(ShareFlowError::Places)?;
             let phrase = found
                 .phrases
                 .iter()
@@ -189,7 +192,8 @@ pub enum ShareRepairOutcome {
     },
     /// The shares written again.
     Shares {
-        /// The shares, by their places, copies given once.
+        /// The shares, by their places, as typed: copies of one share are shown each time, and saved
+        /// once.
         shares: Vec<RepairedShare>,
         /// The one form every share is written in; none when they keep different forms.
         form: Option<ShareFormat>,
@@ -328,7 +332,9 @@ pub fn repaired(
         ShareRestoreOutcome::Stopped { lines } => {
             return Ok(ShareRepairOutcome::Stopped { lines });
         }
-        ShareRestoreOutcome::Few { message, lines } => {
+        // Shares of a set without a digest are repaired each alone, as too few are (AUD-027-FUN001).
+        ShareRestoreOutcome::Few { message, lines }
+        | ShareRestoreOutcome::NoDigest { message, lines } => {
             return match export_decision(None, wallet_given) {
                 ShareExportDecision::Trouble(message) => Ok(ShareRepairOutcome::Trouble {
                     message: message.to_owned(),
@@ -384,5 +390,41 @@ pub fn repaired(
                 other => other,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::candidates::list::PhraseList;
+
+    /// Two shares of the public vectors of MnemoCode TS 0.1.0 (vectors/ts-0.1.0/shares-v1.json).
+    const SHARES: [&str; 2] = [
+        "ur:sskr/gowkaeaeadaetkdrcllgcawmgofzrogwmolfurssfwaatldazcwy",
+        "ur:sskr/gowkaeaeadadrohemhlsgefpotadpsrdwfetjkktfrjyrfeehfeh",
+    ];
+
+    /// Places that do not name every share of a set, empty, short or with a 0, are refused as a
+    /// set written again refuses them, before any share is named; one for each share gives it.
+    #[test]
+    fn variants_refuse_places_that_do_not_name_every_share() {
+        let set = ShareSet::restore(&SHARES, None).expect("public shares");
+        let found = PhrasesFound {
+            phrases: Vec::new(),
+            sets: vec![Rc::new(set)],
+            matches: 0,
+            listed: PhraseList::new(),
+        };
+        for places in [&[][..], &[1], &[0, 2], &[1, 0]] {
+            let refused = variants(&found, places, None).err();
+            assert_eq!(
+                refused,
+                Some(ShareFlowError::Places(PlacesRefused)),
+                "{places:?}"
+            );
+        }
+        let given = variants(&found, &[1, 2], None).expect("a place for each share");
+        assert_eq!(given.len(), 1);
+        assert_eq!(given[0].shares.len(), 2);
     }
 }

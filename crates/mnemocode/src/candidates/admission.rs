@@ -87,6 +87,8 @@ pub enum FileRefusal {
     ScannerKeyDoesNotOpen(&'static str),
     /// A passphrase that does not open the file: the detail.
     PassphraseDoesNotOpen(&'static str),
+    /// The system did not give the memory of the list opened (AUD-020-API001).
+    NoMemory,
 }
 
 /// TS's words for a file of exactly one recipient of `types`.
@@ -131,6 +133,9 @@ impl fmt::Display for FileRefusal {
                 f,
                 "This passphrase does not open the candidate file, or its header is damaged ({detail})."
             ),
+            Self::NoMemory => {
+                f.write_str("The system did not give the memory the candidate list needs.")
+            }
         }
     }
 }
@@ -159,6 +164,7 @@ impl Refusal for FileRefusal {
             Self::PassphraseDoesNotOpen(_) => {
                 "core.candidate-file-refusal.passphrase-does-not-open"
             }
+            Self::NoMemory => "core.candidate-file-refusal.no-memory",
         }
     }
 }

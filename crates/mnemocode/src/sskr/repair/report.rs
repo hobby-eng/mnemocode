@@ -8,6 +8,7 @@ use super::super::joint::{JointAssessment, Verdict};
 use super::super::restore::{MarkedElement, SetShare, ShareSet};
 use crate::refusal::Refusal;
 use crate::search::plan::{CORRECT_WRITTEN_COPY, asks_first, counted, duration, grouped_digits};
+use crate::secret::SecretText;
 use crate::text::words::place_of;
 
 /// The refusal when the search of marked shares found no phrase.
@@ -44,6 +45,9 @@ pub enum ReportLine {
     Notice(String),
     /// A warning.
     Warning(String),
+    /// A warning that names what a repair filled in, part of the secret: held as secret text and
+    /// shown as a warning (AUD-017-SEC004).
+    Filled(SecretText),
     /// A pointer to the README section with this anchor.
     More(&'static str),
 }
@@ -60,8 +64,8 @@ impl fmt::Debug for ReportLine {
 pub struct RepairedElement {
     /// Its position in its share, from 1.
     pub position: usize,
-    /// What the repair put there, in the share's form.
-    pub value: String,
+    /// What the repair put there, in the share's form: part of the secret.
+    pub value: SecretText,
     /// Nothing settles it: the phrase does not depend on it.
     pub guess: bool,
 }
@@ -83,21 +87,49 @@ pub struct ShareRepairs {
 }
 
 impl ShareRepairs {
-    /// What was filled in of the share, as one line, each guess marked.
-    pub fn line(&self) -> String {
-        let elements: Vec<String> = self
+    /// What was filled in of the share, as one line, each guess marked: secret text, written at
+    /// its size into a buffer of its own.
+    pub fn line(&self) -> SecretText {
+        const GUESS: &str = " (a guess)";
+        let share = self.share.to_string();
+        let positions: Vec<String> = self
             .elements
             .iter()
-            .map(|element| {
-                format!(
-                    "element {} is {}{}",
-                    element.position,
-                    element.value,
-                    if element.guess { " (a guess)" } else { "" }
-                )
-            })
+            .map(|element| element.position.to_string())
             .collect();
-        format!("Share {}: {}.", self.share, elements.join(", "))
+        let size = "Share : .".len()
+            + share.len()
+            + self
+                .elements
+                .iter()
+                .zip(&positions)
+                .map(|(element, position)| {
+                    ", element  is ".len()
+                        + position.len()
+                        + element.value.as_str().len()
+                        + if element.guess { GUESS.len() } else { 0 }
+                })
+                .sum::<usize>();
+        let built = SecretText::build("a repair line", size, |line| {
+            line.push_str("Share ")?;
+            line.push_str(&share)?;
+            line.push_str(": ")?;
+            for (place, (element, position)) in self.elements.iter().zip(&positions).enumerate() {
+                if place > 0 {
+                    line.push_str(", ")?;
+                }
+                line.push_str("element ")?;
+                line.push_str(position)?;
+                line.push_str(" is ")?;
+                line.push_str(element.value.as_str())?;
+                if element.guess {
+                    line.push_str(GUESS)?;
+                }
+            }
+            line.push('.')
+        });
+        // The size above holds every piece; a line refused for it would say nothing.
+        built.unwrap_or_else(|_| SecretText::copy_of("a repair line", ""))
     }
 }
 
@@ -266,7 +298,7 @@ impl RepairReport {
                     .iter()
                     .map(|element| RepairedElement {
                         position: element.position,
-                        value: element.value.as_str().to_owned(),
+                        value: element.value.clone(),
                         guess: unsettled.iter().any(|unsettled| {
                             unsettled.share == index + 1 && unsettled.position == element.position
                         }),
@@ -289,7 +321,7 @@ impl RepairReport {
     ) -> Vec<ReportLine> {
         let mut lines: Vec<ReportLine> = Self::repairs_of(shares, unsettled, places)
             .into_iter()
-            .map(|repairs| ReportLine::Warning(repairs.line()))
+            .map(|repairs| ReportLine::Filled(repairs.line()))
             .collect();
         lines.extend(Self::notes_of(shares, unsettled));
         lines
@@ -442,8 +474,8 @@ mod tests {
         assert_eq!(two_digits(1.0), "1.0");
         assert_eq!(two_digits(9.96), "10");
         assert_eq!(two_digits(999.0), "1.0e+3");
-        assert_eq!(count(2_f64.powi(40)), "1,099,511,627,776");
-        assert_eq!(count(2_f64.powi(56)), "72,057,594,037,927,940");
+        assert_eq!(count((1_u64 << 40) as f64), "1,099,511,627,776");
+        assert_eq!(count((1_u64 << 56) as f64), "72,057,594,037,927,940");
     }
 
     #[test]
@@ -501,7 +533,7 @@ mod tests {
         assert!(!format!("{line:?}").contains("word"));
         let element = RepairedElement {
             position: 1,
-            value: "word".to_owned(),
+            value: SecretText::copy_of("a test element", "word"),
             guess: false,
         };
         assert!(!format!("{element:?}").contains("word"));

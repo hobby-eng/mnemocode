@@ -98,4 +98,4 @@ The [library guide](LIBRARY.md#candidate-list-encryption) describes encryption i
 
 ### File admission for hosts
 
-Use `candidates::admission` before reading a file in full or asking for a key. The [host admission contract](LIBRARY.md#file-admission-for-hosts) specifies byte ceilings, prefix ownership, bounded reads, cleanup and refusal codes. Format byte limits do not bound process memory: decoded records and strings require more space.
+Use `candidates::admission` before reading a file in full or asking for a key. The [host admission contract](LIBRARY.md#file-admission-for-hosts) specifies byte ceilings, prefix ownership, bounded reads, cleanup and refusal codes. Format byte limits do not bound process memory: decoded records and strings require more space. A list is checked whole, to its checksum and padding, before any secret is copied out of it; its entropies then go into one protected buffer and the records' own passphrases into one more, however many records there are, and a list whose buffers the system does not give is refused (`core.candidate-list.no-memory`).

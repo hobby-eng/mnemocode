@@ -1,10 +1,10 @@
 # MnemoCode
 
 [![CI](https://github.com/hobby-eng/mnemocode/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hobby-eng/mnemocode/actions/workflows/ci.yml)
-[![Release](https://github.com/hobby-eng/mnemocode/actions/workflows/release.yml/badge.svg)](https://github.com/hobby-eng/mnemocode/actions/workflows/release.yml)
 [![RustSec audit](https://github.com/hobby-eng/mnemocode/actions/workflows/audit.yml/badge.svg)](https://github.com/hobby-eng/mnemocode/actions/workflows/audit.yml)
 [![Build provenance: GitHub attestations](https://img.shields.io/badge/build%20provenance-GitHub%20attestations-2ea44f)](https://github.com/hobby-eng/mnemocode/attestations)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#provenance-and-license)
+[![Release](https://img.shields.io/github/v/release/hobby-eng/mnemocode)](https://github.com/hobby-eng/mnemocode/releases)
 
 This README describes MnemoCode 0.2.0, the Rust version; its executables are on the [releases page](https://github.com/hobby-eng/mnemocode/releases). Records and shares of earlier versions remain readable.
 
@@ -41,7 +41,7 @@ The macOS executables are signed with the hardened runtime, which macOS needs be
 
 ### Run from source
 
-Use Rust 1.99.1, as pinned in `rust-toolchain.toml`:
+Use Rust 1.100.1, as pinned in `rust-toolchain.toml`:
 
 ```bash
 git clone https://github.com/hobby-eng/mnemocode.git
@@ -154,7 +154,7 @@ You can also show the masked phrase as English words with `--show-masked-words`,
 
 <a id="repair-words"></a>
 
-A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes. They are computed from the codes, one code each, so that Decode puts a few wrong or unreadable codes right without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong, or six unreadable. The codes before them stay the backup as it would be without them. The menu asks after Seedshift; on the command line, add `--repair 3` or `--repair 6` to Encode. Colors, shares, cards and patterns take none.
+A backup in English words, word numbers or Unicode codes can carry 3 or 6 repair words after its codes. They are computed from the codes, one code each, so that Decode puts a few wrong or unreadable codes right without a search: with 3, one wrong code and one unreadable, or three unreadable; with 6, up to three wrong, or six unreadable. The codes before them stay the backup as it would be without them. The menu asks after Seedshift; on the command line, add `--repair 3` or `--repair 6` to Encode. The result shows them apart from the codes, under their own heading, as English words and in the backup's form. Printed cards hold the backup's codes alone: write the repair words down yourself. Colors, shares, patterns and the Original Seedshift take none.
 
 Decode needs to be told that the codes end with repair words, as the saved codes say nothing about them: the menu asks when the number of codes fits, and the command line takes `--repair` with the same number and, for a Seedshift backup, `--mode seedshift`, as the repair words depend on the mode. Type `?` for a code you cannot read, in its place. Decode then names the places it replaced and filled, and how many codes were left to check the result with. Beyond the repair words' reach it may find nothing, or another seed phrase: compare the result with the wallet. An MNC2 record (`MNC2:<mode>:<form>:<words>+<repair words>:<codes>`) names its repair words itself.
 
@@ -275,7 +275,7 @@ For scripts, `--old-mode`, `--old-format` and `--old-dates-file` describe the in
 
 ## 3. Decode
 
-Read pasted codes, a text file, a QR PNG, the legend of a [cross-stitch pattern](#embroidery) or the files of [printed cards](#cards-and-qr-codes), or give a folder: Decode reads it with the folders inside it and lists every backup and set of shares it finds, with the kind of codes and the files, and you choose one (**Autodetect** in the menu; `--find` narrows the search). A folder is searched up to 6 levels down, its files ending in .pdf, .png, .jpg or .jpeg, at most 1,024; a single file of a share finds the rest of its set in its folder. With Seedshift, enter the original dates to recover the original words. For damaged codes or dates, use the corresponding [recovery option](#6-recovery).
+Read pasted codes, a text file, a QR PNG, the legend of a [cross-stitch pattern](#embroidery) or the files of [printed cards](#cards-and-qr-codes), or give a folder: Decode reads it with the folders inside it and lists every backup and set of shares it finds, with the kind of codes and the files, and you choose one (**Autodetect** in the menu; `--find` narrows the search). A folder is searched up to 6 levels down, its files ending in .pdf, .png, .jpg or .jpeg, at most 1,024 in at most 1,024 folders (a folder of more, with deeper folders, or with a file that cannot be read, is refused); a single file of a share finds the rest of its set in its folder. With Seedshift, enter the original dates to recover the original words. For damaged codes or dates, use the corresponding [recovery option](#6-recovery).
 
 The [Encode examples](#make-a-backup-and-read-it-back) read records back directly; the [card and QR examples](#cards-and-qr-codes) give the mode and format needed for a headerless QR. To read Unicode codes copied into your own text file:
 
@@ -299,7 +299,7 @@ The private screen also accepts Shamir shares and opens share restoration, keepi
 
 ### Saved codes and older records
 
-A file from `encode --output` holds only the codes, as the screen shows them: no mode, format or dates. Keep the mode; when the format cannot be determined unambiguously, give `--format` too. With `--sskr`, an output file holds one share per line. A record saved by an earlier version has the form `MNC1:<mode>:<format>:<data>` and still reads: options that conflict with its header are refused, and on the private screen you can choose to use the header's values.
+A file from `encode --output` holds only the codes, as the screen shows them: no mode, format or dates. Keep the mode; when the format cannot be determined unambiguously, give `--format` too. With `--sskr`, an output file holds one share per line. A record that the browser pages write for codes with repair words has the form `MNC2:<mode>:<format>:<words>+<repair words>:<data>`, and a record saved by an earlier version `MNC1:<mode>:<format>:<data>`; both read: options that conflict with the header are refused, and on the private screen you can choose to use the header's values.
 
 For Original Seedshift codes that MnemoCode wrote, Decode, Re-encode and Restore from shares ask for the last word Encode named, or read it from `--last-word-file` in scripts. Without it, Decode shows the one or two phrases the codes give, each with its fingerprint. Wrong dates or mistyped codes can still give a wrong phrase; a word outside the BIP39 list is a separate input error.
 
@@ -529,7 +529,7 @@ Use a trusted computer without a network connection. [SECURITY.md](SECURITY.md) 
 
 ### Protection while it runs
 
-Before any secret, a command isolates itself with [secret-protection-core](https://github.com/hobby-eng/secret-protection-core): no core dumps, no other program reading its memory, no network, no new programs, no file changes except in the new folders and files made for its results, and no signals to other processes. It checks each protection as the system reports it, and stops before the secret when one is missing, naming why: a debugger or tracer attached, a sandbox or container such as Flatpak or toolbox, or on macOS a copy without the hardened runtime. On Windows, where a process cannot keep itself off the network and the files, the work on the secret runs in a sandboxed process without network access or access to your files. The private screen shows what holds. The library inherits its host's permissions; [runtime protection](SECURITY.md#secret-lifecycle-and-local-boundaries) states the guarantees and exceptions.
+Before any secret, a command isolates itself with [secret-protection-core](https://github.com/hobby-eng/secret-protection-core): no core dumps, no other program reading its memory, no network, no new programs, no file changes except in the new folders and files made for its results, and no signals to other processes. It checks each protection as the system reports it, and stops before the secret when one is missing, naming why: a debugger or tracer attached, a sandbox or container such as Flatpak or toolbox, or on macOS a copy without the hardened runtime. On Windows, where a process cannot keep itself off the network and the files, the work on the secret runs in a sandboxed process without network access or access to your files. The library inherits its host's permissions; [runtime protection](SECURITY.md#secret-lifecycle-and-local-boundaries) states the guarantees and exceptions.
 
 ### Unencrypted swap
 

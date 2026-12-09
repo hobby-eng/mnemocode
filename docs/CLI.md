@@ -1,6 +1,6 @@
 # Command-line reference
 
-For choosing a backup or recovery method, start with the [README](../README.md). This reference covers download verification, exact input and output formats, and command examples. All phrases and wallet references in examples are public test data.
+For choosing a backup or recovery method, start with the [README](../README.md). This reference covers download verification, exact input and output formats, and command examples; every command and option in short is in the [command reference](CLI_REFERENCE.md). All phrases and wallet references in examples are public test data.
 
 ## Download verification
 
@@ -40,15 +40,15 @@ Other target names and the canonical build are described in [Releasing](RELEASIN
 
 `mnemocode --help` lists commands. `mnemocode <command> --help` describes the options and examples; `-h` gives a short summary. In a source checkout, replace `mnemocode` with `target/release/mnemocode`.
 
-The Encode menu (including Embroidery) asks for the Seedshift version first and for its dates last, after the remaining settings and just before the seed phrase. Choosing no Seedshift skips dates. Dates stay on the private screen and are never added to the command preview. The equivalent `encode --configure --ask-secrets` (optionally `--format`, or `--sskr` as the menu's Split into shares runs it) or `stitch --configure --ask-secrets` asks the same settings. Plain `--ask-secrets` with explicit settings keeps its existing phrase-then-dates order. On Linux and macOS the isolation is entered once, after the paths are chosen and before the dates and the seed phrase are typed: from then on the command has no network and writes only into the new folder of the task's files. Available protections differ by platform and are reported on the private screen.
+The Encode menu (including Embroidery) asks for the Seedshift version first and for its dates last, after the remaining settings and just before the seed phrase. Choosing no Seedshift skips dates. Dates stay on the private screen and are never added to the command preview. The equivalent `encode --configure --ask-secrets` (optionally `--format`, or `--sskr` as the menu's Split into shares runs it) or `stitch --configure --ask-secrets` asks the same settings. Plain `--ask-secrets` with explicit settings keeps its existing phrase-then-dates order. On Linux and macOS the isolation is entered once, after the paths are chosen and before the dates and the seed phrase are typed: from then on the command has no network and writes only into the new folder of the task's files. Available protections differ by platform; `self-test` reports those that hold.
 
 ## Input files and limits
 
-On the private screen, the fields for Shamir shares, forgotten words and encoded backups also accept a local text file path. Enter the path directly or drag the file into the terminal; no source selection is needed. MnemoCode reads its exported share files and saved codes unchanged, and records of earlier versions, which start with MNC1. Paths with spaces may be quoted, and local `file:///` links work. Prefix a filename without an extension with `./`. The fields for encoded backups and shares also take the files of printed cards (PDF, PNG or JPEG), QR images and patterns' PDFs, or a folder: MnemoCode reads it with the folders inside it, lists every backup and set of shares it finds, with the kind of codes and the files, and reads the one you choose; shares of one set and cards of one backup found in several files are read together. It only reads the folder.
+On the private screen, the fields for Shamir shares, forgotten words and encoded backups also accept a local text file path. Enter the path directly or drag the file into the terminal; no source selection is needed. MnemoCode reads its exported share files and saved codes unchanged, records that start with MNC2, as the browser pages write codes with repair words, and records of earlier versions, which start with MNC1. Paths with spaces may be quoted, and local `file:///` links work. Prefix a filename without an extension with `./`. The fields for encoded backups and shares also take the files of printed cards (PDF, PNG or JPEG), QR images and patterns' PDFs, or a folder: MnemoCode reads it with the folders inside it, lists every backup and set of shares it finds, with the kind of codes and the files, and reads the one you choose; shares of one set and cards of one backup found in several files are read together. It only reads the folder.
 
 Escape at a secret-input prompt cancels the current action. When started from the menu, it returns to that menu; it does not quit MnemoCode. In the questions of a menu task, Escape returns to the main menu at every question, and Shift+Tab goes back to the question before; at the seed phrase of Encode, Embroidery and Split it goes back to the last question, where the folder for the files can no longer change. At the first question of a command that the menu started, Shift+Tab goes back to the menu's last question, its answer kept; such a command ends with exit code 3. Ctrl+C also cancels. A standalone cancelled command ends with exit code 130.
 
-Control and text-direction characters in displayed paths are replaced with U+FFFD; the actual filesystem names are unchanged. A command preview containing such characters is omitted, with a warning.
+Characters in displayed paths that could change the terminal, such as control and text-direction characters, are shown escaped as `\u{…}`; the actual filesystem names are unchanged. A command preview containing such characters is omitted, with a warning.
 
 An argument that is not Unicode text is refused by its place, and so is a start from a folder whose path is not Unicode text, rather than read as another name. A home folder whose name is not Unicode text is not taken for `~`.
 
@@ -68,7 +68,7 @@ Refusal cannot remove text already entered in shell history or process arguments
 
 For headless operations, `--dates-file PATH` reads whitespace-separated dates; `recover-date` also accepts its `?` patterns there. Re-encode uses `--old-dates-file PATH` for the old backup and `--dates-file PATH` for the new one; an Original Seedshift backup that MnemoCode wrote takes the last word Encode named from `--last-word-file PATH`, in Decode, Re-encode, `sskr-combine` and `sskr-export` alike. These three options also accept `-`. Only one material source may read standard input in a command. Do not combine these date/final-word files with `--ask-secrets`, which asks for those answers itself. Protect and keep date files yourself: dates are not added to encoded records.
 
-Each text input has its own limit, which `--help` names: 256 bytes for a seed phrase, 128 for dates, 4 KiB for a passphrase or a date pattern, 32 KiB for a `recover-word` pattern, 64 KiB for encoded input or a set of shares, as an answer or a file. A QR image may be up to 16 MiB, 4096 pixels on either side and 2 megapixels (2,097,152 pixels), with up to 8 bits per sample: a screen of 1920 × 1080 fits, and the QR images that MnemoCode saves are 720 px; crop a photograph or a page image to the code. The picture of a cross-stitch pattern may be a PNG, JPEG or WebP file of up to 40 MiB and 60 megapixels, and a pattern's PDF is read up to 64 MiB. A folder is read with the folders inside it, up to 6 levels down: only its files ending in .pdf, .png, .jpg or .jpeg, at most 1,024 of them, each up to 64 MiB; links are not followed. Larger inputs are refused. An image is read whole, and Ctrl+C acts when that reading ends: an image of noise can keep it for seconds. A multiline paste is one answer: words, codes and dates may be on separate lines; separate shares become semicolon-separated.
+Each text input has its own limit, which `--help` names: 256 bytes for a seed phrase, 128 for dates, 4 KiB for a passphrase or a date pattern, 32 KiB for a `recover-word` pattern, 64 KiB for encoded input or a set of shares, as an answer or a file. A QR image may be up to 16 MiB, 4096 pixels on either side and 2 megapixels (2,097,152 pixels), with up to 8 bits per sample: a screen of 1920 × 1080 fits, and the QR images that MnemoCode saves are 720 px; crop a photograph or a page image to the code. The picture of a cross-stitch pattern may be a PNG, JPEG or WebP file of up to 40 MiB and 60 megapixels, and a pattern's PDF is read up to 64 MiB. A folder is read with the folders inside it, up to 6 levels down: only its files ending in .pdf, .png, .jpg or .jpeg, at most 1,024 of them in at most 1,024 folders inside it, each up to 64 MiB, and a folder of more, with folders deeper than 6 levels, or with one folder of more than 65,536 entries of any kind, is refused before any is read, as is a folder with a file whose start cannot be read, which might hold a backup; links are not followed. Larger inputs are refused. An image is read whole, and Ctrl+C acts when that reading ends: an image of noise can keep it for seconds. A multiline paste is one answer: words, codes and dates may be on separate lines; separate shares become semicolon-separated.
 
 ## Public command examples
 
@@ -156,7 +156,7 @@ A fingerprint is a short filter, not proof of recovery. For real material, the p
 
 The pairs above read saved codes or QR images. Saved codes do not name their mode: give `--mode`, and `--format` when detection is ambiguous. For printed cards with decoys, `--words` limits the real backup to its original phrase length.
 
-A folder is read with the folders inside it. Decode lists every backup and set of shares it finds, with the kind of codes and the files: with `--ask-secrets` you choose one, and without it a folder of several is refused with that list, so give the file of one or narrow the search with `--find all|patterns|qr|cards`. One backup found alone is read at once. A set of shares goes to the restore only with `--ask-secrets`; without it Decode refuses it, as one share, and `sskr-combine --share-file` reads it. A single file of a share, such as one pattern's PDF, finds the rest of its set in its own folder. Where `--find` names a kind that the folder lacks, a script is refused; with `--ask-secrets` what the folder holds instead is listed, and nothing is read until you choose it. With the word count, the mode and the form given, nothing is asked:
+A folder is read with the folders inside it. Decode lists every backup and set of shares it finds, with the kind of codes and the files: with `--ask-secrets` you choose one, and without it a folder of several is refused with that list, so give the file of one or narrow the search with `--find all|patterns|qr|cards`. One backup found alone is read at once. Among the files of a folder, a QR code that holds neither a record of MnemoCode nor codes of a phrase's length, such as a link or a contact, is not counted; a QR file named on its own is read whatever it holds, and its refusal says what is wrong. A set of shares goes to the restore only with `--ask-secrets`; without it Decode refuses it, as one share, and `sskr-combine --share-file` reads it. A single file of a share, such as one pattern's PDF, finds the rest of its set in its own folder. Where `--find` names a kind that the folder lacks, a script is refused; with `--ask-secrets` what the folder holds instead is listed, and nothing is read until you choose it. With the word count, the mode and the form given, nothing is asked:
 
 ```bash
 # A folder searched for printed cards: a 12-word Seedshift backup in colors.
@@ -177,7 +177,7 @@ mnemocode decode --mode seedshift-legacy --input-file output/public-legacy.txt \
   --dates-file output/public-dates.txt --last-word-file output/public-last-word.txt
 ```
 
-Codes with [repair words](../README.md#repair-words) are read with `--repair 3` or `--repair 6`, the number Encode wrote; `--mode` names the mode where it is not direct (dates given imply seedshift), as the repair words depend on it, and `--format` the form where the codes could be another's. A `?` stands for an unreadable code, in its place. The codes are exactly the words and the repair words; `--words`, where it is given, must agree, also with an MNC2 record. Decode writes on standard error the places it replaced and filled, and how many codes were left to check the result with, then reads the corrected codes as any other. An MNC2 record names its repair words, and `--repair` must agree with it; an MNC1 record takes none. Encode refuses `--repair` with the Original Seedshift, colors, `--sskr` and cards.
+Codes with [repair words](../README.md#repair-words) are read with `--repair 3` or `--repair 6`, the number Encode wrote; `--mode` names the mode where it is not direct (dates given imply seedshift), as the repair words depend on it, and `--format` the form where the codes could be another's. A `?` stands for an unreadable code, in its place. The codes are exactly the words and the repair words; `--words`, where it is given, must agree, also with an MNC2 record; it counts the words of printed cards, so a QR code or a pattern named at the question for typed codes keeps all its codes. Decode writes on standard error the places it replaced and filled, and how many codes were left to check the result with, then reads the corrected codes as any other. An MNC2 record names its repair words, and `--repair` must agree with it; an MNC1 record takes none. Encode refuses `--repair` with the Original Seedshift, colors and `--sskr`; cards print the backup's codes without the repair words, which the screen shows apart, and so does the QR code of the sheets.
 
 One material source may come from standard input. Then the keyboard cannot reach the private screen, so the result must not go to a terminal either: send standard output to a file or a pipe. This public example writes the same direct Unicode record without a mnemonic input file:
 
@@ -516,7 +516,7 @@ regardless of the menu choices.
 
 Every file of the task goes into a new folder made inside the folder chosen, `design-files`, or
 `design-files-1` and so on where the name is taken. It is made before the dates and the seed phrase
-are asked, and on Linux every other folder is closed to writing then: nothing that runs in MnemoCode
+are asked, and on Linux and macOS every other folder is closed to writing then: nothing that runs in MnemoCode
 can add, change or remove a file anywhere else, such as a shell's start-up file in the home folder.
 Going back from the dates or the seed phrase keeps that folder. A task left before anything is saved may leave the
 folder empty, and MnemoCode names it.
@@ -524,7 +524,7 @@ folder empty, and MnemoCode names it.
 ## Files named on the command line
 
 Each output that the options name is made before the seed phrase is read: a file empty, private
-and held open, a folder new and private. On Linux no folder is then open to writing but the new
+and held open, a folder new and private. On Linux and macOS no folder is then open to writing but the new
 ones, and the result is written into what was made for it. Where the drive keeps no private
 permissions (FAT32 or exFAT, an external drive on macOS), a warning names that file or folder
 before the seed phrase. The QR images that go with the PDF of shares (`--card-qr-png`), whose names
@@ -542,6 +542,7 @@ it at its name: delete it and run the command again.
 
 Terminal results mark the data to save with `SAVE THIS BACKUP`, or `SAVE THIS SHARE` for each
 Shamir share. Copy the entire block in the displayed order, up to `End of backup` or `End of share`.
+Repair words follow apart, under `REPAIR WORDS`, up to `End of repair words`.
 The data is bold where terminal styling is enabled; the labels remain visible with `NO_COLOR`.
 Seedshift still needs its original dates. Optional original words are for visual checking.
 These display labels are not added to records, QR payloads or redirected data.

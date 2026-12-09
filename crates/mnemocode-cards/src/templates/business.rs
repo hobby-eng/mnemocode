@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mnemocode::random::Random;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::{BusinessStyle, CardDrawing, PhysicalStyle, TemplateError};
 use crate::content::ColorCards;
@@ -277,6 +278,13 @@ const fn physical_style(style: BusinessStyle, index: usize) -> PhysicalStyle {
     }
 }
 
+/// The design that card `index` of `style` shows when the designs start at `offset`: each taken
+/// round the designs first, so that no offset overflows (AUD-022-API002).
+const fn design_at(style: BusinessStyle, index: usize, offset: usize) -> PhysicalStyle {
+    let designs = PhysicalStyle::ALL.len();
+    physical_style(style, index % designs + offset % designs)
+}
+
 /// The theme of a sheet of `style`: the design's own, or the mixed sheet's.
 const fn study_theme_of(style: BusinessStyle) -> StudyTheme {
     match style {
@@ -450,13 +458,25 @@ struct Context<'a> {
     profile: CardProfile,
     presentation: CardPresentation,
     /// Scoped to one document: shared images never retain user data across exports.
-    artwork: RefCell<HashMap<(PhysicalStyle, String), Rc<Picture>>>,
+    /// By design, then by the code it is recoloured for, which a lookup takes as it is.
+    artwork: RefCell<HashMap<PhysicalStyle, HashMap<String, Rc<Picture>>>>,
+}
+
+/// The codes that key the artwork wiped with it (AUD-020-SEC002).
+impl Drop for Context<'_> {
+    fn drop(&mut self) {
+        for (_, mut pictures) in self.artwork.get_mut().drain() {
+            for (mut code, _) in pictures.drain() {
+                code.zeroize();
+            }
+        }
+    }
 }
 
 impl Context<'_> {
     /// The design that card `index` shows.
     const fn design_of(&self, index: usize) -> PhysicalStyle {
-        physical_style(self.style, index + self.offset)
+        design_at(self.style, index, self.offset)
     }
 
     /// The ink of a field of card `index`.
@@ -479,13 +499,22 @@ impl Context<'_> {
     /// The artwork of card `index`, which prints `code`.
     fn artwork_of(&self, index: usize, code: &str) -> Result<Rc<Picture>, TemplateError> {
         let design = self.design_of(index);
-        let key = (design, code.to_owned());
-        if let Some(picture) = self.artwork.borrow().get(&key) {
+        // Looked up by the code itself, copied only into the cache, which wipes it (AUD-021).
+        if let Some(picture) = self
+            .artwork
+            .borrow()
+            .get(&design)
+            .and_then(|pictures| pictures.get(code))
+        {
             return Ok(Rc::clone(picture));
         }
         let photograph = self.drawing.business_photograph(design)?;
         let picture = Rc::new(photograph.recoloured(design_of(design), code)?);
-        self.artwork.borrow_mut().insert(key, Rc::clone(&picture));
+        self.artwork
+            .borrow_mut()
+            .entry(design)
+            .or_default()
+            .insert(code.to_owned(), Rc::clone(&picture));
         Ok(picture)
     }
 
@@ -493,7 +522,7 @@ impl Context<'_> {
     /// details, sized to the box.
     fn draw_face(&self, page: &mut Page, place: MmRect, index: usize) -> Result<(), TemplateError> {
         let font = &self.drawing.font;
-        let code = self.cards.codes.colors[index].to_uppercase();
+        let code = Zeroizing::new(self.cards.codes.colors[index].to_uppercase());
         page.clipped_artwork(&self.artwork_of(index, &code)?, place);
         let scale = place.width / BUSINESS_CARD_WIDTH;
         let design = design_of(self.design_of(index));
@@ -641,4 +670,23 @@ pub(super) fn render_business_cards(
             .map_err(|error| SheetError::Design(Box::new(error)))
     })?;
     Ok(page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The designs taken in turn from an offset, the largest too (AUD-022-API002).
+    #[test]
+    fn an_offset_starts_the_mixed_designs_without_overflow() {
+        let all = PhysicalStyle::ALL;
+        assert_eq!(design_at(BusinessStyle::Mixed, 1, 2), all[3]);
+        let largest = usize::MAX % all.len();
+        assert_eq!(
+            design_at(BusinessStyle::Mixed, usize::MAX, usize::MAX),
+            all[(2 * largest) % all.len()]
+        );
+        let it = BusinessStyle::Physical(PhysicalStyle::It);
+        assert_eq!(design_at(it, usize::MAX, usize::MAX), PhysicalStyle::It);
+    }
 }

@@ -157,6 +157,8 @@ fn the_menu_makes_a_cross_stitch_pattern_with_the_secrets_on_the_private_screen(
     session.wait_for(" (7.3 to 43.7): ");
     session.press("5\r");
     session.wait_for("Type a number of centimetres from 7.3 to 43.7.");
+    // The question opens again after the refusal and drops keys typed before it.
+    session.wait_for_answer_keys();
     session.press("21.9\r");
     // Back in the common block: shares, the copies on the screen, the sheet for heirs, and last
     // where it is saved, the folder of the task's files asked once for the pattern's PDF.
@@ -179,6 +181,7 @@ fn the_menu_makes_a_cross_stitch_pattern_with_the_secrets_on_the_private_screen(
     session.wait_for_answer_keys();
     session.press(&format!("{}\r", PHRASE.replace("about", "abandon")));
     session.wait_for("These words fail the BIP39 checksum");
+    session.wait_for_answer_keys();
     session.press(&format!("{PHRASE}\r"));
     // The phrase length is now known: five dates cannot mask twelve words.
     session.wait_for("Too many dates for this seed phrase");

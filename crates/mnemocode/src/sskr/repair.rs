@@ -9,6 +9,8 @@ pub(crate) mod units;
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use self::reading::MarkedReading;
 use super::forms::{ShareTextError, read_share};
 use super::gf2::{Bits, combination};
@@ -99,12 +101,13 @@ impl From<AmbiguousMarks> for RepairError {
 }
 
 /// The candidate units to try value by value, each a place and its count of values, in the order
-/// given, as many as keep the product of their counts within `limit`.
+/// given, as many as keep the product of their counts within `limit`. A unit without a value has
+/// nothing to try and is passed over.
 pub fn places_within(units: &[(usize, usize)], limit: usize) -> Vec<(usize, usize)> {
     let mut chosen = Vec::new();
     let mut product = 1;
     for &(place, count) in units {
-        if count > limit / product {
+        if count == 0 || count > limit / product {
             continue;
         }
         product *= count;
@@ -115,7 +118,7 @@ pub fn places_within(units: &[(usize, usize)], limit: usize) -> Vec<(usize, usiz
 
 /// The unit values of every solution of `reading` on its own, and whether there are more than
 /// 2^free_bits of them, which are then not listed.
-fn solutions(reading: &MarkedReading, free_bits: usize) -> (Vec<Vec<u32>>, bool) {
+fn solutions(reading: &MarkedReading, free_bits: usize) -> (Vec<Zeroizing<Vec<u32>>>, bool) {
     let Some(space) = reading.space() else {
         return (Vec::new(), false);
     };
@@ -259,6 +262,29 @@ mod tests {
     use super::*;
     use crate::sskr::forms::ShareFormat;
     use crate::sskr::testing::{join_units, mark_digits, mark_units, payload, share, share_units};
+
+    /// Units without values are passed over, wherever they stand, and the product stays within
+    /// the limit: none fits a limit of 0, a unit of the whole limit fits alone, one beyond it none.
+    #[test]
+    fn places_within_passes_over_empty_units_and_keeps_to_the_limit() {
+        assert_eq!(places_within(&[(0, 0), (1, 1)], 10), [(1, 1)]);
+        assert_eq!(
+            places_within(&[(0, 0), (1, 0), (2, 3), (3, 0)], 10),
+            [(2, 3)]
+        );
+        assert_eq!(places_within(&[(0, 0)], 10), []);
+        assert_eq!(places_within(&[(0, 2), (1, 1)], 0), []);
+        assert_eq!(places_within(&[(0, 1)], 1), [(0, 1)]);
+        assert_eq!(places_within(&[(0, 10), (1, 2)], 10), [(0, 10)]);
+        assert_eq!(
+            places_within(&[(0, 11), (1, 5), (2, 2)], 10),
+            [(1, 5), (2, 2)]
+        );
+        assert_eq!(
+            places_within(&[(0, usize::MAX), (1, 2)], usize::MAX),
+            [(0, usize::MAX)]
+        );
+    }
 
     #[test]
     fn one_element_of_any_form_is_filled_in() {

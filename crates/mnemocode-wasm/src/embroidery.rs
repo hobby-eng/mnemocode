@@ -128,7 +128,7 @@ impl StitchPattern {
     /// asks for it to give the phrase back exactly. Undefined in any other mode.
     #[wasm_bindgen(js_name = originalLastWord)]
     pub fn original_last_word(&self) -> Option<String> {
-        self.original_last_word.map(english_word)
+        after_secret(|| self.original_last_word.map(english_word))
     }
 
     /// The stitches across.
@@ -249,7 +249,7 @@ impl StitchShares {
     /// restore asks for it to give the phrase back exactly. Undefined in any other mode.
     #[wasm_bindgen(js_name = originalLastWord)]
     pub fn original_last_word(&self) -> Option<String> {
-        self.original_last_word.map(english_word)
+        after_secret(|| self.original_last_word.map(english_word))
     }
 
     /// The legend of the pattern of share `at` (from 0) as a person types it back; none past the

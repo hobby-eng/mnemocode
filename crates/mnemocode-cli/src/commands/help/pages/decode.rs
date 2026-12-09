@@ -8,7 +8,7 @@ const OWN_0_6: HelpOption = HelpOption {
     value: Some("MODE"),
     summary: "direct, seedshift or seedshift-legacy",
     details: &[
-        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. Only a record saved by an earlier version, which starts with MNC1, names its mode; a --mode that contradicts it stops the command, and with --ask-secrets MnemoCode offers to read the record as it says or to give it again. See mnemocode help modes.",
+        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. A record names its mode: one that starts with MNC2, as the browser pages write codes with repair words, or with MNC1, as an earlier version saved them; a --mode that contradicts it stops the command, and with --ask-secrets MnemoCode offers to read the record as it says or to give it again. See mnemocode help modes.",
     ],
 };
 const OWN_FIND: HelpOption = HelpOption {
@@ -16,7 +16,7 @@ const OWN_FIND: HelpOption = HelpOption {
     value: Some("all|patterns|qr|cards"),
     summary: "What a folder given as --input-file is searched for",
     details: &[
-        "Decode reads the files ending in .pdf, .png, .jpg or .jpeg in the folder and in the folders inside it, up to 6 levels down and 1,024 files, and lists each backup and each set of shares it finds: all of them, the default, or only cross-stitch patterns, QR codes or printed cards. With --ask-secrets the person chooses one where several are complete. Where the folder holds none of the kind named, a script is refused; with --ask-secrets the rest is listed, and nothing is read until the person chooses it.",
+        "Decode reads the files ending in .pdf, .png, .jpg or .jpeg in the folder and in the folders inside it, up to 6 levels down, 1,024 files and 1,024 folders (a folder of more, or with deeper folders, is refused before any is read, as is one with a file whose start cannot be read), and lists each backup and each set of shares it finds: all of them, the default, or only cross-stitch patterns, QR codes or printed cards. With --ask-secrets the person chooses one where several are complete. Where the folder holds none of the kind named, a script is refused; with --ask-secrets the rest is listed, and nothing is read until the person chooses it.",
     ],
 };
 const OWN_1_0: HelpOption = HelpOption {
@@ -173,6 +173,6 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
         ),
     ],
     notes: Some(&[
-        "Compare the fingerprint, or better an address or a public key of the wallet, to pick the right one of two seedshift-legacy phrases. The right dates always give back the original phrase; wrong dates give a wrong but valid phrase.",
+        "Compare the fingerprint, or better an address or a public key of the wallet, to pick the right one of two seedshift-legacy phrases. The right dates always give back the original phrase. With MnemoCode Seedshift wrong dates give a wrong but valid phrase; with the Original Seedshift they can give words whose checksum fails, which Decode marks. A valid checksum does not prove the dates right.",
     ]),
 };

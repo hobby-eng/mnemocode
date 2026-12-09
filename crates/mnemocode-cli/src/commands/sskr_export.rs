@@ -380,6 +380,7 @@ fn export_once(r: &mut Recovery, output: &mut ExportOutput) -> Result<Export, St
     let rules = RestoreRules {
         few: few_for_export,
         one: true,
+        alone: true,
     };
     let restored = restore_phrases(r, &rules)?;
     export_restored(r, restored, output)

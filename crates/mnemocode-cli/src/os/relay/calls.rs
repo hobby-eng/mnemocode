@@ -17,6 +17,10 @@ use super::super::signals::{self, Signal};
 use super::host::{MOST_CALL, Relay, file_kind, local, refused_kind};
 use super::wire::{In, Out, malformed};
 
+/// The most files of a folder that a worker's listing gives, past one more: as many as a folder's
+/// files that are read (AUD-024-API002).
+const MOST_LISTED: usize = mnemocode_embroidery::found::MOST_FILES;
+
 /// The worker's last call: its exit status.
 pub(super) const EXIT: u8 = 0;
 /// The worker's call that begins a new folder (target, prefix, taken): answered with the folder to
@@ -77,6 +81,42 @@ macro_rules! calls {
     };
 }
 
+/// How long the parent waits for the worker's input at a time before it looks at the signals.
+const SIGNAL_LOOK_MS: u32 = 100;
+
+/// Waits until `within` says input waits, in steps of [`SIGNAL_LOOK_MS`], and ends with
+/// `Interrupted` once `signalled`, an ending signal or a stop: the worker looked at the signals
+/// before it asked for this read, so that one which came between would otherwise wait for the
+/// next key. Looked at again once input waits, which narrows the window before the read to the
+/// calls between; Unix only (the read below).
+#[cfg_attr(
+    all(not(unix), not(test)),
+    expect(dead_code, reason = "Windows reads as before")
+)]
+fn until_input_or_signal(
+    mut within: impl FnMut(u32) -> io::Result<bool>,
+    signalled: impl Fn() -> bool,
+) -> io::Result<()> {
+    loop {
+        if signalled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        if within(SIGNAL_LOOK_MS)? {
+            return if signalled() {
+                Err(io::ErrorKind::Interrupted.into())
+            } else {
+                Ok(())
+            };
+        }
+    }
+}
+
+/// Whether an ending signal or a stop (SIGTSTP) is recorded, which the worker answers.
+#[cfg(unix)]
+fn signalled() -> bool {
+    signals::pending_signal().is_some() || signals::suspend_requested()
+}
+
 /// The refusal of a write that the rules do not allow, as the system's own.
 fn refused() -> io::Error {
     io::Error::from(io::ErrorKind::PermissionDenied)
@@ -89,10 +129,27 @@ calls! { relay;
     }
     /// Up to `capacity` bytes of standard input.
     2 read_input(capacity: usize) -> io::Result<Vec<u8>> {
-        let mut buffer = vec![0; capacity.min(64 * 1024)];
-        console::system::read_input(&mut buffer).map(|read| {
-            buffer.truncate(read);
-            buffer
+        // The interruption is the read's answer: the worker sees the signal, the relay goes on.
+        // On Windows the read itself passes over the events that are no key, which a look at
+        // the queue would stop at: it reads as before. A read of nothing waits for nothing, and
+        // input set not to wait is read at once, which then fails in the system's words.
+        #[cfg(unix)]
+        let waited = if capacity == 0 || !console::system::input_waits() {
+            Ok(())
+        } else {
+            until_input_or_signal(console::system::input_within, signalled)
+        };
+        #[cfg(not(unix))]
+        let waited = io::Result::Ok(());
+        waited.and_then(|()| {
+            let mut buffer = vec![0; capacity.min(64 * 1024)];
+            if buffer.is_empty() {
+                return Ok(buffer);
+            }
+            console::system::read_input(&mut buffer).map(|read| {
+                buffer.truncate(read);
+                buffer
+            })
         })
     }
     /// Whether input comes within `milliseconds`.
@@ -109,7 +166,7 @@ calls! { relay;
     }
     /// The terminal's columns and rows.
     6 terminal_size() -> Option<(u16, u16)> {
-        console::system::terminal_size()
+        secret_protection_core::terminal_size()
     }
     /// Raw mode; the number of the modes saved, which the parent holds.
     7 enter_raw() -> Option<u32> {
@@ -136,7 +193,7 @@ calls! { relay;
         console::system::prepare()
     }
     /// The console as before [`prepare`]: given back by the parent itself after its last messages
-    /// (main.rs), so that a worker cannot change the code page under the output filter (screen.rs).
+    /// (main.rs), so that a worker cannot change the code page under the output filter (`TerminalFilter`).
     12 restore() -> () {}
     /// SIGTSTP's default, or the handler while raw mode is on.
     13 suspend_by_default(default: bool) -> () {
@@ -179,13 +236,21 @@ calls! { relay;
         if local(&path) { files::look_at_file(&path) } else { Err(refused()) }
     }
     /// The files of `folder` that end in one of `endings`.
-    33 files_ending(folder: PathBuf, endings: Vec<String>) -> io::Result<Vec<PathBuf>> {
+    33 files_ending(folder: PathBuf, endings: Vec<String>, most: usize) -> io::Result<Vec<PathBuf>> {
         let endings: Vec<&str> = endings.iter().map(String::as_str).collect();
-        if local(&folder) { files::files_ending(&folder, &endings) } else { Err(refused()) }
+        if local(&folder) {
+            files::files_ending(&folder, &endings, most.min(MOST_LISTED))
+        } else {
+            Err(refused())
+        }
     }
     /// The folders in `folder`.
-    34 folders_in(folder: PathBuf) -> io::Result<Vec<PathBuf>> {
-        if local(&folder) { files::folders_in(&folder) } else { Err(refused()) }
+    34 folders_in(folder: PathBuf, most: usize) -> io::Result<Vec<PathBuf>> {
+        if local(&folder) {
+            files::folders_in(&folder, most.min(MOST_LISTED))
+        } else {
+            Err(refused())
+        }
     }
     /// Whether a file may be made in `folder`.
     35 may_write(folder: PathBuf) -> bool {
@@ -229,13 +294,25 @@ calls! { relay;
     40 file_starts_with(path: PathBuf, prefix: Vec<u8>) -> bool {
         local(&path) && files::file_starts_with(&path, &prefix)
     }
+    /// The first bytes of the file `path`, at most 16.
+    47 file_start(path: PathBuf, most: usize) -> Result<Vec<u8>, FileError> {
+        if local(&path) {
+            files::file_start(&path, most.min(16))
+        } else {
+            Err(FileError::Unreadable("The file"))
+        }
+    }
     /// The staging folders that stayed, removed where they can be.
     41 remove_left() -> Vec<PathBuf> {
         files::remove_left()
     }
-    /// The new private folder `path`.
+    /// The new private folder `path`, counted with what is made for the results (AUD-020-SEC005).
     42 private_folder(path: PathBuf) -> io::Result<()> {
-        if relay.may_make(&path) { files::private_folder(&path) } else { Err(refused()) }
+        if relay.may_make(&path) {
+            prepared::make_above(&path, files::private_folder)
+        } else {
+            Err(refused())
+        }
     }
     /// The new private file `path` holding `bytes`.
     43 new_private_file(path: PathBuf, bytes: Vec<u8>) -> io::Result<()> {
@@ -346,6 +423,55 @@ pub(super) fn read_any_message(bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every call has a tag of its own, none of the three that the parent reads apart: a call at
+    /// one of those would be read as the other and refused as malformed.
+    #[test]
+    fn every_call_has_a_tag_of_its_own() {
+        let mut seen = std::collections::BTreeSet::from([EXIT, PUBLISH_FOLDER, FOLDER_WRITTEN]);
+        for tag in TAGS {
+            assert!(seen.insert(*tag), "the tag {tag} is taken twice");
+        }
+    }
+
+    /// A signal recorded after the worker looked at the signals, while the parent waits for its
+    /// input, ends the wait at the next step instead of waiting for a key; input ends it at once.
+    #[test]
+    fn a_signal_between_the_look_and_the_read_ends_the_wait() {
+        let steps = std::cell::Cell::new(0);
+        let waited = until_input_or_signal(
+            |milliseconds| {
+                assert_eq!(milliseconds, SIGNAL_LOOK_MS);
+                steps.set(steps.get() + 1);
+                Ok(false)
+            },
+            || steps.get() == 2,
+        );
+        assert_eq!(
+            waited.map_err(|error| error.kind()),
+            Err(io::ErrorKind::Interrupted)
+        );
+        assert_eq!(steps.get(), 2);
+        assert!(until_input_or_signal(|_| Ok(true), || false).is_ok());
+        // A signal that comes as input arrives is answered before the read.
+        let looks = std::cell::Cell::new(0);
+        let late = until_input_or_signal(
+            |_| Ok(true),
+            || {
+                looks.set(looks.get() + 1);
+                looks.get() == 2
+            },
+        );
+        assert_eq!(
+            late.map_err(|error| error.kind()),
+            Err(io::ErrorKind::Interrupted)
+        );
+        let broken = until_input_or_signal(|_| Err(io::ErrorKind::BrokenPipe.into()), || false);
+        assert_eq!(
+            broken.map_err(|error| error.kind()),
+            Err(io::ErrorKind::BrokenPipe)
+        );
+    }
 
     /// A fixed run of pseudo-random numbers (xorshift), the same on every run.
     struct Numbers(u64);

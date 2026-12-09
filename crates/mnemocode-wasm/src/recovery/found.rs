@@ -68,6 +68,7 @@ fn line_texts(lines: Vec<ReportLine>) -> Vec<String> {
             ReportLine::Warning(text) | ReportLine::Notice(text) | ReportLine::Hint(text) => {
                 Some(text)
             }
+            ReportLine::Filled(text) => Some(text.as_str().to_owned()),
             ReportLine::More(_) => None,
         })
         .collect()
@@ -106,7 +107,7 @@ fn share_rows(
             repairs: repairs
                 .iter()
                 .filter(|repaired| repaired.share == share.number)
-                .map(ShareRepairs::line)
+                .map(|repaired| repaired.line().as_str().to_owned())
                 .collect(),
             ..FoundRow::default()
         })
@@ -288,6 +289,13 @@ impl SearchResult {
                 lines: line_texts(lines),
                 ..Self::default()
             },
+            ShareRestoreOutcome::NoDigest { message, lines } => Self {
+                kind: "trouble",
+                message: Some(message),
+                code: Some(mnemocode::sskr::typed::TroubleCode::NoDigest.code()),
+                lines: line_texts(lines),
+                ..Self::default()
+            },
             ShareRestoreOutcome::Few { message, lines } => Self {
                 kind: "few",
                 message: Some(message),
@@ -324,7 +332,11 @@ impl SearchResult {
                                 .as_ref()
                                 .map_or_else(String::new, |dates| dates.as_str().to_owned()),
                             matched_at: phrase.unmasked.matched_at.clone(),
-                            repairs: phrase.repairs.iter().map(ShareRepairs::line).collect(),
+                            repairs: phrase
+                                .repairs
+                                .iter()
+                                .map(|repaired| repaired.line().as_str().to_owned())
+                                .collect(),
                             ..FoundRow::default()
                         })
                         .collect(),

@@ -17,9 +17,12 @@ on:
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:
+  # The release runs it before its builds and fuzzing (release.yml).
+  workflow_call:
 
 concurrency:
-  group: rustsec-${{ github.ref }}
+  # A release's call runs under its own name, so that no push to the same ref cancels it.
+  group: rustsec-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -36,6 +39,10 @@ jobs:
         uses: actions-rust-lang/audit@72c09e02f132669d52284a3323acdb503cfc1a24 # v1.2.7
         with:
           createIssues: false
-      # The fuzz workspace has its own lockfile; the step above installed cargo-audit.
+          # Warnings, such as an unmaintained or yanked crate, stop the run too, as for the fuzz
+          # lockfile below.
+          denyWarnings: true
+      # The fuzz workspace has its own lockfile; the step above installed cargo-audit and fetched
+      # the advisories, which this check reads too, so that both lockfiles meet the same ones.
       - name: Audit fuzz/Cargo.lock against RustSec
-        run: cargo audit --file fuzz/Cargo.lock --deny warnings
+        run: cargo audit --no-fetch --file fuzz/Cargo.lock --deny warnings

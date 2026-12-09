@@ -1,24 +1,40 @@
 # Audit index
 
 Audits of the Rust MnemoCode, numbered in this repository. The audits of the TypeScript version,
-AUD-001 to AUD-038, stay with it in [mnemocode_typescript](https://github.com/hobby-eng/mnemocode_typescript/tree/main/docs/audits). Each report has a Markdown and a JSON
-record; the harnesses that made its evidence stay beside it.
+AUD-001 to AUD-038, stay with it in [mnemocode_typescript](https://github.com/hobby-eng/mnemocode_typescript/tree/main/docs/audits).
 
-| Report | Date | Scope | Result |
-| ------ | ---- | ----- | ------ |
-| [AUD-001](AUD-001-2026-11-02.md) | 2026-11-02 | Full scope of the port before 0.2.0, at `b677647`; fixes in `17da862` | No critical or high finding; 6 medium and 8 low verified fixed, 1 low deferred |
-| [AUD-007](AUD-007-2026-11-16.md) | 2026-11-16 | 0.2.0 candidate at `4760919`, embroidery, QR, native and WASM release; fixes in `74b03e9`, coverage in `137cf8f` | Two release blockers; 17 findings verified fixed, 2 low fixed without their full check, 1 medium accepted. [JSON](AUD-007-2026-11-16.json) |
-| [AUD-008](AUD-008-2026-11-17.md) | 2026-11-17 | 0.2.0 at `19addd5` plus recorded working-tree changes; recovery, file discovery, bindings, all current documentation and help | Hold: 34 new findings (12 medium, 22 low), 14 release blockers. Earlier DOC004 has a residual documentation gap. [JSON](AUD-008-2026-11-17.json) |
-| [AUD-009](AUD-009-2026-11-17.md) | 2026-11-17 | AUD-008 remediation on `19addd5` plus working-tree diff `89b75c35` | 25 original findings verified, 5 source-fixed awaiting specific checks, 4 still open; 4 additional Low discovery/navigation defects. Current full source checks pass, but new binding acceptance remains incomplete. [JSON](AUD-009-2026-11-17.json) |
-| [AUD-010](AUD-010-2026-11-18.md) | 2026-11-18 | AUD-009 fixes on `19addd5` plus working-tree diff `b181b946` | Seven of eight claimed fixes verified; Unicode export collision remains. Three older acceptance gaps remain. Fresh navigation checks pass; no full release acceptance. [JSON](AUD-010-2026-11-18.json) |
-| [AUD-011](AUD-011-2026-11-26.md) | 2026-11-26 | Full scope after the switch to secret-protection-core, the Windows worker, repair words on reed-solomon-core and AppImages, at `10d1e31` | INCOMPLETE: 31 findings (2 high, 6 medium, 23 low), 29 fixed, 2 deferred; fixes in `571fd0b` to `c15c964` after nine CORE-53 reviews; the Linux gate, worker-mode suite, wasm probe, fuzz and Miri pass, Windows, macOS and Linux ARM64 runs wait for a push. [JSON](AUD-011-2026-11-26.json) |
-| [AUD-012](AUD-012-2026-11-26.md) | 2026-11-26 | V2 ordinary audit of candidate `c15c964`, with prior report at `baab141` | FAIL. Written MNC2 verification can falsely report success. RustSec rejects two yanked verifier packages. 4 Medium and 16 Low findings. Foreign native and candidate browser verification remain pending. [JSON](AUD-012-2026-11-26.json) |
-| [0.3.0](0.3.0.md) | 2026-12-02 | AUD-013 at `ab36967`, AUD-014 at `135b265`, and defensive V2 AUD-015 at `55e8e8e` | AUD-013 FAIL and AUD-014 INCOMPLETE retain their original scope. AUD-015 FAIL: the exact-candidate Windows DLL gate, Windows Startup assertions and both macOS card-save suites fail; five Medium and two Low evidence/build/documentation findings remain open. Fresh local core tests: 249 passed; release tests blocked by thermal pauses. Zero new PDFs; mass rendering and unsafe/mutating controls not replayed. Required matrix/dynamic/source-depth gaps remain explicit. [JSON](0.3.0.json) |
+One record per version holds every audit of that version: the audits in order, the register of every finding with its last disposition, and each audit's report. Each record has a JSON twin in [json](json/), and the scripts the audits ran are in [harnesses](harnesses/), by version and audit. Each audit's own evidence (`AUD-NNN-evidence/`) stays local and is not committed.
 
-Current dispositions, fix identities and verification evidence are in the
-[AUD-010 remediation register](AUD-010-2026-11-18.md#remediation-and-follow-up) and the
-[remediation after AUD-010](AUD-010-2026-11-18.md#remediation-after-this-audit): the fixes are in
-`f371180`, which 0.2.0 contains.
-The current dispositions of AUD-011 and AUD-012 are in the
-[0.3.0 findings register](0.3.0.md#findings-register).
-Earlier report verdicts describe their original snapshots.
+Reports keep the paths of the day they were written: an `AUD-NNN-<date>.md` report and its JSON are now a section of its version's record and a round of its JSON, `<version>.json` is now `json/<version>.json`, and `AUD-NNN-harnesses/` is now `harnesses/<version>/AUD-NNN/`.
+
+| Audit | Version | Completed (UTC) | Reviewed commit | Audit verdict | Findings now |
+| --- | --- | --- | --- | --- | --- |
+| [AUD-001](0.2.0.md#aud-001) | [0.2.0](0.2.0.md) | 2026-11-02 | `b677647` | NOT RECORDED | 14 fixed and verified, 1 deferred |
+| [AUD-002](0.2.0.md#aud-002) | [0.2.0](0.2.0.md) | 2026-11-06 | `b22affc` | NOT RECORDED | All 5 fixed, by its own report |
+| [AUD-003](0.2.0.md#aud-003) | [0.2.0](0.2.0.md) | 2026-11-06 | `b22affc` | NOT RECORDED | All 7 fixed, by its own report |
+| [AUD-004](0.2.0.md#aud-004) | [0.2.0](0.2.0.md) | 2026-11-07 | `b22affc` | NOT RECORDED | All 3 fixed, by its own report |
+| [AUD-005](0.2.0.md#aud-005) | [0.2.0](0.2.0.md) | 2026-11-09 | `b22affc` | NOT RECORDED | 24 of 25 verified, 1 fixed, by its own report |
+| [AUD-006](0.2.0.md#aud-006) | [0.2.0](0.2.0.md) | 2026-11-09 | `b22affc` | NOT RECORDED | All 11 verified, by its own report |
+| [AUD-007](0.2.0.md#aud-007) | [0.2.0](0.2.0.md) | 2026-11-16 | `4760919` | HOLD | 19 fixed (17 verified), 1 accepted |
+| [AUD-008](0.2.0.md#aud-008) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD | All 34 fixed; 32 verified |
+| [AUD-009](0.2.0.md#aud-009) | [0.2.0](0.2.0.md) | 2026-11-17 | `19addd5` | HOLD | All 4 fixed; 3 verified |
+| [AUD-010](0.2.0.md#aud-010) | [0.2.0](0.2.0.md) | 2026-11-18 | `19addd5` | HOLD | No findings |
+| [AUD-011](0.3.0.md#aud-011) | [0.3.0](0.3.0.md) | 2026-11-26 | `10d1e31` | INCOMPLETE | 20 verified, 10 fixed, 1 deferred |
+| [AUD-012](0.3.0.md#aud-012) | [0.3.0](0.3.0.md) | 2026-11-26 | `c15c964` | FAIL | 7 verified, 13 fixed |
+| [AUD-013](0.3.0.md#aud-013) | [0.3.0](0.3.0.md) | 2026-12-02 | `ab36967` | FAIL | 12 verified, 8 fixed |
+| [AUD-014](0.3.0.md#aud-014) | [0.3.0](0.3.0.md) | 2026-12-02 | `135b265` | INCOMPLETE | 1 verified |
+| [AUD-015](0.3.0.md#aud-015) | [0.3.0](0.3.0.md) | 2026-12-02 | `55e8e8e` | FAIL | 5 verified, 2 fixed |
+| [AUD-016](0.3.0.md#aud-016) | [0.3.0](0.3.0.md) | 2026-12-07 | `3d6a9c6` | FAIL | 10 verified, 2 fixed |
+| [AUD-017](0.3.0.md#aud-017) | [0.3.0](0.3.0.md) | 2026-12-08 | `dfd2bcc` | FAIL | 7 verified, 8 fixed, 3 open |
+| [AUD-018](0.3.0.md#aud-018) | [0.3.0](0.3.0.md) | 2026-12-08 | `9b7b0cf` | FAIL | 11 new, 2 carried forward, 4 release-blocking |
+| [AUD-019](0.3.0.md#aud-019) | [0.3.0](0.3.0.md) | 2026-12-08 | `a371493` | FAIL | 9 verified, 5 fixed |
+| [AUD-020](0.3.0.md#aud-020) | [0.3.0](0.3.0.md) | 2026-12-08 | `61bd8cd` | FAIL | 7 verified, 2 fixed, 2 open (BLD001 blocks release) |
+| [AUD-021](0.3.0.md#aud-021) | [0.3.0](0.3.0.md) | 2026-12-08 | `d045649` | FAIL | No findings of its own; AUD-020's taken up again |
+| [AUD-022](0.3.0.md#aud-022) | [0.3.0](0.3.0.md) | 2026-12-08 | `2996363` | FAIL | 9 low, AUD-020-BLD001 remains release-blocking |
+| [AUD-023](0.3.0.md#aud-023) | [0.3.0](0.3.0.md) | 2026-12-08 | `7ad26b8` | FAIL | 1 new medium, 5 new low. AUD-023-FUN001 and AUD-020-BLD001 block release. |
+| [AUD-024](0.3.0.md#aud-024) | [0.3.0](0.3.0.md) | 2026-12-08 | `c0c954e` | FAIL | 2 new medium, 4 new low. AUD-024-FUN001, AUD-024-FUN002 and AUD-020-BLD001 block release. |
+| [AUD-025](0.3.0.md#aud-025) | [0.3.0](0.3.0.md) | 2026-12-08 | `1c373e8` | FAIL | Ordinary V2. AUD-020-BLD001 and AUD-024-FUN001 remain release-blocking. AUD-024-FUN002 not executed. AUD-025-DOC001 is low. |
+| [AUD-026](0.3.0.md#aud-026) | [0.3.0](0.3.0.md) | 2026-12-09 | `d5300c8` | FAIL | 1 new medium, 2 new low. AUD-026-FUN001 and AUD-020-BLD001 block release. |
+| [AUD-027](0.3.0.md#aud-027) | [0.3.0](0.3.0.md) | 2026-12-09 | `23fa530` | FAIL | 2 verified, 2 fixed. AUD-020-BLD001 remains release-blocking. |
+
+A report's own verdict describes the snapshot it reviewed; each record's register gives every finding's last disposition. 0.2.0 was released from `02c903c`; 0.3.0 is not released.

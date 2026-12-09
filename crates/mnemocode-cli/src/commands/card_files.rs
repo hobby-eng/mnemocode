@@ -73,6 +73,10 @@ pub(crate) enum CardsError {
     Several(String),
     /// They hold nothing of the kind asked for, named.
     NoneOfKind(&'static str),
+    /// A picture named on its own that holds no backup or share.
+    PictureHoldsNothing,
+    /// A picture named on its own where shares are asked for that holds something else.
+    PictureHoldsNoShare,
 }
 
 impl std::fmt::Display for CardsError {
@@ -88,6 +92,14 @@ impl std::fmt::Display for CardsError {
                 f,
                 "These files hold no {kind}: give another folder, or --find another kind."
             ),
+            Self::PictureHoldsNothing => write!(
+                f,
+                "This picture holds no backup or share that MnemoCode reads: no cards, and no QR code that holds one, as a blank QR code holds nothing."
+            ),
+            Self::PictureHoldsNoShare => write!(
+                f,
+                "This picture holds no share: only shares are restored here; where it holds a backup, Decode reads it."
+            ),
         }
     }
 }
@@ -101,6 +113,8 @@ impl Refusal for CardsError {
             Self::Incomplete(_) => "cli.card-files.incomplete",
             Self::Several(_) => "cli.card-files.several",
             Self::NoneOfKind(_) => "cli.card-files.none-of-kind",
+            Self::PictureHoldsNothing => "cli.card-files.picture-holds-nothing",
+            Self::PictureHoldsNoShare => "cli.card-files.picture-holds-no-share",
         }
     }
 }
@@ -111,13 +125,33 @@ impl From<InputError> for CardsError {
     }
 }
 
-/// Takes in the file at `path`, read only where it starts as a PDF, a PNG or a JPEG.
-fn take_file(found: &mut Collector, path: &Path) -> Result<(), InputError> {
+/// Whether the file at `path` starts as a PNG or a JPEG.
+fn is_picture(path: &Path) -> bool {
+    local_resolved(path).is_ok_and(|resolved| {
+        STARTS[1..]
+            .iter()
+            .any(|start| os::file_starts_with(&resolved, start))
+    })
+}
+
+/// Takes in the file at `path`, read only where it starts as a PDF, a PNG or a JPEG. One whose start
+/// cannot be read is refused, not taken for a file of nothing: it may hold another backup, and
+/// the one left would be taken alone (AUD-026-FUN001).
+fn take_file(found: &mut Collector, path: &Path, in_folder: bool) -> Result<(), InputError> {
     let resolved = local_resolved(path)?;
-    if !STARTS
+    let longest = STARTS
         .iter()
-        .any(|start| os::file_starts_with(&resolved, start))
-    {
+        .map(|start| start.len())
+        .max()
+        .unwrap_or_default();
+    let first = os::file_start(&resolved, longest).map_err(|error| {
+        if in_folder {
+            InputError::UnreadableInFolder(path.to_path_buf())
+        } else {
+            InputError::File(error)
+        }
+    })?;
+    if !STARTS.iter().any(|start| first.starts_with(start)) {
         found.add_held(
             path.to_path_buf(),
             None,
@@ -131,57 +165,109 @@ fn take_file(found: &mut Collector, path: &Path) -> Result<(), InputError> {
 }
 
 /// The files at `path`: the file itself, or those of a folder and of every folder inside it, up to
-/// [`MOST_DEPTH`] down and [`MOST_FILES`] in all.
+/// [`MOST_DEPTH`] down and [`MOST_FILES`] files and folders each in all.
 fn files_at(path: &Path) -> Result<Vec<PathBuf>, InputError> {
+    files_within(path, MOST_FILES)
+}
+
+/// [`files_at`] with `most` files and `most` folders in all: a folder of one more is refused before
+/// any is read, as a backup beyond them would not be seen and one alone would be taken
+/// (AUD-023-FUN001, AUD-024-API002).
+fn files_within(path: &Path, most: usize) -> Result<Vec<PathBuf>, InputError> {
     let Some(folder) = local_folder(path) else {
         return Ok(vec![path.to_path_buf()]);
     };
-    let unreadable = |_| os::FileError::Unreadable("The folder");
+    // A folder of too many entries, or Ctrl+C, ends the look as itself (AUD-027-FUN002).
+    let unreadable = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::FileTooLarge => InputError::TooManyEntries(os::MOST_ENTRIES),
+        std::io::ErrorKind::Interrupted => InputError::Signal,
+        _ => InputError::File(os::FileError::Unreadable("The folder")),
+    };
     let mut files = Vec::new();
     let mut folders = vec![(folder, 0)];
+    // The folders inside the one given, as the limit is said (AUD-027-DOC001).
+    let mut met = 0;
     while let Some((folder, depth)) = folders.pop() {
-        files.extend(os::files_ending(&folder, &ENDINGS).map_err(unreadable)?);
-        if files.len() >= MOST_FILES {
-            files.truncate(MOST_FILES);
-            break;
+        let left = most - files.len();
+        files.extend(os::files_ending(&folder, &ENDINGS, left).map_err(unreadable)?);
+        if files.len() > most {
+            return Err(InputError::TooManyFiles(most));
         }
-        if depth < MOST_DEPTH {
-            for inner in os::folders_in(&folder)
-                .map_err(unreadable)?
-                .into_iter()
-                .rev()
-            {
-                folders.push((inner, depth + 1));
-            }
+        let inner = os::folders_in(&folder, most - met).map_err(unreadable)?;
+        // Folders below the deepest read are refused, as files past the most are (CORE-53 review).
+        if depth == MOST_DEPTH && !inner.is_empty() {
+            return Err(InputError::TooDeep(MOST_DEPTH));
         }
+        met += inner.len();
+        if met > most {
+            return Err(InputError::TooManyFolders(most));
+        }
+        folders.extend(inner.into_iter().rev().map(|inner| (inner, depth + 1)));
     }
     Ok(files)
 }
 
-/// One backup or set of shares found, as the list shows it.
-/// The words of the phrase whose cards were chosen, asked as the cards end with decoys.
-static CHOSEN_WORDS: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(None);
-
-/// Forgets the words said for cards read before: another attempt reads another backup.
-pub(crate) fn forget_chosen_words() {
-    *CHOSEN_WORDS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+/// What a file read for an answer was: printed cards of MnemoCode, whose last codes are decoys,
+/// with the words said for them; or another file, such as a QR code or a pattern, which holds all
+/// its codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FileRead {
+    /// Printed cards, which hold no repair words: they print the backup's codes alone, the repair
+    /// words written down apart (AUD-017-UI002).
+    pub(crate) cards: bool,
+    /// The words of the phrase whose cards were read, where the person said them there.
+    pub(crate) words: Option<usize>,
 }
 
-/// How many words the phrase has whose cards were read, where the person said it.
-pub(crate) fn chosen_words() -> Option<usize> {
-    *CHOSEN_WORDS
+/// The file read last, until the answer it was read for takes it.
+static LAST_READ: std::sync::Mutex<Option<FileRead>> = std::sync::Mutex::new(None);
+
+/// The file read last, taken: it goes with the one answer it was read for, so that no later answer
+/// is cut by the words said for it (AUD-008-FUN004). None where none was read.
+pub(crate) fn take_last_read() -> Option<FileRead> {
+    LAST_READ
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
 }
 
-/// Asks how many words the phrase of the cards of `item` has, where it is a backup's cards and no
-/// length is known yet: its last cards are decoys.
-fn ask_words_of(item: &Item, words_given: bool) -> Result<(), Ended> {
+/// `read`, with the file of cards, QR codes or patterns it read, if any; what an earlier read left
+/// is dropped first.
+pub(crate) fn reading<T, E>(
+    read: impl FnOnce() -> Result<T, E>,
+) -> Result<(T, Option<FileRead>), E> {
+    let _earlier = take_last_read();
+    let value = read()?;
+    Ok((value, take_last_read()))
+}
+
+/// Notes `read` as the file read last.
+fn noted(read: FileRead) {
+    *LAST_READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(read);
+}
+
+/// The text of `item`, taken to be read, noted with the `words` said for its cards.
+fn taken(item: &Item, words: Option<usize>) -> SecretText {
+    noted(FileRead {
+        cards: item.cards.is_some(),
+        words,
+    });
+    item.text()
+}
+
+/// How many words the phrase of the cards of `item` has, asked where it is a backup's cards and no
+/// length is known yet, as its last cards are decoys; none otherwise.
+fn ask_words_of(item: &Item, words_given: bool) -> Result<Option<usize>, Ended> {
     if item.cards.is_none() || words_given {
-        return Ok(());
+        return Ok(None);
     }
+    ask_card_words().map(Some).map_err(Ended::Stopped)
+}
+
+/// How many words the phrase of printed cards has, as their last cards are decoys; back cancels.
+pub(crate) fn ask_card_words() -> Result<usize, Stop> {
     let choices: Vec<Choice<usize>> = mnemocode::bip39::sizes::WORD_COUNTS
         .into_iter()
         .map(|words| {
@@ -195,30 +281,36 @@ fn ask_words_of(item: &Item, words_given: bool) -> Result<(), Ended> {
         lines: vec!["The last cards hold codes that belong to nothing.".to_owned()],
         more: Vec::new(),
     };
-    match ask_list(
+    ask_list(
         crate::commands::menu_entries::PHRASE_WORDS_QUESTION,
         "Words",
         &choices,
         Some(&explanation),
-    ) {
-        Ok(Some(words)) => {
-            *CHOSEN_WORDS
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(words);
-            Ok(())
-        }
-        Ok(None) => Err(Ended::Stopped(Stop::Cancelled)),
-        Err(stop) => Err(Ended::Stopped(stop)),
-    }
+    )?
+    .ok_or(Stop::Cancelled)
 }
 
 /// Everything that the files at `path` hold, each backup or set once, and how many files hold
 /// nothing MnemoCode reads.
 fn items_at(path: &Path) -> Result<(Vec<Item>, usize), InputError> {
     let root = local_folder(path).unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf());
-    let mut found = Collector::new();
+    // A file named on its own is read whatever its QR code holds, so that a refusal says what is
+    // wrong; among a folder's files only what looks like a backup counts (AUD-017-FUN001).
+    let in_folder = local_folder(path).is_some();
+    let mut found = if in_folder {
+        Collector::new()
+    } else {
+        Collector::of_one_file()
+    };
     for file in files_at(path)? {
-        take_file(&mut found, &file)?;
+        take_file(&mut found, &file, in_folder)?;
+    }
+    // Cards past the codes that are read leave a search that is not whole: nothing is chosen
+    // from it (AUD-024-FUN001).
+    if found.incomplete() {
+        return Err(InputError::TooManyCardCodes(
+            mnemocode_cards::printed::MOST_FILE_CODES,
+        ));
     }
     let other = found.other();
     Ok((found.finish(&root), other))
@@ -273,7 +365,15 @@ pub(crate) fn answered_files(path: &Path) -> Result<Option<SecretText>, InputErr
         .map_err(|error| InputError::Files(Box::new(error)))?
     {
         Some(codes) => Ok(Some(codes)),
-        None => crate::input::pattern_legend(path),
+        // A pattern holds all its codes, as a QR code does.
+        None => crate::input::pattern_legend(path).inspect(|line| {
+            if line.is_some() {
+                noted(FileRead {
+                    cards: false,
+                    words: None,
+                });
+            }
+        }),
     }
 }
 
@@ -322,6 +422,8 @@ fn read(
     words_given: bool,
 ) -> Result<Option<SecretText>, Ended> {
     let (all, other) = items_at(path)?;
+    // Whether anything was found before the kind asked for is taken out of it.
+    let held_any = !all.is_empty();
     let fits = |item: &Item| match wanted.kind() {
         None if wanted == Wanted::Shares => item.is_shares(),
         None => true,
@@ -357,6 +459,16 @@ fn read(
     }
     let complete: Vec<&Item> = items.iter().filter(|item| item.trouble.is_none()).collect();
     match (items.len(), complete.as_slice()) {
+        // A picture named on its own that holds nothing is refused here, not read as text, and one
+        // that holds a backup where shares are asked for is said so; a PDF goes on, as a pattern's
+        // legend gives its own refusal (AUD-019-FUN004).
+        (0, _) if local_folder(path).is_none() && is_picture(path) => {
+            Err(Ended::Refused(if held_any {
+                CardsError::PictureHoldsNoShare
+            } else {
+                CardsError::PictureHoldsNothing
+            }))
+        }
         (0, _) => Ok(None),
         // One of the kind asked for is taken at once; one of another kind is offered, as the list
         // below offers several, and taken only when the person chooses it.
@@ -371,9 +483,10 @@ fn read(
                     crate::terminal::notice_lines(&said, crate::terminal::NoticeKind::Info),
                     crate::terminal::Lifetime::Question,
                 );
-                ask_words_of(only, words_given)?;
+                let words = ask_words_of(only, words_given)?;
+                return Ok(Some(taken(only, words)));
             }
-            Ok(Some(only.text()))
+            Ok(Some(taken(only, None)))
         }
         (_, []) => Err(Ended::Refused(CardsError::Incomplete(
             items
@@ -423,12 +536,91 @@ fn read(
                 Some(&explanation),
             ) {
                 Ok(Some(place)) => {
-                    ask_words_of(&items[place], words_given)?;
-                    Ok(Some(items[place].text()))
+                    let words = ask_words_of(&items[place], words_given)?;
+                    Ok(Some(taken(&items[place], words)))
                 }
                 Ok(None) => Err(Ended::Stopped(Stop::Cancelled)),
                 Err(stop) => Err(Ended::Stopped(stop)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of as many files as are read is read whole; one more is refused before any file is
+    /// read, also below its first level (AUD-023-FUN001).
+    /// A file of the folder whose start cannot be read refuses the folder, as it may hold another
+    /// backup; where the account reads past permissions, as root does, it is read (AUD-026-FUN001).
+    #[cfg(unix)]
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the files of the folder it reads"
+    )]
+    fn a_file_that_cannot_be_read_refuses_the_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::os::in_temporary_folder("mnemocode-unread-", |folder| {
+            let closed = folder.join("closed.png");
+            std::fs::write(&closed, b"\x89PNG\r\n\x1a\n").unwrap();
+            std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let readable = std::fs::read(&closed).is_ok();
+            let read = items_at(folder);
+            std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(
+                matches!(read, Err(InputError::UnreadableInFolder(ref path)) if *path == closed),
+                !readable
+            );
+        })
+        .unwrap();
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the files of the folder it reads"
+    )]
+    fn a_folder_of_more_files_than_are_read_is_refused() {
+        crate::os::in_temporary_folder("mnemocode-most-files-", |folder| {
+            let inner = folder.join("inner");
+            std::fs::create_dir(&inner).unwrap();
+            for name in [
+                folder.join("a.png"),
+                folder.join("b.pdf"),
+                inner.join("c.jpg"),
+            ] {
+                std::fs::write(name, b"").unwrap();
+            }
+            assert_eq!(files_within(folder, 3).unwrap().len(), 3);
+            assert!(matches!(
+                files_within(folder, 2),
+                Err(InputError::TooManyFiles(2))
+            ));
+            // Folders as deep as are read pass; one level more is refused.
+            let mut deepest = folder.join("deep");
+            for _ in 0..=MOST_DEPTH {
+                deepest = deepest.join("in");
+            }
+            std::fs::create_dir_all(&deepest).unwrap();
+            assert!(matches!(
+                files_within(&folder.join("deep"), 9),
+                Err(InputError::TooDeep(MOST_DEPTH))
+            ));
+            assert!(files_within(&folder.join("deep").join("in"), 9).is_ok());
+            // Folders past the most are refused, as files are (AUD-024-API002).
+            let wide = folder.join("wide");
+            for name in ["a", "b", "c"] {
+                std::fs::create_dir_all(wide.join(name)).unwrap();
+            }
+            // The folders inside it count, the one given not (AUD-027-DOC001).
+            assert!(files_within(&wide, 3).is_ok());
+            assert!(matches!(
+                files_within(&wide, 2),
+                Err(InputError::TooManyFolders(2))
+            ));
+        })
+        .unwrap();
     }
 }

@@ -336,9 +336,7 @@ pub(crate) fn ask_new_backup(way: Way, finish: &mut Finish<'_>) -> Result<bool, 
             }
             3 => answered(ask_heir_sheet()?.map(|size| heir_size = size)),
             // Where it is saved, the last of the settings.
-            4 => answered(
-                saved_where(way, mode.get(), &own, set, repair.get())?.map(|saved| run = saved),
-            ),
+            4 => answered(saved_where(way, mode.get(), &own, set)?.map(|saved| run = saved)),
             // The files the answers above ask for, named in the same folder.
             5 => {
                 let (asked, step) = named_file(|| heir_sheet_files(heir_size))?;
@@ -371,11 +369,10 @@ fn saved_where(
     mode: Mode,
     own: &[String],
     set: Option<ShareSetChoice>,
-    repair: bool,
 ) -> Result<Option<Vec<String>>, Stop> {
-    let no_cards = repair.then_some(NOT_WITH_REPAIR);
+    // Cards print the backup's own codes, without its repair words (owner, 2026-12-09).
     Ok(match (set, way) {
-        (None, _) => ask_copy_destination(&way.places(), no_cards)?.map(|saved| {
+        (None, _) => ask_copy_destination(&way.places(), None)?.map(|saved| {
             let mut run = way.command(mode);
             run.extend(own.iter().cloned());
             run.extend(saved);

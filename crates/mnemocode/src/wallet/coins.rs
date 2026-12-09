@@ -638,7 +638,7 @@ impl Coin {
             Reader::CashAddr { versions } => {
                 let legacy = checked_data(text, Alphabet::Bitcoin);
                 if text.starts_with('1') || legacy.is_some() {
-                    if legacy.as_deref().and_then(<[u8]>::first) == Some(&P2SH_VERSION) {
+                    if legacy.as_ref().and_then(|data| data.first()) == Some(&P2SH_VERSION) {
                         return Err(CoinError::NotSingleKey(self.single_key_forms()));
                     }
                     return self.read_base58(text, versions, Alphabet::Bitcoin);
@@ -795,9 +795,9 @@ impl Coin {
             return Err(CoinError::NotHexAccount);
         }
         let lower = digits.to_ascii_lowercase();
-        let account: Vec<u8> = (0..HASH160_BYTES)
-            .map(|at| u8::from_str_radix(&lower[2 * at..2 * at + 2], 16).unwrap_or(0))
-            .collect();
+        let account: [u8; HASH160_BYTES] = std::array::from_fn(|at| {
+            u8::from_str_radix(&lower[2 * at..2 * at + 2], 16).unwrap_or(0)
+        });
         let checksummed = encodings::eip55(&account);
         let small = digits.bytes().any(|byte| matches!(byte, b'a'..=b'f'));
         let capital = digits.bytes().any(|byte| matches!(byte, b'A'..=b'F'));
@@ -806,7 +806,7 @@ impl Coin {
         }
         Ok(self.address(
             AddressType::Keccak,
-            account,
+            account.to_vec(),
             format!("0x{checksummed}"),
             false,
         ))

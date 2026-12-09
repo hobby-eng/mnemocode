@@ -7,6 +7,7 @@ Start with the [README](../README.md) to choose a task. Its sections follow the 
 | Guide                                            | What it covers                                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | [Command-line reference](CLI.md)                 | Download verification, paired command examples, input/output rules and options                             |
+| [Command reference](CLI_REFERENCE.md)            | Every command and option in short, as the program's help gives them                                        |
 | [A guide for heirs](HEIRS.md)                    | Restoring an inherited backup and recognizing common recovery problems                                     |
 | [QR codes with hidden records](HIDDEN_QR.md)     | A contact QR that also holds backup codes; readers, limits and the format                                  |
 | [Shamir shares](SSKR.md)                         | Creating, storing, restoring and repairing shares; share transport details                                 |
@@ -20,6 +21,7 @@ Start with the [README](../README.md) to choose a task. Its sections follow the 
 | Guide                                               | What it covers                                                                        |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [Using the Rust library](LIBRARY.md)                | Rust examples, WebAssembly modules, ownership and host contracts                      |
+| [WebAssembly API reference](WASM_API.md)            | Every function and class of the browser files, by module                              |
 | [Source layout](ARCHITECTURE.md)                    | Module responsibilities, entry points, dependency boundaries and build tools          |
 | [Candidate lists](CANDIDATES.md)                    | MNCL bytes, candidate ordering, encryption parameters and limits                      |
 | [Seedshift construction](SEEDSHIFT_CONSTRUCTION.md) | The checksum-valid transformation and its reversibility proof                         |
@@ -29,7 +31,7 @@ Start with the [README](../README.md) to choose a task. Its sections follow the 
 
 | Guide                                            | What it covers                                                  |
 | ------------------------------------------------ | --------------------------------------------------------------- |
-| [Roadmap](ROADMAP.md)                            | Browser integration, search improvements and mobile plans       |
+| [Roadmap](ROADMAP.md)                            | Browser integration, repair words, searches and mobile plans    |
 | [Releasing](RELEASING.md)                        | Maintainer checks, signed tags, draft signing and publication   |
 | [Design and decisions](design/README.md)         | Architecture, platform protections, crate choices and decisions |
 | [Audit index](audits/README.md)                  | Reports and their original scope, source identities and limits  |

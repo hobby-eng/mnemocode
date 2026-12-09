@@ -170,8 +170,8 @@ fn spaces_from(readings: Vec<MarkedReading>) -> Vec<Rc<ReadingSpace>> {
 /// The shares' partly read Unicode codes to try word by word, by share and place: the codes that
 /// reach the metadata first, then those with the fewest words, within [`CODE_TRIALS`] combinations;
 /// none when no code is read in part or nothing can shorten a search of `before` combinations.
-fn codes_to_try(spaces_of: &[Vec<Rc<ReadingSpace>>], before: f64) -> Option<Vec<(usize, usize)>> {
-    if before <= 1.0 {
+fn codes_to_try(spaces_of: &[Vec<Rc<ReadingSpace>>], before: u128) -> Option<Vec<(usize, usize)>> {
+    if before <= 1 {
         return None;
     }
     let mut units: Vec<(bool, usize, usize, usize)> = Vec::new();
@@ -237,13 +237,13 @@ enum Stage {
     Expanding {
         chosen: Vec<(usize, usize)>,
         expanded: Vec<Vec<Rc<ReadingSpace>>>,
-        before: f64,
+        before: u128,
         kept: Kept,
     },
     /// Solving those readings, to better what is `kept`.
     Refining {
         walk: Box<ReadingsWalk>,
-        before: f64,
+        before: u128,
         kept: Kept,
     },
     /// Finding what would help, a share at a time.
@@ -384,13 +384,13 @@ impl JointAssessor {
         if let Some(reason) = solved.refused {
             // The digits read of partly read codes may tell what the codes unknown as a whole
             // cannot.
-            return match codes_to_try(&self.spaces_of, f64::INFINITY) {
+            return match codes_to_try(&self.spaces_of, u128::MAX) {
                 Some(chosen) => {
                     self.shares = shares;
                     Stage::Expanding {
                         chosen,
                         expanded: Vec::new(),
-                        before: f64::INFINITY,
+                        before: u128::MAX,
                         kept: Kept::Refused(reason),
                     }
                 }
@@ -406,6 +406,15 @@ impl JointAssessor {
             ));
         }
         if solved.ways.branches.is_empty() {
+            if solved.ways.no_digest {
+                return Stage::Ended(refusal(
+                    shares,
+                    Verdict::NoFit(NoFitKind::NoDigest),
+                    "Each share of this set restores it alone, so the set keeps no digest to check a joint repair by: a share written again is repaired alone, by its own checksum, or read its marked elements again from the written share."
+                        .to_owned(),
+                    None,
+                ));
+            }
             if !solved.ways.needs_more {
                 return Stage::Ended(refusal(
                     shares,
@@ -440,7 +449,7 @@ impl JointAssessor {
         &mut self,
         chosen: Vec<(usize, usize)>,
         mut expanded: Vec<Vec<Rc<ReadingSpace>>>,
-        before: f64,
+        before: u128,
         kept: Kept,
     ) -> Stage {
         let share = expanded.len();
@@ -505,7 +514,7 @@ impl JointAssessor {
     }
 
     /// What trying partly read codes word by word gives, better than what is `kept` or not.
-    fn after_refining(&mut self, solved: Solved, before: f64, kept: Kept) -> Stage {
+    fn after_refining(&mut self, solved: Solved, before: u128, kept: Kept) -> Stage {
         let shorter = solved.refused.is_none()
             && !solved.ways.branches.is_empty()
             && combinations_of(&solved.ways.branches) < before;

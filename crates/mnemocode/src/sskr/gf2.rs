@@ -4,17 +4,26 @@
 
 use std::fmt;
 
+use zeroize::Zeroize;
+
 /// The bits of one word of a vector.
 const WORD_BITS: usize = 64;
 
 /// A bit vector of any length, bit i its coordinate i; part of a share's secret where it holds
-/// unit values, so its `Debug` shows nothing and the zeroing allocator wipes its words when freed.
+/// unit values, so its `Debug` shows nothing and its words are wiped when it is dropped or grows
+/// (AUD-020-SEC001).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Bits(Vec<u64>);
 
 impl fmt::Debug for Bits {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         crate::secret::redacted(f, "bits")
+    }
+}
+
+impl Drop for Bits {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 
@@ -66,20 +75,31 @@ impl Bits {
             .is_some_and(|word| word >> (bit % WORD_BITS) & 1 == 1)
     }
 
+    /// Makes room for `words` words, the new ones zero: into a larger buffer, the old one wiped.
+    fn grow(&mut self, words: usize) {
+        if self.0.len() >= words {
+            return;
+        }
+        // Moved only when its room is short, into twice as much, so that growing a word at a time
+        // stays linear.
+        if self.0.capacity() < words {
+            let mut larger = Vec::with_capacity(words.max(self.0.capacity() * 2));
+            larger.extend_from_slice(&self.0);
+            std::mem::replace(&mut self.0, larger).zeroize();
+        }
+        self.0.resize(words, 0);
+    }
+
     /// Sets bit `bit`.
     pub(crate) fn set(&mut self, bit: usize) {
         let word = bit / WORD_BITS;
-        if self.0.len() <= word {
-            self.0.resize(word + 1, 0);
-        }
+        self.grow(word + 1);
         self.0[word] |= 1 << (bit % WORD_BITS);
     }
 
     /// Flips every bit that `other` sets.
     pub(crate) fn xor_assign(&mut self, other: &Self) {
-        if self.0.len() < other.0.len() {
-            self.0.resize(other.0.len(), 0);
-        }
+        self.grow(other.0.len());
         for (word, &flip) in self.0.iter_mut().zip(&other.0) {
             *word ^= flip;
         }
@@ -124,9 +144,7 @@ impl Bits {
     /// Bits set in either.
     pub(crate) fn or(&self, other: &Self) -> Self {
         let mut either = self.clone();
-        if either.0.len() < other.0.len() {
-            either.0.resize(other.0.len(), 0);
-        }
+        either.grow(other.0.len());
         for (word, &more) in either.0.iter_mut().zip(&other.0) {
             *word |= more;
         }
@@ -260,6 +278,14 @@ pub(crate) fn bit_fields(fields: &[(u64, usize)]) -> Bits {
     packed
 }
 
+/// [`bit_fields`] of fields that tell of a secret, their values wiped once packed
+/// (AUD-020-SEC001).
+pub(crate) fn bit_fields_wiped(mut fields: Vec<(u64, usize)>) -> Bits {
+    let packed = bit_fields(&fields);
+    fields.iter_mut().for_each(|(value, _)| value.zeroize());
+    packed
+}
+
 /// The `count` unit vectors, bit i alone in the i-th.
 pub(crate) fn unit_vectors(count: usize) -> Vec<Bits> {
     (0..count).map(Bits::unit).collect()
@@ -283,6 +309,18 @@ pub(crate) fn linearize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A vector grown a bit at a time keeps a room of at most twice its words (CORE-53 review).
+    #[test]
+    fn growing_a_word_at_a_time_stays_linear() {
+        let mut bits = Bits::zero();
+        for bit in 0..64 * 64 {
+            bits.set(bit);
+        }
+        assert_eq!(bits.0.len(), 64);
+        assert!(bits.0.capacity() <= 128, "{}", bits.0.capacity());
+        assert_eq!(bits.top_bit(), Some(64 * 64 - 1));
+    }
 
     #[test]
     fn bits_move_and_combine() {

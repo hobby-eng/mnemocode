@@ -112,6 +112,13 @@ pub(crate) enum GivenError {
     RepairConflict(Option<usize>),
     /// Codes too few or too many for repair words: how many there are.
     RepairCount(usize),
+    /// Codes that hold another phrase than --words says before the repair words: the words given,
+    /// the words held, and the repair words --repair names, either of which may be wrong.
+    RepairWords {
+        given: usize,
+        held: usize,
+        repair: usize,
+    },
 }
 
 impl fmt::Display for GivenError {
@@ -164,6 +171,14 @@ impl fmt::Display for GivenError {
                 f,
                 "These are {count} codes, which no seed phrase and these repair words make; mark an unreadable code with ? in its place."
             ),
+            Self::RepairWords {
+                given,
+                held,
+                repair,
+            } => write!(
+                f,
+                "These codes hold {held} words before {repair} repair words, not the {given} words given."
+            ),
         }
     }
 }
@@ -187,6 +202,7 @@ impl Refusal for GivenError {
             Self::Repair => "cli.input.repair-count",
             Self::RepairConflict(_) => "cli.input.repair-conflict",
             Self::RepairCount(_) => "cli.input.repair-codes",
+            Self::RepairWords { .. } => "cli.input.repair-words-differ",
         }
     }
 }
@@ -265,11 +281,11 @@ pub(crate) fn transform_mode(parsed: &Parsed, recorded: Option<Mode>) -> Result<
 }
 
 /// The words of the seed phrase that --words gives: of codes from printed cards, which end with
-/// decoys, only those of so many words from the start are read.
+/// decoys, only those of so many words from the start are read. Cards chosen among the files found
+/// have their words asked there, and kept with what was read (card_files::FileRead).
 pub(crate) fn phrase_words(parsed: &Parsed) -> Result<Option<usize>, Stop> {
-    // Cards chosen among the files found have their words asked there.
     if value(parsed, "words").is_none() {
-        return Ok(super::card_files::chosen_words());
+        return Ok(None);
     }
     let words = integer_option(parsed, "words", WORD_COUNT_RANGE, None, None)? as usize;
     if !WORD_COUNTS.contains(&words) {
@@ -363,12 +379,12 @@ pub(crate) fn backup_from_options(
     seedshift_only: bool,
     mode_known: impl FnOnce(Mode) -> Result<(), Stop>,
 ) -> Result<Backup, Stop> {
-    let text = encoded_input(parsed)?;
+    let (text, file) = super::card_files::reading(|| encoded_input(parsed))?;
     // A set of shares, from a text, a folder or a pattern's PDF, is refused as one share is.
     if BackupReading::share_kind(text.as_str())? == Some(ShareKind::Share) {
         return Err(ReadingError::Share(SHARE_READER.to_owned()).into());
     }
-    let words = phrase_words(parsed)?;
+    let words = phrase_words(parsed)?.or(file.and_then(|read| read.words));
     let repair = repair_option(parsed)?;
     let reading = BackupReading::of(
         text.as_str(),
@@ -448,7 +464,8 @@ fn repaired(
 
 /// The layout of the codes `text` in `form` that end with the `redundancy` repair words --repair
 /// names: exactly the words, --words where it is given, and the repair words; refused where their
-/// count fits no phrase. The command line and the private screen read --repair alike.
+/// count fits no phrase or holds another than --words. The command line and the private screen read
+/// --repair alike.
 pub(crate) fn layout_given(
     text: &str,
     form: Form,
@@ -456,7 +473,17 @@ pub(crate) fn layout_given(
     redundancy: Redundancy,
 ) -> Result<Layout, Stop> {
     let places = form.places(text)?.len();
-    let words = words.unwrap_or_else(|| places.saturating_sub(redundancy.words()));
+    let held = places.saturating_sub(redundancy.words());
+    if let Some(given) = words.filter(|given| *given != held && WORD_COUNTS.contains(&held)) {
+        let repair = redundancy.words();
+        return Err(GivenError::RepairWords {
+            given,
+            held,
+            repair,
+        }
+        .into());
+    }
+    let words = words.unwrap_or(held);
     let layout = Layout { words, redundancy };
     if !WORD_COUNTS.contains(&words) || places != layout.codes() {
         return Err(GivenError::RepairCount(places).into());

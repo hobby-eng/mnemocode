@@ -222,7 +222,7 @@ fn in_any_of(path: &Path, folders: &[PathBuf]) -> bool {
 
 /// Where `path` really lies: its nearest folder that exists, resolved, and the rest of it after.
 fn real_location(path: &Path) -> Option<PathBuf> {
-    let full = std::path::absolute(path).ok()?;
+    let full = win32_names(&std::path::absolute(path).ok()?);
     full.ancestors().find_map(|folder| {
         let real = std::fs::canonicalize(folder).ok()?;
         let rest = full.strip_prefix(folder).ok()?;
@@ -233,6 +233,40 @@ fn real_location(path: &Path) -> Option<PathBuf> {
             real.join(rest)
         })
     })
+}
+
+/// `full` with each name as Windows takes it in a path that is not verbatim: without the periods
+/// and spaces at its end, so that "Startup." and "Startup " name "Startup", even before it exists.
+/// A verbatim path (`\\?\`) keeps its names as written, as Windows does.
+fn win32_names(full: &Path) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::Component;
+    let verbatim = match full.components().next() {
+        Some(Component::Prefix(prefix)) => prefix.kind().is_verbatim(),
+        _ => false,
+    };
+    if verbatim {
+        return full.to_path_buf();
+    }
+    let mut names = PathBuf::new();
+    for component in full.components() {
+        let Component::Normal(name) = component else {
+            names.push(component);
+            continue;
+        };
+        let mut wide: Vec<u16> = name.encode_wide().collect();
+        while wide
+            .last()
+            .is_some_and(|&unit| unit == u16::from(b'.') || unit == u16::from(b' '))
+        {
+            wide.pop();
+        }
+        // A name of periods and spaces alone is none at all.
+        if !wide.is_empty() {
+            names.push(std::ffi::OsString::from_wide(&wide));
+        }
+    }
+    names
 }
 
 /// Whether `name` is a name Windows gives to a device, with or without an extension: CON, PRN,
@@ -258,9 +292,116 @@ fn device_name(name: &OsStr) -> bool {
         || numbered("LPT")
 }
 
+/// The volume serial number and the 128-bit identifier of what `handle` holds (`FILE_ID_INFO`),
+/// as secret-protection-core tells its folders: no file made at its name since has them, as its
+/// creation time may (NTFS keeps that of a file removed for one made at its name soon after). None
+/// where the file system gives none: its cleanup then leaves it and names it (AUD-017-SEC006).
+pub(super) fn file_id(handle: std::os::windows::io::BorrowedHandle<'_>) -> Option<(u64, u128)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
+    };
+    let size = u32::try_from(size_of::<FILE_ID_INFO>()).ok()?;
+    // SAFETY: an all-zero FILE_ID_INFO is valid; the call fills it.
+    let mut information: FILE_ID_INFO = unsafe { std::mem::zeroed() };
+    // SAFETY: a live handle and a struct of the size given, which lives for the call.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            handle.as_raw_handle(),
+            FileIdInfo,
+            (&raw mut information).cast(),
+            size,
+        )
+    };
+    // Some file systems give every file the identifier 0, which tells none from another.
+    let id = u128::from_le_bytes(information.FileId.Identifier);
+    (read != 0 && id != 0).then_some((information.VolumeSerialNumber, id))
+}
+
+/// Marks the file `handle` holds to be removed as its last handle closes: that file, whatever name
+/// it has now, never another that a program put at its name since, as a removal by name could
+/// (AUD-017-SEC006). The handle needs the DELETE right.
+pub(super) fn remove_on_close(handle: std::os::windows::io::BorrowedHandle<'_>) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+    let size = u32::try_from(size_of::<FILE_DISPOSITION_INFO>()).map_err(io::Error::other)?;
+    // SAFETY: a live handle and a struct of the size given, which lives for the call.
+    let set = unsafe {
+        SetFileInformationByHandle(
+            handle.as_raw_handle(),
+            FileDispositionInfo,
+            (&raw const disposition).cast(),
+            size,
+        )
+    };
+    if set == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Whether the primary token of this process reads back at low integrity or below; none where it
+/// cannot be read. secret-protection-core confirms low integrity for the whole process only where
+/// it can also read every thread's token, which it cannot always do; this is the process's own
+/// token, which a thread runs with unless it impersonates another, and MnemoCode's threads
+/// impersonate none (AUD-017-SEC003).
+pub(super) fn primary_is_low() -> Option<bool> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Security::{
+        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
+        TOKEN_QUERY, TokenIntegrityLevel,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    /// SECURITY_MANDATORY_LOW_RID.
+    const LOW_RID: u32 = 0x1000;
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: the pseudo handle of this process needs no closing; the call writes one handle.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
+        return None;
+    }
+    // SAFETY: a handle the call opened, owned here and closed once when dropped.
+    let token = unsafe { OwnedHandle::from_raw_handle(token.cast()) };
+    // A TOKEN_MANDATORY_LABEL and the SID it points to, well within 128 bytes, aligned for it.
+    let mut buffer = [0_u64; 16];
+    let size = u32::try_from(size_of_val(&buffer)).ok()?;
+    let mut length = 0_u32;
+    // SAFETY: the call writes at most `size` bytes into the buffer, and the length it needed.
+    let read = unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenIntegrityLevel,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut length,
+        )
+    };
+    if read == 0 {
+        return None;
+    }
+    // SAFETY: the call filled a TOKEN_MANDATORY_LABEL at the buffer's start, whose SID lies in
+    // the buffer too; its last sub-authority is the level.
+    let rid = unsafe {
+        let label = &*buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>();
+        let sid = label.Label.Sid;
+        let last = u32::from(*GetSidSubAuthorityCount(sid)).checked_sub(1)?;
+        *GetSidSubAuthority(sid, last)
+    };
+    Some(rid <= LOW_RID)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The process token's level reads back, whatever it is: the secret path holds the process to it
+    /// where secret-protection-core cannot confirm low integrity for every thread (AUD-017-SEC003).
+    #[test]
+    fn the_process_token_level_reads_back() {
+        assert!(primary_is_low().is_some());
+    }
 
     #[test]
     fn a_worker_names_only_paths_on_local_drives() {
@@ -308,11 +449,33 @@ mod tests {
             &root.join("Startup-old").join("a.pdf"),
             &folders
         ));
-        // A Startup folder that does not exist counts where it would be made.
+        // A name with periods or spaces at its end is the name without them (AUD-013-SEC005).
+        for alias in ["Startup.", "Startup ", "Startup. .", "STARTUP.."] {
+            assert!(
+                in_any_of(&root.join(alias).join("a.pdf"), &folders),
+                "{alias}"
+            );
+        }
+        // A Startup folder that does not exist counts where it would be made, under any alias.
         let missing = root.join("Other").join("Startup");
         let folders = std::slice::from_ref(&missing);
         assert!(in_any_of(&missing, folders));
         assert!(in_any_of(&missing.join("a.pdf"), folders));
+        for alias in ["Startup.", "Startup ", "startup.", "Startup.."] {
+            let other = root.join("Other");
+            assert!(
+                in_any_of(&other.join(alias).join("a.pdf"), folders),
+                "{alias}"
+            );
+            assert!(
+                in_any_of(&other.join("..").join("Other").join(alias), folders),
+                "{alias}"
+            );
+        }
+        assert!(!in_any_of(
+            &root.join("Other").join("Startups").join("a.pdf"),
+            folders
+        ));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

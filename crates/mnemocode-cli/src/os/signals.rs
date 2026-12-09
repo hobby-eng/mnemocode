@@ -132,14 +132,26 @@ pub(crate) fn mark_private_screen(stream: Stream, shown: bool) {
 }
 
 /// Clears and leaves each private screen still marked, once, with one write each and neither a
-/// lock nor an allocation, so that a signal handler or a panic hook may call it.
-pub(crate) fn leave_private_screen_now() {
+/// lock nor an allocation, so that a signal handler or a panic hook may call it; whether the
+/// terminal took every leave whole.
+pub(crate) fn leave_private_screen_now() -> bool {
     let shown = PRIVATE_SCREEN.swap(0, Ordering::SeqCst);
+    let mut left = true;
     for stream in [Stream::Error, Stream::Output] {
         if shown & stream_bit(stream) != 0 {
-            system::write_once(stream, LEAVE_NOW);
+            left &= system::write_once(stream, LEAVE_NOW);
         }
     }
+    left
+}
+
+/// The command's last try at a private screen still marked, as [`leave_private_screen_now`]:
+/// whether the terminal took it. The tests' builds take it as refused at "again".
+pub(crate) fn leave_private_screen_at_end() -> bool {
+    if switch_refused_in_tests("again") {
+        return PRIVATE_SCREEN.swap(0, Ordering::SeqCst) == 0;
+    }
+    leave_private_screen_now()
 }
 
 /// Where a panic aborts, nothing is dropped: a panic hook leaves the private screen before the
@@ -152,7 +164,7 @@ pub(crate) fn leave_screen_on_panic() {
     }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        leave_private_screen_now();
+        let _left = leave_private_screen_now();
         system::give_back_console();
         previous(info);
     }));
@@ -301,7 +313,7 @@ mod system {
     /// and puts the terminal back. It is taken off as it runs and raises the signal again, which
     /// then ends the process by its default as soon as the handler returns, whoever sent it.
     extern "C" fn on_abort(number: libc::c_int) {
-        leave_private_screen_now();
+        let _left = leave_private_screen_now();
         secret_protection_core::restore_terminal_on_signal();
         // The command loses this process as it would lose its terminal: it ends too, and puts back
         // the modes it found, with the echo that this process turned off; the echo comes back
@@ -320,13 +332,15 @@ mod system {
     pub(super) const fn give_back_console() {}
 
     /// One write of `bytes` to `stream`, safe in a signal handler; what it does not take is lost.
-    pub(super) fn write_once(stream: Stream, bytes: &[u8]) {
+    /// Whether it took them whole.
+    pub(super) fn write_once(stream: Stream, bytes: &[u8]) -> bool {
         let descriptor = match stream {
             Stream::Output => libc::STDOUT_FILENO,
             Stream::Input | Stream::Error => libc::STDERR_FILENO,
         };
         // SAFETY: write reads at most `bytes.len()` bytes of the slice, which lives for the call.
-        let _written = unsafe { libc::write(descriptor, bytes.as_ptr().cast(), bytes.len()) };
+        let written = unsafe { libc::write(descriptor, bytes.as_ptr().cast(), bytes.len()) };
+        usize::try_from(written).is_ok_and(|written| written == bytes.len())
     }
 
     /// Sets `handler` for `signal` without SA_RESTART; whether it reads back as set.
@@ -354,17 +368,48 @@ mod system {
         on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t
     }
 
-    /// The handlers of SIGINT, SIGQUIT, SIGTERM and SIGHUP; whether all read back. SIGABRT's too,
-    /// once, which only cleans up and does not count.
+    /// The handlers of SIGINT, SIGQUIT, SIGTERM and SIGHUP, and SIGABRT's, once, which only cleans
+    /// up; whether all read back.
     pub(super) fn handle_signals() -> bool {
         let on_abort = on_abort as extern "C" fn(libc::c_int) as libc::sighandler_t;
-        install_with(libc::SIGABRT, on_abort, libc::SA_RESETHAND);
-        [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGHUP]
+        let abort = !super::refused_in_tests("SIGABRT")
+            && install_with(libc::SIGABRT, on_abort, libc::SA_RESETHAND);
+        let ending = [
+            (libc::SIGINT, "SIGINT"),
+            (libc::SIGQUIT, "SIGQUIT"),
+            (libc::SIGTERM, "SIGTERM"),
+            (libc::SIGHUP, "SIGHUP"),
+        ];
+        // Every handler is installed, whether or not an earlier one was refused.
+        let refused = ending
             .into_iter()
-            // Every handler is installed, whether or not an earlier one was refused.
-            .filter(|&signal| !install(signal, handler()))
-            .count()
-            == 0
+            .filter(|&(signal, name)| super::refused_in_tests(name) || !install(signal, handler()))
+            .count();
+        let [interrupt, quit, terminate, hangup] = ending.map(|(signal, _)| signal);
+        let delivered = !super::refused_in_tests("delivery")
+            && deliver(&[libc::SIGABRT, interrupt, quit, terminate, hangup]);
+        abort && refused == 0 && delivered
+    }
+
+    /// Unblocks `signals` for this thread, whose mask the threads it starts take, as a launcher may
+    /// have left them blocked and a blocked signal reaches no handler (AUD-017-SEC002); whether
+    /// none reads back as blocked.
+    pub(super) fn deliver(signals: &[libc::c_int]) -> bool {
+        // SAFETY: a zeroed sigset_t is valid storage for sigemptyset, which fills it, and for
+        // pthread_sigmask, which reads the first set and writes the second during the call only.
+        unsafe {
+            let mut wanted: libc::sigset_t = std::mem::zeroed();
+            let mut now: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&raw mut wanted);
+            for &signal in signals {
+                libc::sigaddset(&raw mut wanted, signal);
+            }
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &raw const wanted, std::ptr::null_mut()) == 0
+                && libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &raw mut now) == 0
+                && signals
+                    .iter()
+                    .all(|&signal| libc::sigismember(&raw const now, signal) == 0)
+        }
     }
 
     /// Gives SIGTSTP its default, or the handler that raw mode needs: nothing but raw mode has a
@@ -403,9 +448,10 @@ mod system {
     use windows_sys::Win32::System::Threading::Sleep;
     use windows_sys::core::BOOL;
 
-    /// Writes `bytes` to `stream`, from the panic hook: Windows's abort runs no handler.
-    pub(super) fn write_once(stream: Stream, bytes: &[u8]) {
-        let _ignored = crate::os::console::system::write_all(stream, bytes);
+    /// Writes `bytes` to `stream`, from the panic hook: Windows's abort runs no handler. Whether it
+    /// took them whole.
+    pub(super) fn write_once(stream: Stream, bytes: &[u8]) -> bool {
+        crate::os::console::system::write_all(stream, bytes).is_ok()
     }
 
     /// Gives the console its code pages and modes back, from the panic hook: with atomics only, so
@@ -444,8 +490,17 @@ mod system {
 
     /// The console handler; whether Windows took it.
     pub(super) fn handle_signals() -> bool {
+        if super::refused_in_tests("console") {
+            return false;
+        }
         // SAFETY: the handler is a function of the program that lives for its whole run.
-        unsafe { SetConsoleCtrlHandler(Some(on_event), 1) != 0 }
+        let installed = unsafe { SetConsoleCtrlHandler(Some(on_event), 1) != 0 };
+        // Ctrl+C reaches the handler again where the launcher left it off, as a process started in
+        // a new group has it (AUD-017-SEC002).
+        // SAFETY: no handler: the call only sets whether Ctrl+C is processed.
+        let delivered =
+            !super::refused_in_tests("delivery") && unsafe { SetConsoleCtrlHandler(None, 0) != 0 };
+        installed && delivered
     }
 
     /// Nothing: the console's events reach every process attached to it.
@@ -462,6 +517,26 @@ mod system {
 /// handlers take the signals.
 pub(crate) fn handle_signals() -> bool {
     remote() || system::handle_signals()
+}
+
+/// Aborts where the tests' builds are asked to at the step `point` ("enter", "leave") of the
+/// private screen (`MNEMOCODE_TEST_ABORT_AT`): an abort between its mark and its write.
+pub(crate) fn abort_in_tests(point: &str) {
+    if cfg!(debug_assertions) {
+        super::env::abort_if_asked(point);
+    }
+}
+
+/// Whether the tests' builds are asked to take the private screen's switch at `point` ("enter",
+/// "leave") as refused by the terminal (`MNEMOCODE_TEST_REFUSE_SWITCH`).
+pub(crate) fn switch_refused_in_tests(point: &str) -> bool {
+    cfg!(debug_assertions) && super::env::test_refused_switch(point)
+}
+
+/// Whether the tests' builds are asked to take the handler `name` ("SIGINT", "console") as
+/// refused, as a launcher's policy could refuse it (`MNEMOCODE_TEST_REFUSE_HANDLER`).
+fn refused_in_tests(name: &str) -> bool {
+    cfg!(debug_assertions) && super::env::test_refused_handler(name)
 }
 
 /// Gives SIGTSTP its default, or, while raw mode is on, the handler.
@@ -508,5 +583,40 @@ mod tests {
         ] {
             assert_eq!(Signal::of_index(signal.index()), Some(signal));
         }
+    }
+
+    /// Signals a launcher left blocked are unblocked and read back so, on a thread of the test's
+    /// own, whose mask no other test shares (AUD-017-SEC002).
+    #[cfg(unix)]
+    #[test]
+    fn signals_left_blocked_are_delivered_again() {
+        #![expect(
+            clippy::disallowed_methods,
+            reason = "a thread of the test's own, so that the mask it changes is no other test's"
+        )]
+        let seen = std::thread::spawn(|| {
+            let signals = [libc::SIGHUP, libc::SIGINT];
+            // SAFETY: as in deliver: zeroed sets filled by sigemptyset, read by the calls only.
+            let blocked = || unsafe {
+                let mut now: libc::sigset_t = std::mem::zeroed();
+                libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &raw mut now);
+                signals.map(|signal| libc::sigismember(&raw const now, signal) == 1)
+            };
+            // SAFETY: as above.
+            unsafe {
+                let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&raw mut set);
+                for signal in signals {
+                    libc::sigaddset(&raw mut set, signal);
+                }
+                libc::pthread_sigmask(libc::SIG_BLOCK, &raw const set, std::ptr::null_mut());
+            }
+            let left = blocked();
+            let delivered = system::deliver(&signals);
+            (left, delivered, blocked())
+        })
+        .join()
+        .unwrap();
+        assert_eq!(seen, ([true, true], true, [false, false]));
     }
 }

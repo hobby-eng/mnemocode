@@ -6,7 +6,10 @@
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
 
+mod common;
+
 use bech32::{Bech32, Hrp};
+use common::CountingRandom;
 use mnemocode::candidates::admission::{FileRefusal, Lock, check_lock, lock};
 use mnemocode::candidates::age::{
     EncryptionError, Identity, Opener, Recipient, To, decrypt, encrypt,
@@ -35,19 +38,6 @@ fn file(vectors: &Value, group: &str, name: &str) -> Vec<u8> {
         .find(|case| case["name"] == name)
         .unwrap();
     bytes_of_hex(found["file"].as_str().unwrap()).unwrap()
-}
-
-/// A source that counts up from its seed, for the tests: never a source of real keys.
-struct CountingRandom(u8);
-
-impl Random for CountingRandom {
-    fn fill(&mut self, bytes: &mut [u8]) -> Result<(), RandomError> {
-        for byte in bytes {
-            self.0 = self.0.wrapping_add(1);
-            *byte = self.0;
-        }
-        Ok(())
-    }
 }
 
 /// Where the payload of `file` starts: after the line of its MAC.

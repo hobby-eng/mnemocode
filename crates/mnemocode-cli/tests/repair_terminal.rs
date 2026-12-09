@@ -106,3 +106,47 @@ fn a_repair_count_it_does_not_take_is_refused_at_once() {
     assert_ne!(status, 0, "{written}");
     assert!(!written.contains(QUESTION), "{written}");
 }
+
+/// Printed cards end with decoys and hold no repair words, which Encode refuses beside them: a
+/// PDF of a 12-word phrase's cards, its decoys included, is read without the question of repair
+/// words, whatever their count would allow (AUD-017-UI002).
+#[test]
+fn printed_cards_are_read_without_asking_for_repair_words() {
+    let dir = common::folder("repair-terminal-cards");
+    common::saved(
+        &dir,
+        &[
+            "encode",
+            "--mode",
+            "direct",
+            "--mnemonic-file",
+            common::PHRASE,
+            "--format",
+            "unicode",
+            "--pdf",
+            "cards.pdf",
+        ],
+    );
+    let pdf = dir.join("cards.pdf").to_string_lossy().into_owned();
+    let mut session = typed(
+        &[
+            "decode",
+            "--ask-secrets",
+            "--mode",
+            "direct",
+            "--format",
+            "unicode",
+            "--words",
+            "12",
+        ],
+        &pdf,
+    );
+    session.wait_for("Press Enter to clear this screen.");
+    session.press("\r");
+    let (status, written) = session.end();
+    assert_eq!(status, 0, "{written}");
+    assert!(
+        !written.contains("Do these codes end with repair words?"),
+        "{written}"
+    );
+}

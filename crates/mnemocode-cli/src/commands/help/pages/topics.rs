@@ -79,7 +79,7 @@ pub(in super::super) const FORMATS: TopicHelp = TopicHelp {
         ),
     ]),
     notes: Some(&[
-        "Every format is a representation, not encryption. For decode and recover-date the format is found automatically when exactly one fits; otherwise the terminal asks, and a script must pass --format. Only a record saved by an earlier version, which starts with MNC1, names its format.",
+        "Every format is a representation, not encryption. For decode and recover-date the format is found automatically when exactly one fits; otherwise the terminal asks, and a script must pass --format. A record names its format: one that starts with MNC2, as the browser pages write codes with repair words, or with MNC1, as an earlier version saved them.",
         "A sixth form, the legend of a cross-stitch pattern, is made by stitch and read by decode without --format; see mnemocode stitch --help.",
     ]),
 };

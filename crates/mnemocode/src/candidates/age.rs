@@ -23,7 +23,7 @@ use super::admission::{
 use super::format::MAX_CANDIDATE_LIST_BYTES;
 use crate::random::{Random, RandomError};
 use crate::refusal::{Refusal, RefusalKind};
-use crate::secret::{SecretBytes, SecretText};
+use crate::secret::{NoMemory, SecretBytes, SecretText};
 use crate::text::space::{trim, without_byte_order_mark};
 
 /// The bytes of a file key.
@@ -126,12 +126,15 @@ impl From<FileRefusal> for EncryptionError {
 /// Whether the bits after the last whole byte of the Bech32 data of `checked` are zero and fewer
 /// than a group, as @scure/base's `fromWords` requires: else two texts would name one key.
 fn zero_padding(checked: &CheckedHrpstring<'_>) -> bool {
-    let groups: Vec<u8> = checked.fe32_iter().map(|group| group.to_u8()).collect();
-    let bits = groups.len() * 5 % 8;
-    bits < 5
-        && groups
-            .last()
-            .is_none_or(|&last| last & ((1 << bits) - 1) == 0)
+    // Counted, and the last group kept, without a copy of the key's groups (AUD-019-SEC001).
+    let (count, last) = checked.fe32_iter().fold((0, None), |(count, _), group| {
+        (count + 1, Some(group.to_u8()))
+    });
+    let bits = count * 5 % 8;
+    let padded = bits < 5 && last.is_none_or(|last| last & ((1 << bits) - 1) == 0);
+    let mut last = last;
+    last.zeroize();
+    padded
 }
 
 /// An X25519 public key: the Scanner's recipient.
@@ -198,10 +201,19 @@ impl Identity {
         if !checked.hrp().as_str().eq_ignore_ascii_case(IDENTITY_HRP) || !zero_padding(&checked) {
             return Err(FileRefusal::IdentityInvalid);
         }
-        let mut bytes: Vec<u8> = checked.byte_iter().collect();
-        let held = (bytes.len() == 32).then(|| SecretBytes::copy_of("an age identity", &bytes));
-        bytes.zeroize();
-        held.map(Self).ok_or(FileRefusal::IdentityInvalid)
+        // Into a wiped array of a key's size from the first byte, never a vector that grows
+        // (AUD-019-SEC001).
+        let mut key = zeroize::Zeroizing::new([0_u8; 32]);
+        let mut count = 0_usize;
+        for byte in checked.byte_iter() {
+            if let Some(slot) = key.get_mut(count) {
+                *slot = byte;
+            }
+            count += 1;
+        }
+        (count == key.len())
+            .then(|| Self(SecretBytes::copy_of("an age identity", &*key)))
+            .ok_or(FileRefusal::IdentityInvalid)
     }
 
     /// Its text, `AGE-SECRET-KEY-1…` in capitals, in a locked buffer.
@@ -537,23 +549,37 @@ pub(super) fn open_with_file_key(file: &[u8], file_key: &[u8]) -> Result<SecretB
 /// The plaintext of the payload's `chunks` under `nonce`: chunks of 64 KiB and their tags, the last
 /// one marked. Read as age-encryption 0.3.1 reads them, one chunk after another: each refused where
 /// it does not authenticate, the last where it is empty after another, and the list as soon as it
-/// grows past its limit.
+/// grows past its limit; refused too where the system does not give its memory (AUD-020-API001).
 fn open_payload(nonce: &[u8], chunks: &[u8], file_key: &[u8]) -> Result<SecretBytes, FileRefusal> {
+    open_payload_in(nonce, chunks, file_key, SecretBytes::try_zeroed)
+}
+
+/// The sealed chunks of `chunks`; a payload of no chunk at all is one empty last chunk, as age
+/// reads it.
+fn sealed(chunks: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let none = chunks.is_empty().then_some(chunks);
+    none.into_iter()
+        .chain(chunks.chunks(AGE_CHUNK_BYTES + AGE_TAG_BYTES))
+}
+
+/// [`open_payload`] with its buffers from `reserve`.
+fn open_payload_in(
+    nonce: &[u8],
+    chunks: &[u8],
+    file_key: &[u8],
+    reserve: impl Fn(&'static str, usize) -> Result<SecretBytes, NoMemory>,
+) -> Result<SecretBytes, FileRefusal> {
     let payload = cipher(&hkdf(file_key, nonce, b"payload"));
-    // A payload of no chunk at all is one empty last chunk, as age reads it.
-    let sealed: Vec<&[u8]> = if chunks.is_empty() {
-        vec![chunks]
-    } else {
-        chunks.chunks(AGE_CHUNK_BYTES + AGE_TAG_BYTES).collect()
-    };
-    let bound = sealed
-        .iter()
+    let count = sealed(chunks).count();
+    let bound = sealed(chunks)
         .map(|chunk| chunk.len().saturating_sub(AGE_TAG_BYTES))
         .sum::<usize>();
-    let mut plain = SecretBytes::zeroed("a candidate list", bound.min(MAX_CANDIDATE_LIST_BYTES));
-    let mut opened = SecretBytes::zeroed("an age chunk", AGE_CHUNK_BYTES);
+    let no_memory = |_| FileRefusal::NoMemory;
+    let mut plain =
+        reserve("a candidate list", bound.min(MAX_CANDIDATE_LIST_BYTES)).map_err(no_memory)?;
+    let mut opened = reserve("an age chunk", AGE_CHUNK_BYTES).map_err(no_memory)?;
     let mut written = 0;
-    for (counter, chunk) in sealed.iter().enumerate() {
+    for (counter, chunk) in sealed(chunks).enumerate() {
         let length = chunk
             .len()
             .checked_sub(AGE_TAG_BYTES)
@@ -564,7 +590,7 @@ fn open_payload(nonce: &[u8], chunks: &[u8], file_key: &[u8]) -> Result<SecretBy
         let target = &mut opened[..length];
         target.copy_from_slice(body);
         let tag = Tag::try_from(tag).map_err(|_| FileRefusal::ContentsDamaged("invalid tag"))?;
-        let nonce = chunk_nonce(counter, counter + 1 == sealed.len());
+        let nonce = chunk_nonce(counter, counter + 1 == count);
         payload
             .decrypt_inout_detached(&nonce, &[], target.into(), &tag)
             .map_err(|_| FileRefusal::ContentsDamaged("invalid tag"))?;
@@ -576,4 +602,39 @@ fn open_payload(nonce: &[u8], chunks: &[u8], file_key: &[u8]) -> Result<SecretBy
         written += length;
     }
     Ok(plain)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// A buffer the system does not give, the list's or the chunk's, refuses the list with a
+    /// refusal of its own before any chunk is opened (AUD-020-API001).
+    #[test]
+    fn a_buffer_not_given_refuses_the_list() {
+        for given in 0..2 {
+            let reserved = Cell::new(0);
+            let reserve = |label, length| {
+                reserved.set(reserved.get() + 1);
+                if reserved.get() > given {
+                    Err(NoMemory)
+                } else {
+                    SecretBytes::try_zeroed(label, length)
+                }
+            };
+            let opened = open_payload_in(&[0; AGE_NONCE_BYTES], &[], &[0; 32], reserve);
+            assert!(matches!(opened, Err(FileRefusal::NoMemory)), "{given}");
+            assert_eq!(reserved.get(), given + 1);
+        }
+        // Both given, the chunk is opened and refused as damaged.
+        let opened = open_payload_in(
+            &[0; AGE_NONCE_BYTES],
+            &[],
+            &[0; 32],
+            SecretBytes::try_zeroed,
+        );
+        assert!(matches!(opened, Err(FileRefusal::ContentsDamaged(_))));
+    }
 }

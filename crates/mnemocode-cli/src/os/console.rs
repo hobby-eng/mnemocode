@@ -100,6 +100,14 @@ pub(super) mod system {
         usize::try_from(read).map_err(|_| io::Error::last_os_error())
     }
 
+    /// Whether a read of standard input waits for input: not where it is set not to wait
+    /// (O_NONBLOCK), whose read fails at once, nor where its settings cannot be read.
+    pub(crate) fn input_waits() -> bool {
+        // SAFETY: fcntl with F_GETFL reads the flags of a descriptor and changes nothing.
+        let flags = unsafe { libc::fcntl(0, libc::F_GETFL) };
+        flags >= 0 && flags & libc::O_NONBLOCK == 0
+    }
+
     /// Whether a byte arrives on standard input within `milliseconds`. select, not poll: macOS's
     /// poll does not support terminals (mhfe, hidden_input.rs).
     pub(crate) fn input_within(milliseconds: u32) -> io::Result<bool> {
@@ -136,21 +144,6 @@ pub(super) mod system {
             }
             count => Ok(count > 0),
         }
-    }
-
-    /// The terminal's columns and rows, from the first standard stream that is a terminal.
-    pub(crate) fn terminal_size() -> Option<(u16, u16)> {
-        [2, 1, 0].into_iter().find_map(|descriptor| {
-            let mut size = libc::winsize {
-                ws_row: 0,
-                ws_col: 0,
-                ws_xpixel: 0,
-                ws_ypixel: 0,
-            };
-            // SAFETY: TIOCGWINSZ writes the struct, which lives for the call.
-            let read = unsafe { libc::ioctl(descriptor, libc::TIOCGWINSZ, &raw mut size) } == 0;
-            (read && size.ws_col > 0 && size.ws_row > 0).then_some((size.ws_col, size.ws_row))
-        })
     }
 
     /// The terminal's modes before raw mode, restored on drop.
@@ -244,11 +237,11 @@ pub(super) mod system {
     use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
-        CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_PROCESSED_OUTPUT,
-        ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
-        GetConsoleCP, GetConsoleMode, GetConsoleOutputCP, GetConsoleScreenBufferInfo, GetStdHandle,
-        ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-        SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
+        CONSOLE_MODE, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_INPUT,
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer, GetConsoleCP, GetConsoleMode,
+        GetConsoleOutputCP, GetStdHandle, INPUT_RECORD, KEY_EVENT, ReadConsoleW, STD_ERROR_HANDLE,
+        STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCP, SetConsoleMode,
+        SetConsoleOutputCP,
     };
 
     /// UTF-8's code page.
@@ -264,9 +257,20 @@ pub(super) mod system {
         unsafe { GetStdHandle(which) }
     }
 
-    /// Whether `first` and `second` are consoles and the same one: a process has one console.
+    /// Whether `first` and `second` are consoles and the same screen buffer. A console can have
+    /// several buffers, and two handles of one buffer cannot be told from handles of two: only the
+    /// same handle counts, and otherwise each stream keeps its own screen, the private one on
+    /// standard error.
     pub(crate) fn same_terminal(first: Stream, second: Stream) -> bool {
-        is_terminal(first) && is_terminal(second)
+        same_buffer(
+            is_terminal(first).then(|| handle(first)),
+            is_terminal(second).then(|| handle(second)),
+        )
+    }
+
+    /// Whether two consoles' handles, `None` for a stream that is no console, are one handle.
+    fn same_buffer(first: Option<HANDLE>, second: Option<HANDLE>) -> bool {
+        matches!((first, second), (Some(one), Some(other)) if one == other)
     }
 
     /// Whether `stream` is a console.
@@ -399,28 +403,38 @@ pub(super) mod system {
             let mut events: [INPUT_RECORD; EVENTS] = unsafe { std::mem::zeroed() };
             let mut count = 0_u32;
             // SAFETY: room for EVENTS records; peeking leaves the events in the queue.
-            if unsafe {
+            let peeked = unsafe {
                 PeekConsoleInputW(
                     handle(Stream::Input),
                     events.as_mut_ptr(),
                     EVENTS as u32,
                     &mut count,
                 )
-            } == 0
-            {
-                return Err(io::Error::last_os_error());
+            } != 0;
+            let failure = (!peeked).then(io::Error::last_os_error);
+            let typed = peeked
+                && events
+                    .iter()
+                    .take(usize::try_from(count).unwrap_or(0))
+                    .any(|event| {
+                        // SAFETY: the union holds a key event when EventType says so.
+                        u32::from(event.EventType) == KEY_EVENT
+                            && unsafe {
+                                event.Event.KeyEvent.bKeyDown != 0
+                                    && event.Event.KeyEvent.uChar.UnicodeChar != 0
+                            }
+                    });
+            // The copies hold what was typed: wiped before the next look or the answer, a failed
+            // look's too.
+            for event in &mut events {
+                // SAFETY: a live record, overwritten whole with an all-zero one, a valid value;
+                // volatile, so that the compiler keeps the write.
+                unsafe { ptr::write_volatile(event, std::mem::zeroed()) };
             }
-            let typed = events
-                .iter()
-                .take(usize::try_from(count).unwrap_or(0))
-                .any(|event| {
-                    // SAFETY: the union holds a key event when EventType says so.
-                    u32::from(event.EventType) == KEY_EVENT
-                        && unsafe {
-                            event.Event.KeyEvent.bKeyDown != 0
-                                && event.Event.KeyEvent.uChar.UnicodeChar != 0
-                        }
-                });
+            std::sync::atomic::compiler_fence(Ordering::SeqCst);
+            if let Some(failure) = failure {
+                return Err(failure);
+            }
             if typed {
                 return Ok(true);
             }
@@ -433,43 +447,151 @@ pub(super) mod system {
         }
     }
 
-    /// The console window's columns and rows.
-    pub(crate) fn terminal_size() -> Option<(u16, u16)> {
-        [Stream::Error, Stream::Output]
-            .into_iter()
-            .find_map(|stream| {
-                // SAFETY: a zeroed structure is a valid value that the call overwrites.
-                let mut info: CONSOLE_SCREEN_BUFFER_INFO = unsafe { std::mem::zeroed() };
-                // SAFETY: the call writes the structure, which lives for it.
-                if unsafe { GetConsoleScreenBufferInfo(handle(stream), &mut info) } == 0 {
-                    return None;
-                }
-                let columns = u16::try_from(info.srWindow.Right - info.srWindow.Left + 1).ok()?;
-                let rows = u16::try_from(info.srWindow.Bottom - info.srWindow.Top + 1).ok()?;
-                (columns > 0 && rows > 0).then_some((columns, rows))
-            })
-    }
-
     /// The console's input mode before raw mode, restored on drop.
     pub(crate) struct Saved(CONSOLE_MODE);
 
-    /// Raw mode: keys as virtual-terminal input, no line editing, echo or Ctrl+C handling, and
-    /// what was typed ahead dropped.
+    /// The most events read from the console's queue as raw mode begins, typed or pasted ahead:
+    /// more refuses raw mode, and the question with it.
+    const MOST_TYPED_AHEAD: usize = 16_384;
+    /// The events read at once.
+    const EVENTS_AT_ONCE: usize = 64;
+    /// ReadConsoleInputExW's flag that returns at once, with no event where none waits (wincon.h).
+    const CONSOLE_READ_NOWAIT: u16 = 0x0002;
+
+    // ReadConsoleInputExW, which windows-sys does not name, from kernel32 as windows-sys links its
+    // own functions.
+    #[link(name = "kernel32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
+    unsafe extern "system" {
+        fn ReadConsoleInputExW(
+            input: HANDLE,
+            buffer: *mut INPUT_RECORD,
+            length: u32,
+            read: *mut u32,
+            flags: u16,
+        ) -> i32;
+    }
+
+    /// Raw mode: keys as virtual-terminal input, no line editing, echo or Ctrl+C handling. What was
+    /// typed ahead is read to the end of the queue, without waiting, and dropped: a Ctrl+C among
+    /// it, a key where the mode before gave it as one, cancels (AUD-014-FUN001), even where the
+    /// reading then fails, and one typed after it is the console's signal or a key that stays.
+    /// Where the queue cannot be read to its end, raw mode is refused.
     pub(crate) fn enter_raw() -> Option<Saved> {
         let input = handle(Stream::Input);
         let mut mode = 0;
-        // SAFETY: the calls read and write the mode, which lives for them.
-        unsafe {
-            if GetConsoleMode(input, &mut mode) == 0 {
-                return None;
-            }
-            if SetConsoleMode(input, ENABLE_VIRTUAL_TERMINAL_INPUT) == 0 {
-                return None;
-            }
-            RAW_ON.store(true, Ordering::SeqCst);
-            FlushConsoleInputBuffer(input);
+        // SAFETY: the call writes the mode, which lives for it.
+        if unsafe { GetConsoleMode(input, &mut mode) } == 0 {
+            return None;
         }
+        let typed = drop_typed(|records| read_events(input, records));
+        if typed.ctrl_c {
+            super::super::signals::cancel();
+        }
+        if !typed.emptied {
+            return None;
+        }
+        // SAFETY: the call takes the handle and a mode.
+        if unsafe { SetConsoleMode(input, ENABLE_VIRTUAL_TERMINAL_INPUT) } == 0 {
+            return None;
+        }
+        RAW_ON.store(true, Ordering::SeqCst);
         Some(Saved(mode))
+    }
+
+    /// What reading the keys typed ahead found.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Typed {
+        /// A Ctrl+C was among them.
+        ctrl_c: bool,
+        /// The queue was read to its end.
+        emptied: bool,
+    }
+
+    /// The events read from the queue, wiped when dropped, whichever way the reading ends.
+    struct Events([INPUT_RECORD; EVENTS_AT_ONCE]);
+
+    impl Drop for Events {
+        fn drop(&mut self) {
+            for record in &mut self.0 {
+                // SAFETY: a live record, overwritten whole with a valid one, volatile so that the
+                // compiler keeps the write.
+                unsafe { ptr::write_volatile(record, empty_record()) };
+            }
+            std::sync::atomic::compiler_fence(Ordering::SeqCst);
+        }
+    }
+
+    /// Reads the queue with `read`, which fills a slice and gives how many it read, 0 where none
+    /// waits, `None` where it fails, until it is empty, at most [`MOST_TYPED_AHEAD`] events.
+    fn drop_typed(mut read: impl FnMut(&mut [INPUT_RECORD]) -> Option<usize>) -> Typed {
+        let mut events = Events([empty_record(); EVENTS_AT_ONCE]);
+        let mut typed = Typed {
+            ctrl_c: false,
+            emptied: false,
+        };
+        let mut seen = 0;
+        loop {
+            // One past the bound, so that a queue longer than it shows.
+            let room = EVENTS_AT_ONCE.min(MOST_TYPED_AHEAD + 1 - seen);
+            let Some(slice) = events.0.get_mut(..room) else {
+                return typed;
+            };
+            match read(slice) {
+                None => return typed,
+                Some(0) => {
+                    typed.emptied = true;
+                    return typed;
+                }
+                Some(count) => {
+                    let filled = events.0.get(..count.min(room)).unwrap_or_default();
+                    typed.ctrl_c |= holds_ctrl_c(filled);
+                    seen += count.min(room);
+                    if seen > MOST_TYPED_AHEAD {
+                        return typed;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Up to `records.len()` events of the console's queue, taken from it at once; 0 where none
+    /// waits.
+    fn read_events(input: HANDLE, records: &mut [INPUT_RECORD]) -> Option<usize> {
+        let length = u32::try_from(records.len()).unwrap_or(u32::MAX);
+        let mut read = 0;
+        // SAFETY: fills at most `length` records of the live slice and returns at once.
+        let done = unsafe {
+            ReadConsoleInputExW(
+                input,
+                records.as_mut_ptr(),
+                length,
+                &mut read,
+                CONSOLE_READ_NOWAIT,
+            )
+        };
+        if done == 0 {
+            return None;
+        }
+        usize::try_from(read).ok()
+    }
+
+    /// Whether `records` hold a Ctrl+C pressed: a key event with the character U+0003, read in
+    /// place.
+    fn holds_ctrl_c(records: &[INPUT_RECORD]) -> bool {
+        records.iter().any(|record| {
+            u32::from(record.EventType) == KEY_EVENT && {
+                // SAFETY: a key event's record holds a key's record.
+                let key = unsafe { &record.Event.KeyEvent };
+                // SAFETY: the character as UTF-16, which the W call writes.
+                key.bKeyDown != 0 && unsafe { key.uChar.UnicodeChar } == 0x03
+            }
+        })
+    }
+
+    /// A record of no event: all zeros, which every field takes.
+    const fn empty_record() -> INPUT_RECORD {
+        // SAFETY: an all-zero INPUT_RECORD is a valid value of every field and of the union.
+        unsafe { std::mem::zeroed() }
     }
 
     /// Restores the mode saved.
@@ -588,6 +710,97 @@ pub(super) mod system {
         }
         shown
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows_sys::Win32::System::Console::{
+            INPUT_RECORD_0, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0,
+        };
+
+        fn key(character: u16, down: bool) -> INPUT_RECORD {
+            INPUT_RECORD {
+                EventType: u16::try_from(KEY_EVENT).unwrap_or(1),
+                Event: INPUT_RECORD_0 {
+                    KeyEvent: KEY_EVENT_RECORD {
+                        bKeyDown: i32::from(down),
+                        wRepeatCount: 1,
+                        wVirtualKeyCode: 0,
+                        wVirtualScanCode: 0,
+                        uChar: KEY_EVENT_RECORD_0 {
+                            UnicodeChar: character,
+                        },
+                        dwControlKeyState: 0,
+                    },
+                },
+            }
+        }
+
+        /// A queue given in reads of `batches`, then empty, or failing after them.
+        fn queue(
+            batches: Vec<Vec<INPUT_RECORD>>,
+            fails: bool,
+        ) -> impl FnMut(&mut [INPUT_RECORD]) -> Option<usize> {
+            let mut left = batches.into_iter();
+            move |records| match left.next() {
+                Some(batch) => {
+                    for (place, record) in records.iter_mut().zip(&batch) {
+                        *place = *record;
+                    }
+                    Some(batch.len().min(records.len()))
+                }
+                None if fails => None,
+                None => Some(0),
+            }
+        }
+
+        const fn found(ctrl_c: bool, emptied: bool) -> Typed {
+            Typed { ctrl_c, emptied }
+        }
+
+        // AUD-014-FUN001: a Ctrl+C read with the keys typed ahead, in any read, cancels, also
+        // where a later read fails or the queue passes the bound; a released Ctrl+C or a queue
+        // without one does not; a queue that empties while it is read is read to its end; a
+        // failed read or a queue past the bound refuses raw mode.
+        #[test]
+        fn a_ctrl_c_typed_ahead_cancels_and_an_unread_queue_refuses() {
+            let a = key(u16::from(b'a'), true);
+            let pressed = key(0x03, true);
+            let released = key(0x03, false);
+            let read = |batches, fails| drop_typed(queue(batches, fails));
+            assert_eq!(
+                read(vec![vec![a, a], vec![pressed]], false),
+                found(true, true)
+            );
+            assert_eq!(read(vec![vec![a, released]], false), found(false, true));
+            assert_eq!(read(Vec::new(), false), found(false, true));
+            assert_eq!(read(vec![vec![pressed]], true), found(true, false));
+            assert_eq!(read(vec![vec![a]], true), found(false, false));
+            // The bound: as many events as it allows, then an empty queue, pass; one more does not.
+            let full = vec![a; EVENTS_AT_ONCE];
+            let fills = MOST_TYPED_AHEAD / EVENTS_AT_ONCE;
+            assert_eq!(read(vec![full.clone(); fills], false), found(false, true));
+            let mut over = vec![full; fills];
+            over.push(vec![pressed]);
+            assert_eq!(read(over, false), found(true, false));
+            let endless = |records: &mut [INPUT_RECORD]| Some(records.len());
+            assert_eq!(drop_typed(endless), found(false, false));
+        }
+
+        /// Two streams share one screen only by one handle; another handle, or a stream that is
+        /// no console, as standard output into a file, keeps its own.
+        #[test]
+        fn only_one_handle_is_one_screen_buffer() {
+            let (one, other) = (
+                ptr::without_provenance_mut(0x10),
+                ptr::without_provenance_mut(0x14),
+            );
+            assert!(same_buffer(Some(one), Some(one)));
+            assert!(!same_buffer(Some(one), Some(other)));
+            assert!(!same_buffer(None, Some(one)));
+            assert!(!same_buffer(None, None));
+        }
+    }
 }
 
 // In a worker each of these asks the parent, which owns the console (relay.rs).
@@ -631,7 +844,7 @@ pub(crate) fn same_terminal(first: Stream, second: Stream) -> bool {
 /// The terminal's columns and rows, where standard error is one.
 pub(crate) fn terminal_size() -> Option<(u16, u16)> {
     in_parent!(parent::terminal_size());
-    system::terminal_size()
+    secret_protection_core::terminal_size()
 }
 
 /// Prepares the console for UTF-8 and escape sequences, on Windows; nothing elsewhere. Whether

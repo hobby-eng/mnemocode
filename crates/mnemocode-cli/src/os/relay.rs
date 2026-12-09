@@ -8,7 +8,6 @@
 
 mod calls;
 mod host;
-mod screen;
 mod wire;
 mod worker;
 
@@ -30,12 +29,12 @@ macro_rules! in_parent {
 }
 pub(super) use in_parent;
 
-/// Reads `data` as every message a worker may send its parent, as the parent's answers and as
-/// what a worker writes to the console, for the fuzz target `relay`.
+/// Reads `data` as every message a worker may send its parent and as the parent's answers, for the
+/// fuzz target `relay`; the filter of what a worker writes to the console is secret-protection-core's,
+/// which has a fuzz target of its own.
 #[cfg(fuzzing)]
 pub(crate) fn read_any_relayed(data: &[u8]) {
     calls::read_any_message(data);
-    screen::filter_any(data);
 }
 
 /// Whether this process is a worker: every os call then goes to the parent.

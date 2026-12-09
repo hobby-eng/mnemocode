@@ -814,7 +814,7 @@ fn one_export_shares_its_document_id_and_another_has_its_own() {
         let own = first.own().expect("the real codes");
         let pages = |cards: &mnemocode_cards::content::ColorCards, fragment: Option<usize>| {
             let page = it.draw(&drawing, &mut first_choices(), cards, fragment, 0);
-            let kept = page.expect("a page").kept.expect("the codes kept");
+            let kept = page.expect("a page").kept.take().expect("the codes kept");
             mnemocode_cards::printed::pages_in(mnemocode_cards::printed::xmp(&kept).as_bytes())
         };
         let sheet = pages(&first.kept(own + 2).expect("a sheet's cards"), None);
@@ -828,4 +828,30 @@ fn one_export_shares_its_document_id_and_another_has_its_own() {
         assert_eq!(found[1].files, [2]);
         assert!(found.iter().all(|one| one.parts.iter().all(Result::is_ok)));
     }
+}
+
+// AUD-019-API004: a share whose QR code holds it whole prints only as a sheet, also where a
+// separate card is asked for, and its metadata keeps the codes of that sheet, not of one card.
+#[test]
+fn a_whole_share_qr_sheet_keeps_every_code_it_prints() {
+    let read = mnemocode::sskr::forms::read_share(OFFICIAL_SHARES[0]).expect("a share");
+    let codes = mnemocode_cards::export::share_card_codes(&read.share, ShareFormat::Colors);
+    let cards = ColorCards {
+        kind: ContentKind::Sskr,
+        codes: codes.expect("its codes"),
+        qr_card: true,
+        ..phrase_cards(&colors_of([0; 12]))
+    };
+    let page = template("business-it")
+        .draw(
+            &CardDrawing::new(),
+            &mut first_choices(),
+            &cards,
+            Some(0),
+            0,
+        )
+        .expect("a sheet");
+    let kept = page.kept.as_ref().expect("the codes kept");
+    let pages = mnemocode_cards::printed::pages_in(mnemocode_cards::printed::xmp(kept).as_bytes());
+    assert_eq!(pages[0].codes.len(), cards.codes.colors.len());
 }

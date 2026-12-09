@@ -9,8 +9,9 @@ use mnemocode::secret::SecretBytes;
 
 use crate::printed::find;
 
-/// The most bytes a page's private data inflates to.
-const MOST_PRIVATE: usize = 1 << 20;
+/// The most bytes a page's private data inflates to, and so the most that is written
+/// (AUD-024-API001).
+pub const MOST_PRIVATE: usize = 1 << 20;
 /// The most bytes of an application's dictionary: this writer's takes about seventy.
 const MOST_ENTRY: usize = 256;
 

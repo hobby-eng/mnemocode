@@ -22,6 +22,16 @@ impl fmt::Display for PlacesRefused {
 
 impl std::error::Error for PlacesRefused {}
 
+impl PlacesRefused {
+    /// The one rule of places: one for each of `shares` shares at least, none of them 0.
+    pub(crate) fn check(shares: usize, places: &[usize]) -> Result<(), Self> {
+        if places.len() < shares || places.contains(&0) {
+            return Err(Self);
+        }
+        Ok(())
+    }
+}
+
 impl Refusal for PlacesRefused {
     fn code(&self) -> &'static str {
         "sskr.share-set.each-share-place-among-typed-whole-number-from"
@@ -57,9 +67,7 @@ impl ShareExport {
         places: &[usize],
         format: Option<ShareFormat>,
     ) -> Result<Self, PlacesRefused> {
-        if places.len() < shares.len() || places.contains(&0) {
-            return Err(PlacesRefused);
-        }
+        PlacesRefused::check(shares.len(), places)?;
         let mut left_out: Vec<usize> = Vec::new();
         for element in unsettled {
             let place = places

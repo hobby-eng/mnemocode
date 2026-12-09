@@ -226,6 +226,15 @@ fn set_read(texts: &[String], require_quorum: bool) -> Value {
     }
 }
 
+/// Whether `ours` is what TS recorded: marked shares of a set that keeps no digest are now refused
+/// as such, which TS refused as too few shares (AUD-026-API001).
+fn agrees_with_ts(ours: &Value, recorded: &Value) -> bool {
+    if ours["refused"]["code"] == "sskr.share-set.no-digest" {
+        return recorded["refused"]["code"] == "sskr.share-set.more-shares-needed";
+    }
+    ours == recorded
+}
+
 #[test]
 fn sets_are_checked_and_restored_as_ts_does() {
     let recorded = recorded();
@@ -238,12 +247,20 @@ fn sets_are_checked_and_restored_as_ts_does() {
             Ok(set) => set_facts(&set),
             Err(error) => json!({ "refused": refused(&error) }),
         };
-        assert_eq!(restored, entry["restored"], "{shares:?}");
+        assert!(
+            agrees_with_ts(&restored, &entry["restored"]),
+            "{shares:?}: {restored} / {}",
+            entry["restored"]
+        );
         let phrase = match ShareSet::combine_phrase(&shares) {
             Ok(phrase) => json!({ "phrase": phrase.text().as_str() }),
             Err(error) => json!({ "refused": refused(&error) }),
         };
-        assert_eq!(phrase, entry["phrase"], "{shares:?}");
+        assert!(
+            agrees_with_ts(&phrase, &entry["phrase"]),
+            "{shares:?}: {phrase} / {}",
+            entry["phrase"]
+        );
     }
 }
 
@@ -367,6 +384,7 @@ fn check_assessment(assessment: &JointAssessment, entry: &Value, name: &str) {
         Verdict::NoFit(NoFitKind::ShareUnreadable) => json!("share-unreadable"),
         Verdict::NoFit(NoFitKind::SeveralGroups) => json!("several-groups"),
         Verdict::NoFit(NoFitKind::SharesDoNotFit) => json!("shares-do-not-fit"),
+        Verdict::NoFit(NoFitKind::NoDigest) => json!("no-digest"),
         _ => Value::Null,
     };
     assert_eq!(no_fit, field("noFit"), "{name}");
@@ -807,7 +825,14 @@ fn keeping_notes_say_what_ts_says() {
         };
         let outcome =
             packaging.and_then(|packaging| share_keeping_note(&shares, packaging, masked));
+        // A set of several groups now has its quorum named, which TS left out (AUD-022-FUN001);
+        // keeping.rs tests that note.
+        let grouped = shares
+            .first()
+            .is_some_and(|share| share.info().group_count > 1);
         match outcome {
+            // Only the words of a note TS accepted differ: a refusal of TS's stays one (AUD-023).
+            Ok(_) if grouped => assert!(entry["note"].is_string(), "{entry}"),
             Ok(note) => assert_eq!(note, text(&entry["note"]), "{entry}"),
             Err(error) => assert_eq!(refused(&error), entry["refused"], "{entry}"),
         }

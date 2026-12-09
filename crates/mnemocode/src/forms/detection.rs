@@ -10,8 +10,9 @@ pub fn detect(text: &str) -> Vec<Form> {
     Form::ALL
         .into_iter()
         .filter(|form| {
+            // The indexes read are wiped where they end (CORE-24).
             form.read(text)
-                .is_ok_and(|indexes| is_word_count(indexes.len()))
+                .is_ok_and(|indexes| is_word_count(zeroize::Zeroizing::new(indexes).len()))
         })
         .collect()
 }

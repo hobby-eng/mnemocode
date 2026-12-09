@@ -7,7 +7,9 @@
 //! - [`Protection::restrict`], or [`Protection::rule_writes`] where the answers name the folders:
 //!   the isolation, entered once before any secret, with the memory cap, granting only the new
 //!   folders made for the outputs. Every protection the system can give is required, and nothing may be open but the
-//!   program's own descriptors; otherwise no secret is asked or read.
+//!   program's own descriptors; otherwise no secret is asked or read. Just before it, the system is
+//!   asked for a hold against going to sleep, so that hibernation writes no image of its memory to
+//!   a disk; on Linux a Ctrl+C that comes as a signal can end it before the command cleaned up.
 
 use std::io;
 use std::path::PathBuf;
@@ -90,8 +92,12 @@ pub(crate) struct Protection {
     worker: Option<Isolation>,
     /// The descriptors of the channel to that worker, which the strict check expects.
     worker_descriptors: Vec<i32>,
+    /// The hold that keeps the system from going to sleep while this process may hold a secret.
+    awake: Option<spc::KeepAwake>,
     /// In a worker, what protects its parent, which holds the console and the files.
     parent: Option<View>,
+    /// Whether this process's own primary token reads low, where it was read: a Windows parent.
+    primary_low: Option<bool>,
 }
 
 impl Protection {
@@ -106,7 +112,9 @@ impl Protection {
             refused_as_leader: None,
             worker: None,
             worker_descriptors: Vec::new(),
+            awake: None,
             parent: None,
+            primary_low: None,
         }
     }
 
@@ -122,6 +130,15 @@ impl Protection {
         super::inherited::close(&mut protection);
         #[cfg(target_os = "macos")]
         super::macos::start(&mut protection);
+        // Without them an ending signal leaves the private screen, the terminal's settings and the
+        // files made behind: no secret is asked.
+        if !super::signals::handle_signals() {
+            protection.refuse(
+                "MnemoCode stops before any secret: the system did not take its handlers of \
+                 Ctrl+C and of the signals that end it, which clear the screen and clean up."
+                    .to_owned(),
+            );
+        }
         protection
     }
 
@@ -150,6 +167,11 @@ impl Protection {
     fn adopt(&mut self, view: View) {
         ISOLATED.store(view.entered && view.refused.is_none(), Ordering::SeqCst);
         self.parent = Some(view);
+    }
+
+    /// Whether the isolation was entered and held: nothing it needed was refused (AUD-023-SEC001).
+    pub(crate) fn isolation_held(&self) -> bool {
+        self.entered() && self.refused.is_none()
     }
 
     /// Whether the isolation was entered, whether it held or not.
@@ -186,6 +208,8 @@ impl Protection {
         }
         // Read from /proc and /sys, which the isolation may refuse.
         super::swap::read_before_isolation();
+        // Before the isolation, which refuses the program that holds it on Linux.
+        self.keep_awake();
         let required = required(!folders.is_empty());
         // With a worker, which only the tests start on Unix, another thread is there:
         // secret-protection-core's waiter of the worker. The layer and the filter go onto every
@@ -205,7 +229,18 @@ impl Protection {
             }
         };
         if self.refused.is_none() {
-            self.refused = channels_refusal(&self.worker_descriptors);
+            #[cfg(windows)]
+            let primary_low = super::windows::primary_is_low();
+            #[cfg(not(windows))]
+            let primary_low = None;
+            let outcome = isolation.outcome(spc::Protection::LowIntegrity);
+            self.primary_low = primary_low;
+            self.refused = integrity_refusal(outcome, primary_low);
+        }
+        if self.refused.is_none() {
+            let mut own = self.worker_descriptors.clone();
+            own.extend(self.awake.as_ref().and_then(spc::KeepAwake::channel));
+            self.refused = channels_refusal(&own);
         }
         ISOLATED.store(self.refused.is_none(), Ordering::SeqCst);
         *RULED.lock().unwrap_or_else(PoisonError::into_inner) = Some(folders.to_vec());
@@ -230,13 +265,6 @@ impl Protection {
     }
 
     /// Refuses every secret of this run for `reason`: a step of the start that failed.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        expect(
-            dead_code,
-            reason = "only macOS's start has a step that refuses the secret"
-        )
-    )]
     pub(super) fn refuse(&mut self, reason: String) {
         self.refused = Some(reason);
     }
@@ -337,11 +365,38 @@ impl Protection {
                     Outcome::Confirmed | Outcome::Unsupported => None,
                     Outcome::NotRequested if !required.contains(&measure.protection) => None,
                     Outcome::Refused => Some(format!("{label}: refused")),
+                    // Windows: the process token was read low by MnemoCode, its threads not (AUD-017-SEC003).
+                    Outcome::Unknown
+                        if measure.protection == spc::Protection::LowIntegrity
+                            && self.primary_low == Some(true) =>
+                    {
+                        Some(format!(
+                            "{label}: the process token is low, its threads could not be read"
+                        ))
+                    }
                     Outcome::Unknown => Some(format!("{label}: could not be confirmed")),
                     _ => Some(format!("{label}: not given")),
                 }
             })
             .collect()
+    }
+
+    /// Asks the system for a hold against going to sleep, kept with this process, so that
+    /// hibernation writes no image of its memory, with the secret, to a disk; where the system
+    /// gives none, as outside a login session on Linux, the report says why. The report says it
+    /// was taken, not that it lasts: on Linux its helper ends with a Ctrl+C that comes as a signal.
+    /// The reason, which anyone on the system may read, names no secret and no time.
+    fn keep_awake(&mut self) {
+        match spc::KeepAwake::new("keeps its memory off the disk") {
+            Ok(awake) => {
+                self.hold("sleep hold taken");
+                self.awake = Some(awake);
+            }
+            Err(error) => self.lack(format!(
+                "no sleep hold: {}",
+                spc::displayable(&error.to_string())
+            )),
+        }
     }
 
     /// Records `protection` as holding.
@@ -412,8 +467,10 @@ fn enter_beside_worker(folders: &[&super::prepared::Granted]) -> Isolation {
     enter(folders)
 }
 
-/// Enters the isolation, which lowers this process to low integrity: it makes files only in the
-/// folders labelled low when they were made (prepared.rs) and writes the files reserved before.
+/// Enters the isolation, which lowers this process to low integrity: it can no longer write into
+/// anything of a higher level, the account's files among them, and makes its files in the folders
+/// labelled low when they were made (prepared.rs) and in the files reserved before; other objects
+/// labelled low stay writable as their access lists allow.
 #[cfg(not(unix))]
 fn enter(_folders: &[&super::prepared::Granted]) -> Isolation {
     Isolation::enter_with(options())
@@ -432,7 +489,8 @@ fn check(isolation: Isolation, required: &[spc::Protection]) -> Result<Isolation
 }
 
 /// Every protection this system can give that MnemoCode needs for a secret; `folders` where
-/// folders were granted.
+/// folders were granted. On Windows the process is also lowered to low integrity, which keeps it
+/// from writing up to what the person's other programs own: [`integrity_refusal`] holds it to that.
 pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     use spc::Protection as P;
     #[cfg(target_os = "linux")]
@@ -474,6 +532,26 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     list
 }
 
+/// Why the secret is refused for the integrity level Windows lowered this process to. It holds
+/// where secret-protection-core confirms it for the whole process, or, where that cannot be
+/// confirmed, as when it cannot read every thread's token, which its own tests take on Windows
+/// too, where this process reads its own primary token, `primary_low`, as low: its threads
+/// impersonate no other token. Anything else stops the secret. The worker, in its AppContainer,
+/// must confirm it whole (relay host). Until secret-protection-core tells the two apart and
+/// confirms the threads reliably, which its next version is to do (AUD-017-SEC003). None elsewhere.
+fn integrity_refusal(outcome: Outcome, primary_low: Option<bool>) -> Option<String> {
+    let holds = match outcome {
+        Outcome::Confirmed => true,
+        Outcome::Unknown => primary_low == Some(true),
+        _ => false,
+    };
+    (cfg!(windows) && !holds).then(|| {
+        "MnemoCode stops before any secret: the system did not confirm that it runs at low \
+         integrity, which keeps it from writing into the account's other files."
+            .to_owned()
+    })
+}
+
 /// Why the secret is refused when the isolation could not confirm `missing`: what that leaves open,
 /// in the person's words, and what helps.
 fn isolation_refusal(missing: &[spc::Protection], isolation: &Isolation) -> String {
@@ -512,10 +590,11 @@ pub(super) fn memory_open(traced: bool) -> &'static str {
 
 /// Why the secret is refused when something but the program's own descriptors is open after the
 /// isolation: a connection or a file opened before it would still carry what is written to it.
-fn channels_refusal(worker: &[i32]) -> Option<String> {
+/// `own` are the program's other descriptors: the channel to its worker and the hold of sleep.
+fn channels_refusal(own: &[i32]) -> Option<String> {
     let mut expected = vec![0, 1, 2];
     expected.extend(super::prepared::held_descriptors());
-    expected.extend_from_slice(worker);
+    expected.extend_from_slice(own);
     match open_channels() {
         Ok(Some(channels)) => channels.only(&expected).err().map(|unexpected| {
             let open = unexpected.channels.len() + unexpected.shared_mappings.len();
@@ -531,7 +610,7 @@ fn channels_refusal(worker: &[i32]) -> Option<String> {
                     .to_owned()
             }
         }),
-        // Windows lists no descriptors.
+        // Windows: not taken yet (open_channels).
         Ok(None) => None,
         Err(error) => Some(format!(
             "MnemoCode stops before any secret: it could not see what is open ({error})."
@@ -539,8 +618,14 @@ fn channels_refusal(worker: &[i32]) -> Option<String> {
     }
 }
 
-/// What is open, where the system lists it.
+/// What is open, where the system lists it. Not on Windows yet: the parent's own handles, the
+/// console, the worker's pipes, which its relay thread reads and the census then cannot tell, the
+/// reserved files and the folders made for the results, are not named to the check, which would
+/// refuse them.
 fn open_channels() -> io::Result<Option<spc::OpenChannels>> {
+    if cfg!(windows) {
+        return Ok(None);
+    }
     match spc::open_channels() {
         Ok(channels) => Ok(Some(channels)),
         Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(None),
@@ -570,6 +655,17 @@ mod tests {
                 .refusal()
                 .is_some_and(|text| text.contains("no new sockets"))
         );
+    }
+
+    /// Before the isolation, after it held and after it was refused: only the second holds.
+    #[test]
+    fn the_isolation_holds_only_when_entered_and_not_refused() {
+        let mut protection = Protection::empty();
+        assert!(!protection.isolation_held());
+        protection.isolation = Some(Isolation::default());
+        assert!(protection.entered() && protection.isolation_held());
+        protection.refused = Some("no new sockets".to_owned());
+        assert!(protection.entered() && !protection.isolation_held());
     }
 
     #[test]
@@ -613,6 +709,28 @@ mod tests {
             protection.report(),
             format!("inherited descriptors closed · {WAITING}")
         );
+    }
+
+    /// Windows lowers this process to low integrity: it holds where confirmed whole, or where not
+    /// confirmed but the process's own token reads low; a level refused, or a token that is not
+    /// low or cannot be read, stops the secret (AUD-017-SEC003).
+    #[test]
+    fn a_level_not_confirmed_low_stops_the_secret() {
+        for (outcome, primary_low, stops) in [
+            (Outcome::Confirmed, None, false),
+            (Outcome::Unknown, Some(true), false),
+            (Outcome::Unknown, Some(false), true),
+            (Outcome::Unknown, None, true),
+            (Outcome::Refused, Some(true), true),
+            (Outcome::NotRequested, Some(true), true),
+        ] {
+            assert_eq!(
+                integrity_refusal(outcome, primary_low).is_some(),
+                stops && cfg!(windows),
+                "{outcome:?} {primary_low:?}"
+            );
+        }
+        assert!(!required(false).contains(&spc::Protection::LowIntegrity));
     }
 
     #[test]

@@ -421,6 +421,7 @@ impl Wire for FileError {
             Self::ReservationGone => 12u8.put(out),
             Self::NotIsolated => 13u8.put(out),
             Self::TooManyMade => 14u8.put(out),
+            Self::Unidentified(path) => (15u8, path.clone()).put(out),
         }
     }
     fn get(input: &mut In<'_>) -> io::Result<Self> {
@@ -468,6 +469,7 @@ fn file_error(input: &mut In<'_>, depth: u8) -> io::Result<FileError> {
         12 => FileError::ReservationGone,
         13 => FileError::NotIsolated,
         14 => FileError::TooManyMade,
+        15 => FileError::Unidentified(PathBuf::get(input)?),
         _ => return Err(malformed()),
     })
 }
@@ -544,6 +546,8 @@ impl Wire for Left {
             Self::EmptyFile(path) => (0u8, path),
             Self::EmptyFolder(path) => (1u8, path),
             Self::PartlyFilled(path) => (2u8, path),
+            Self::Unchecked(path) => (3u8, path),
+            Self::UncheckedFile(path) => (4u8, path),
         };
         (tag, path.clone()).put(out);
     }
@@ -553,6 +557,8 @@ impl Wire for Left {
             0 => Self::EmptyFile(path),
             1 => Self::EmptyFolder(path),
             2 => Self::PartlyFilled(path),
+            3 => Self::Unchecked(path),
+            4 => Self::UncheckedFile(path),
             _ => return Err(malformed()),
         })
     }

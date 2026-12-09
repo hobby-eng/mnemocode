@@ -269,7 +269,8 @@ impl UnmaskSearch {
             )?);
             return Ok(());
         }
-        let known: Vec<Date> = dates.known().iter().collect();
+        let known: zeroize::Zeroizing<Vec<Date>> =
+            zeroize::Zeroizing::new(dates.known().iter().collect());
         // The Original Seedshift's phrase may give two: the last word Encode named picks one,
         // otherwise each is checked.
         // A word that does not fit this set's last word rules out this set, not the others.
@@ -284,14 +285,8 @@ impl UnmaskSearch {
             _ => backup.candidates(&known)?,
         };
         for found in candidates {
-            let indexes: Vec<usize> = found
-                .recovered
-                .as_slice()
-                .iter()
-                .map(|&index| usize::from(index))
-                .collect();
             // A word that fits but gives no valid phrase under these dates rules out this one too.
-            let Ok(phrase) = Phrase::of_indexes(&indexes) else {
+            let Ok(phrase) = Phrase::of_word_numbers(found.recovered.as_slice()) else {
                 continue;
             };
             let (matched, warning) = self.unmasking.check(&phrase)?;

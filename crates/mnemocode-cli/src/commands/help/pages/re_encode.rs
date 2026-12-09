@@ -11,7 +11,7 @@ const OWN_0_2: HelpOption = HelpOption {
     value: Some("PNG"),
     summary: "Read the encoded record from a QR code in a PNG image",
     details: &[
-        "The image is read on this computer. It may be up to 16 MiB, 4096 pixels on a side and 2 megapixels, with up to 8 bits per sample. A QR code holds no header, so give --old-mode for a masked record; without it, --ask-secrets asks how it was masked.",
+        "The image is read on this computer. It may be up to 16 MiB, 4096 pixels on a side and 2 megapixels, with up to 8 bits per sample. A QR code that Encode saves holds the codes without a header, so give --old-mode for masked codes; without it, --ask-secrets asks how they were masked. A QR code of a record that starts with MNC1 or MNC2 names its mode itself.",
     ],
 };
 const OWN_0_4: HelpOption = HelpOption {
@@ -37,7 +37,7 @@ const OWN_0_6: HelpOption = HelpOption {
     value: Some("MODE"),
     summary: "The mode of the old backup: direct, seedshift or seedshift-legacy",
     details: &[
-        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. Only a record saved by an earlier version, which starts with MNC1, names its own mode.",
+        "Needed for codes, which say nothing of how they were masked: without it, --ask-secrets asks. A record names its own mode: one that starts with MNC2, as the browser pages write codes with repair words, or with MNC1, as an earlier version saved them.",
     ],
 };
 const OWN_0_7: HelpOption = HelpOption {
@@ -119,7 +119,7 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
     asks: Some(&[
         (
             "New backup",
-            "first: form, Seedshift, shares, where it goes, cards and heirs, unless options of the new backup give it",
+            "first: form, Seedshift, repair words, shares, heirs, where it goes and its cards, unless options of the new backup give it",
         ),
         (
             "New dates",

@@ -55,7 +55,9 @@ pub fn backup_file_max_bytes() -> u32 {
     u32::try_from(MAX_FILE_BYTES).unwrap_or(u32::MAX)
 }
 
-/// The most files of a folder that Decode reads, as the command line does; a page stops there.
+/// The most files of a folder that Decode reads. The command line refuses a folder of more before
+/// reading any, as a backup past them would not be seen; a page that reads only these is to say
+/// that the rest were not, and offers no backup as the only one (AUD-023-FUN001, AUD-026-UI001).
 #[wasm_bindgen(js_name = backupFolderMaxFiles)]
 #[must_use]
 pub fn backup_folder_max_files() -> u32 {
@@ -75,6 +77,8 @@ pub fn backup_folder_max_depth() -> u32 {
 pub struct BackupFile {
     kind: FileKind,
     held: Held,
+    /// The kind of its codes, told as the file is read (`codesKind`).
+    codes: Option<&'static str>,
 }
 
 /// What the file of `bytes` holds. Refused above [`backup_file_max_bytes`] (code ending
@@ -86,7 +90,14 @@ pub fn read_backup_file(bytes: &[u8]) -> Result<BackupFile, JsValue> {
         return Err(refused(&FileRefusal::TooLarge));
     }
     after_secret(|| match read_file(bytes) {
-        (Some(kind), held) => Ok(BackupFile { kind, held }),
+        (Some(kind), held) => {
+            // Told here, under the scrub, since it reads the codes (AUD-017-SEC005).
+            let codes = match &held {
+                Held::Whole(text) | Held::Share(_, text) => Some(codes_of(text)),
+                _ => None,
+            };
+            Ok(BackupFile { kind, held, codes })
+        }
         (None, _) => Err(refused(&FileRefusal::Nothing)),
     })
 }
@@ -151,10 +162,7 @@ impl BackupFile {
     /// "legend"; undefined for cards.
     #[wasm_bindgen(getter, js_name = codesKind)]
     pub fn codes_kind(&self) -> Option<String> {
-        match &self.held {
-            Held::Whole(text) | Held::Share(_, text) => Some(codes_of(text).to_owned()),
-            _ => None,
-        }
+        self.codes.map(str::to_owned)
     }
 
     /// The words of the phrase of a backup's codes, record or legend; undefined for cards, whose
@@ -251,12 +259,28 @@ impl BackupFiles {
     }
 
     /// Everything taken in, each backup or set once: the sets of shares first, then the backups.
-    /// The notes name the files by their place below `root`, the folder picked; none: as given.
-    pub fn finish(self, root: Option<String>) -> FoundBackups {
-        let other = self.collector.other();
-        let root = PathBuf::from(root.unwrap_or_default());
-        let items = after_secret(|| self.collector.finish(Path::new(&root)));
-        FoundBackups { items, other }
+    /// The notes name the files by their place below `root`, the folder picked; none (null or
+    /// undefined): as given. A `root` that is no text is refused here, where the files taken in go
+    /// with this object, not lost by the glue before it (AUD-020-SEC003).
+    pub fn finish(
+        self,
+        #[wasm_bindgen(unchecked_optional_param_type = "string | null")] root: JsValue,
+    ) -> Result<FoundBackups, JsValue> {
+        after_secret(|| {
+            let root = if root.is_null() || root.is_undefined() {
+                String::new()
+            } else {
+                text(&root)?
+            };
+            let other = self.collector.other();
+            let incomplete = self.collector.incomplete();
+            let items = self.collector.finish(Path::new(&root));
+            Ok(FoundBackups {
+                items,
+                other,
+                incomplete,
+            })
+        })
     }
 }
 
@@ -267,6 +291,7 @@ impl BackupFiles {
 pub struct FoundBackups {
     items: Vec<Item>,
     other: usize,
+    incomplete: bool,
 }
 
 impl FoundBackups {
@@ -288,6 +313,13 @@ impl FoundBackups {
     #[wasm_bindgen(getter)]
     pub fn other(&self) -> usize {
         self.other
+    }
+
+    /// Whether the cards of the files held more codes than are read, so that a backup past them
+    /// may be missing: a page then chooses none of these as the only one (AUD-024-FUN001).
+    #[wasm_bindgen(getter)]
+    pub fn incomplete(&self) -> bool {
+        self.incomplete
     }
 
     /// What the item at `at` is, such as "Cards of a backup"; none past the last.

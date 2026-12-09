@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
+use zeroize::Zeroize;
 
 use super::super::gf2::{
     Bits, PivotBasis, Solved, bit_fields, combination, linearize, solve, unit_vectors,
@@ -128,7 +129,8 @@ fn polynomial_residual(
     secret_bytes: usize,
 ) -> Bits {
     let xs: Vec<u8> = base.iter().map(|&share| members[share]).collect();
-    let mut fields = Vec::new();
+    // The secret's bytes on the way, at their full room and wiped once read (AUD-020-SEC001).
+    let mut fields = Vec::with_capacity(payloads.len().saturating_sub(base.len()) * secret_bytes);
     for (share, payload) in payloads.iter().enumerate() {
         if base.contains(&share) {
             continue;
@@ -154,7 +156,9 @@ fn polynomial_residual(
             fields.push((u64::from(value), 8));
         }
     }
-    bit_fields(&fields)
+    let residual = bit_fields(&fields);
+    fields.iter_mut().for_each(|(value, _)| value.zeroize());
+    residual
 }
 
 /// The secret S and the digest share D of the base's polynomial, S then D.
@@ -237,6 +241,9 @@ pub(crate) struct SolvedWays {
     pub(crate) needs_more: bool,
     /// Some possibility gave two shares the same member number.
     pub(crate) duplicates: bool,
+    /// Every possibility had a threshold of 1, which keeps no digest: more shares settle nothing
+    /// (AUD-026-API001).
+    pub(crate) no_digest: bool,
     /// The thresholds and member numbers leave too many possibilities to solve each.
     pub(crate) too_many: bool,
 }
@@ -247,6 +254,7 @@ impl SolvedWays {
         self.branches.extend(more.branches);
         self.needs_more |= more.needs_more;
         self.duplicates |= more.duplicates;
+        self.no_digest |= more.no_digest;
         self
     }
 }
@@ -295,6 +303,8 @@ struct Labels {
     basis: Vec<Bits>,
     next: u64,
     enough_members: bool,
+    /// Whether a possibility had a threshold of 2 or more but too few distinct members.
+    short: bool,
 }
 
 /// One reading of every share, solved a piece at a time, so that the host can stop an assessment:
@@ -356,6 +366,7 @@ impl LabelWalk {
                 basis,
                 next: 0,
                 enough_members: false,
+                short: false,
             }),
         }
     }
@@ -366,7 +377,8 @@ impl LabelWalk {
             return false;
         };
         if labels.next == 1_u64 << labels.basis.len() {
-            self.ways.needs_more = !labels.enough_members;
+            self.ways.needs_more = !labels.enough_members && labels.short;
+            self.ways.no_digest = !labels.enough_members && !labels.short;
             self.labels = None;
             return false;
         }
@@ -387,10 +399,11 @@ impl LabelWalk {
         distinct.dedup();
         self.ways.duplicates |= distinct.len() < shares;
         // A threshold of 1 keeps no digest, so nothing would be checked.
-        let Some(base) = (threshold >= MIN_DIGEST_THRESHOLD)
-            .then(|| base_of(&members, threshold))
-            .flatten()
-        else {
+        if threshold < MIN_DIGEST_THRESHOLD {
+            return true;
+        }
+        let Some(base) = base_of(&members, threshold) else {
+            labels.short = true;
             return true;
         };
         labels.enough_members = true;

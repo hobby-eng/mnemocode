@@ -19,6 +19,8 @@ missing_docs = "deny"
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
+# Clippy of Rust 1.100 names an upstream index loop in encoding.rs; the source stays upstream's.
+needless_range_loop = "allow"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

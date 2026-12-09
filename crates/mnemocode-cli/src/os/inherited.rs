@@ -20,8 +20,7 @@ pub(super) fn close(protection: &mut Protection) {
     // so nothing owns one from 3 on.
     match unsafe { close_inherited(Keep::Nothing) } {
         Ok(_none_kept) => protection.hold("inherited descriptors closed"),
-        // Windows lists none: those a launcher made inheritable stay open in the parent, which the
-        // worker inherits nothing from (SECURITY.md).
+        // Where the system lists no descriptors, nothing is closed.
         Err(InheritedError::Unsupported) => {}
         Err(error) => protection.lack(format!("inherited descriptors: {error}")),
     }

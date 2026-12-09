@@ -14,6 +14,7 @@ use skrifa::metrics::GlyphMetrics;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
+use zeroize::Zeroize;
 
 use crate::assets::UI_FONT;
 
@@ -42,6 +43,14 @@ pub struct Rgb {
     pub green: f64,
     /// Blue.
     pub blue: f64,
+}
+
+impl Zeroize for Rgb {
+    fn zeroize(&mut self) {
+        self.red.zeroize();
+        self.green.zeroize();
+        self.blue.zeroize();
+    }
 }
 
 /// A colour.
@@ -102,6 +111,22 @@ pub enum Segment {
     Close,
 }
 
+/// Its points wiped, as a path can trace a QR code's modules.
+impl Zeroize for Segment {
+    fn zeroize(&mut self) {
+        match self {
+            Self::Move(x, y) | Self::Line(x, y) => {
+                x.zeroize();
+                y.zeroize();
+            }
+            Self::Curve(a, b, c, d, e, f) => {
+                [a, b, c, d, e, f].into_iter().for_each(Zeroize::zeroize)
+            }
+            Self::Close => {}
+        }
+    }
+}
+
 /// A path.
 pub type Path = Vec<Segment>;
 
@@ -138,7 +163,7 @@ pub fn ellipse_path(x: f64, y: f64, x_scale: f64, y_scale: f64) -> Path {
 }
 
 /// An image on a page: the pixels, or a whole JPEG file.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub enum Pixels {
     /// Three RGB bytes per pixel, rows from the top, and an opacity byte per pixel if any is not 255.
     Rgb {
@@ -151,8 +176,15 @@ pub enum Pixels {
     Jpeg(&'static [u8]),
 }
 
+/// Redacted: artwork recoloured for a card shows its code (AUD-022-SEC002).
+impl fmt::Debug for Pixels {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        redacted(f, "pixels")
+    }
+}
+
 /// An image, shared by the pages that draw it.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct Picture {
     /// Its width in pixels.
     pub width: u32,
@@ -160,6 +192,28 @@ pub struct Picture {
     pub height: u32,
     /// Its pixels.
     pub pixels: Pixels,
+}
+
+/// Its size only: its pixels are redacted (AUD-022-SEC002).
+impl fmt::Debug for Picture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Picture")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("pixels", &self.pixels)
+            .finish()
+    }
+}
+
+/// Its pixels wiped when the last page lets it go: artwork recoloured for a card shows its colour
+/// (AUD-020-SEC002).
+impl Drop for Picture {
+    fn drop(&mut self) {
+        if let Pixels::Rgb { data, alpha } = &mut self.pixels {
+            data.zeroize();
+            alpha.zeroize();
+        }
+    }
 }
 
 /// How a fill is laid over what is below it.
@@ -257,6 +311,31 @@ pub struct Page {
 impl fmt::Debug for Page {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         redacted(f, "Page")
+    }
+}
+
+/// The path, colour and text it draws, the codes among them, wiped when let go, in a page or on its
+/// own, where the zeroing allocator is not in use too (AUD-020-SEC002, AUD-021).
+impl Drop for Step {
+    fn drop(&mut self) {
+        match self {
+            Self::Clip { path, .. } => path.zeroize(),
+            Self::Fill { path, color, .. } | Self::Stroke { path, color, .. } => {
+                path.zeroize();
+                color.zeroize();
+            }
+            Self::Text {
+                glyphs,
+                text,
+                color,
+                ..
+            } => {
+                glyphs.zeroize();
+                text.zeroize();
+                color.zeroize();
+            }
+            _ => {}
+        }
     }
 }
 
@@ -670,6 +749,25 @@ pub fn centred_run_start(span: f64, count: usize, size: f64, gap: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture shows its size, never its pixels, which can carry a card's code (AUD-022-SEC002).
+    #[test]
+    fn a_picture_is_printed_without_its_pixels() {
+        let picture = Picture {
+            width: 1,
+            height: 1,
+            pixels: Pixels::Rgb {
+                data: vec![0x8b, 0x0c, 0x06],
+                alpha: None,
+            },
+        };
+        let shown = format!("{picture:?}");
+        assert!(
+            shown.contains("width: 1") && shown.contains("redacted"),
+            "{shown}"
+        );
+        assert!(!shown.contains("139"), "{shown}");
+    }
 
     #[test]
     fn the_bundled_font_reads() {

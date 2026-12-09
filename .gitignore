@@ -10,4 +10,4 @@ docs/audits/*-evidence/
 /fuzz/corpus/
 /fuzz/artifacts/
 /fuzz/coverage/
-/docs/audits/*-harnesses/target/
+/docs/audits/harnesses/*/*/target/

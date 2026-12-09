@@ -12,7 +12,18 @@ the version, as `## 0.3.0`.
 ## Version
 
 Set the version in the workspace's `Cargo.toml` and run `cargo update --workspace`, so that
-`Cargo.lock` follows it. Replace the previous version where the documents write it by hand: README.md,
+`Cargo.lock` follows it. The fuzz workspace and the library consumer keep lockfiles of their own,
+which name the workspace's crates with that version too; update them the same way, which moves only
+those entries and keeps every other version:
+
+```sh
+cargo update --workspace --manifest-path fuzz/Cargo.toml
+cargo update --workspace --manifest-path examples/library-consumer/Cargo.toml
+```
+
+`cargo xtask check` then holds all three to their lockfiles: it fetches the fuzz workspace and
+builds the consumer with `--locked`, and code-rules requires the consumer's lockfile to name each
+package as `Cargo.lock` does. Replace the previous version where the documents write it by hand: README.md,
 docs/CLI.md and the placeholders of `.github/ISSUE_TEMPLATE/bug_report.yml`. Add the new release
 notes to the table of docs/README.md.
 
@@ -54,7 +65,8 @@ git push origin v<version>
 
 ## The release workflow
 
-The tag runs `.github/workflows/release.yml`: the executables for Linux and Windows and every
+The tag runs `.github/workflows/release.yml`: the RustSec audit of both lockfiles, which the builds
+and the fuzzing wait for, the executables for Linux and Windows and every
 page's WebAssembly file in the canonical container (`packaging/Dockerfile.reproducible`), a second
 build from no cache compared byte for byte (`cargo xtask reproducible`), the macOS executables on
 macOS runners, each of the five executables run on its own system, `cargo xtask features`, every
@@ -62,7 +74,11 @@ fuzz target of `fuzz/` for 90 seconds, every check of CI on the tagged commit, t
 imports of the Windows executable are checked on the file that ships. Run by hand on another commit
 (`workflow_dispatch`), the workflow does the same and makes no draft. To compare a release with a
 build of your own, run `cargo xtask reproducible` on the tagged commit with its files in
-`dist/release/`; it leaves out the `.sha256` files of the jobs, which a release does not hold.
+`dist/release/`. It builds from the commit's tracked files alone, which `git archive` passes to
+the container through a pipe, refuses a file missing from either folder or one more in the rebuilt
+one, and checks the `.sha256` file of each job against the files it names, which a release need
+not hold. Where `dist/release/` holds a job's `.sha256` file or `SHA256SUMS`, it checks them too,
+and it names those it did not find.
 
 ## Signing
 

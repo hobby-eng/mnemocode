@@ -10,12 +10,13 @@ use mnemocode::forms::hints::{LineWordHints, codes_list};
 use mnemocode::modes::phrase_words::ENCODED_FINGERPRINT;
 use mnemocode::modes::{Mode, ModeError};
 use mnemocode::recovery::marked::MissingCodes;
-use mnemocode::recovery::reading::{BackupReading, ReadingRules, ShareKind};
+use mnemocode::recovery::reading::{BackupReading, ReadingError, ReadingRules, ShareKind};
 use mnemocode::secret::SecretText;
 
 use mnemocode::sskr::typed::{SHARE_SEPARATOR, SHARE_SEPARATOR_BYTE};
 
 use super::asking::{AfterFailure, WHAT_NOW, after_failure, or_back_or_cancel, value_until};
+use super::card_files::FileRead;
 use super::found::report_fingerprint;
 use super::given::{
     ENCODED_INPUT_FILE, GivenError, PATH_LIMIT, SHARE_READER, SHARE_SET_LIMIT, detected_form,
@@ -196,9 +197,13 @@ impl SourceKind {
 
 /// The options for typing after a file: every file-source selector removed, and with them the
 /// word count and the kind of file, which told how many of the cards' codes are the phrase's and
-/// what a folder was searched for: codes typed are read whole (AUD-008-FUN004).
+/// what a folder was searched for: codes typed are read whole (AUD-008-FUN004). Options that name
+/// no file stay as they are: their word count was said for the codes typed.
 pub(crate) fn typed_after_file(parsed: &Parsed) -> Parsed {
     let mut typed = parsed.clone();
+    if !from_file(parsed) {
+        return typed;
+    }
     for (key, _) in FILE_SOURCES {
         typed.remove(key);
     }
@@ -232,6 +237,27 @@ struct BackupSource<'a> {
     show_share_hint: bool,
     reads: u32,
     parsed: &'a Parsed,
+    /// The words --words says for the source the options name; none once another source is taken,
+    /// whose words they are not (AUD-008-FUN004).
+    words: Option<usize>,
+}
+
+/// The words that go with one answer, by the source it came from.
+#[derive(Clone, Copy)]
+struct AnswerWords {
+    /// The words that cut the codes, as printed cards end with decoys: those said for the source or
+    /// for the cards read; none for a file of something else named where codes are typed.
+    cut: Option<usize>,
+    /// The words said for the source, which a record that names its own must agree with.
+    said: Option<usize>,
+}
+
+/// One answer: its text, its words, and whether it was read from printed cards, which hold no
+/// repair words (AUD-017-UI002).
+struct Answer {
+    text: SecretText,
+    words: AnswerWords,
+    cards: bool,
 }
 
 impl BackupSource<'_> {
@@ -249,21 +275,52 @@ impl BackupSource<'_> {
         }
     }
 
-    /// The text of the next attempt; `problem`, shown first, is why the last could not be used.
-    fn next(&mut self, problem: Option<String>) -> Result<SecretText, Stop> {
-        // The words said for cards read before belong to them, not to this attempt.
-        super::card_files::forget_chosen_words();
-        if self.kind == SourceKind::Typed {
-            return self.ask_typed(problem);
-        }
-        let mut problem = problem;
-        if self.reads == 0 {
-            self.reads += 1;
-            if let Some(text) = retryable_file(encoded_input(self.parsed), &mut problem)? {
-                return Ok(text);
+    /// The next attempt; `problem`, shown first, is why the last could not be used.
+    fn next(&mut self, problem: Option<String>) -> Result<Answer, Stop> {
+        let (text, mut file) = if self.kind == SourceKind::Typed {
+            self.ask_typed(problem)?
+        } else {
+            let mut problem = problem;
+            let first = if self.reads == 0 {
+                self.reads += 1;
+                let read = super::card_files::reading(|| encoded_input(self.parsed));
+                retryable_file(read, &mut problem)?
+            } else {
+                None
+            };
+            match first {
+                Some(read) => read,
+                None => self.other_source(problem)?,
             }
+        };
+        // Cards named where codes are typed, no count said for them, have their words asked, as the
+        // reader of cards asks: their last codes are decoys.
+        if let Some(read) = file.as_mut()
+            && read.cards
+            && read.words.is_none()
+            && self.words.is_none()
+        {
+            read.words = Some(super::card_files::ask_card_words()?);
         }
-        self.other_source(problem)
+        Ok(self.answer(text, file))
+    }
+
+    /// `text` as an answer, read from `file` where it names one.
+    fn answer(&self, text: SecretText, file: Option<FileRead>) -> Answer {
+        let cards = file.is_some_and(|read| read.cards);
+        // A file of something other than cards named where codes are typed, such as a QR code,
+        // holds all its codes: the words said for printed cards do not cut them, while a record
+        // that names its words is held to them (AUD-019-FUN001).
+        if self.kind == SourceKind::Typed && file.is_some() && !cards {
+            let words = AnswerWords {
+                cut: None,
+                said: self.words,
+            };
+            return Answer { text, words, cards };
+        }
+        let cut = self.words.or(file.and_then(|read| read.words));
+        let words = AnswerWords { cut, said: cut };
+        Answer { text, words, cards }
     }
 
     /// The longest answer: a whole set where shares are taken.
@@ -275,7 +332,7 @@ impl BackupSource<'_> {
         }
     }
 
-    fn ask_typed(&self, problem: Option<String>) -> Result<SecretText, Stop> {
+    fn ask_typed(&self, problem: Option<String>) -> Result<(SecretText, Option<FileRead>), Stop> {
         if let Some(problem) = &problem {
             notice(problem, NoticeKind::Warning);
         }
@@ -306,21 +363,27 @@ impl BackupSource<'_> {
                 self.limit(),
             )
         };
-        let typed = super::asking::secret_until(&ask, |text: &str| {
-            parse_record(text).map(|_| SecretText::copy_of("the codes", text))
+        let _earlier = super::card_files::take_last_read();
+        let (typed, file) = super::asking::secret_until(&ask, |text: &str| {
+            // Each answer carries only the file it named, if any: one refused leaves nothing behind.
+            let file = super::card_files::take_last_read();
+            parse_record(text).map(|_| (SecretText::copy_of("the codes", text), file))
         })?;
         if !self.shares {
-            return Ok(typed);
+            return Ok((typed, file));
         }
         // Keep line breaks for the library: words still use white space, shares stay apart.
-        Ok(SecretText::copy_of(
-            "the codes",
-            &typed.replace(SHARE_SEPARATOR, "\n"),
-        ))
+        let typed = SecretText::copy_of("the codes", &typed.replace(SHARE_SEPARATOR, "\n"));
+        Ok((typed, file))
     }
 
     /// After a file could not be used: another file, the phrase typed instead, or Stop.
-    fn other_source(&mut self, problem: Option<String>) -> Result<SecretText, Stop> {
+    fn other_source(
+        &mut self,
+        problem: Option<String>,
+    ) -> Result<(SecretText, Option<FileRead>), Stop> {
+        // The words given are those of the source the options name, not of the next one.
+        self.words = None;
         let mut problem = problem;
         loop {
             if let Some(text) = problem.take() {
@@ -358,19 +421,19 @@ impl BackupSource<'_> {
                 Given::One(path.to_string_lossy().into_owned()),
             );
             // File validation may retry; cancellation from a nested password question must leave.
-            if let Some(text) = retryable_file(encoded_input_from_question(&parsed), &mut problem)?
-            {
-                return Ok(text);
+            let read = super::card_files::reading(|| encoded_input_from_question(&parsed));
+            if let Some(read) = retryable_file(read, &mut problem)? {
+                return Ok(read);
             }
         }
     }
 }
 
 /// Only a validation refusal retries; nested cancellation and signals leave unchanged.
-fn retryable_file(
-    read: Result<SecretText, Stop>,
+fn retryable_file<T>(
+    read: Result<T, Stop>,
     problem: &mut Option<String>,
-) -> Result<Option<SecretText>, Stop> {
+) -> Result<Option<T>, Stop> {
     match read {
         Ok(text) => Ok(Some(text)),
         Err(stop @ Stop::Refused(_)) => {
@@ -393,10 +456,11 @@ pub(crate) fn ask_encoded_backup(question: BackupQuestion<'_>) -> Result<ReadBac
         show_share_hint: question.shares && question.input_kind != Some(InputKind::Codes),
         reads: 0,
         parsed: question.parsed,
+        words: phrase_words(question.parsed)?,
     };
     let mut problem = None;
     loop {
-        let text = source.next(problem.take())?;
+        let Answer { text, words, cards } = source.next(problem.take())?;
         // A SeedStitch legend stands for the record of the masked phrase it holds, or for its share.
         let (read, typed) = match super::stitch::text_of_legend(text.as_str()) {
             Ok(Some(read)) => (read, Some(text)),
@@ -408,9 +472,10 @@ pub(crate) fn ask_encoded_backup(question: BackupQuestion<'_>) -> Result<ReadBac
             }
             Err(stop) => return Err(stop),
         };
-        // A legend's phrase has no repair words.
-        let repairable = typed.is_none();
-        match checked_backup(&read, question, &source, repairable)? {
+        // A legend's phrase has no repair words, nor have printed cards, whose last codes are
+        // decoys (AUD-017-UI002).
+        let repairable = typed.is_none() && !cards;
+        match checked_backup(&read, question, &source, (repairable, words))? {
             // The legend goes to the restore as typed, which checks what it says of Seedshift.
             Ok(ReadBackup::Share(_, from_qr)) if let Some(typed) = typed => {
                 return Ok(ReadBackup::Share(typed, from_qr));
@@ -520,11 +585,13 @@ fn ask_other_length(words: usize) -> Result<Option<usize>, Stop> {
     )
 }
 
+/// `text` read and checked as the codes, or as a share where shares are taken; `words` are those of
+/// the source it came from, never of one before it (AUD-008-FUN004).
 fn checked_backup(
     text: &str,
     question: BackupQuestion<'_>,
     source: &BackupSource<'_>,
-    repairable: bool,
+    (repairable, words): (bool, AnswerWords),
 ) -> Result<Result<ReadBackup, Again>, Stop> {
     if question.shares && question.input_kind != Some(InputKind::Codes) {
         match again_of(offered_restore(text, source, question.input_kind))? {
@@ -540,23 +607,28 @@ fn checked_backup(
     // A length chosen after codes of cards lacked their checksum, in place of --words.
     let mut length = None;
     loop {
-        let read = phrase_words(question.parsed).and_then(|given| {
-            let rules = ReadingRules {
-                seedshift_only: question.seedshift_only,
-                share_reader: SHARE_READER,
-                words: length.or(given),
-            };
-            Ok(BackupReading::of(text, rules)?)
-        });
-        let reading = match again_of(read)? {
+        let rules = ReadingRules {
+            seedshift_only: question.seedshift_only,
+            share_reader: SHARE_READER,
+            words: length.or(words.cut),
+        };
+        let reading = match again_of(BackupReading::of(text, rules).map_err(Stop::from))? {
             Ok(reading) => reading,
             Err(again) => return Ok(Err(again)),
         };
+        // A record that names its words is held to those said for its source, even where they cut
+        // nothing, as with the options (AUD-019-FUN001).
+        if let (None, Some(given), Some(report)) = (length, words.said, reading.repair())
+            && given != report.layout.words
+        {
+            let named = report.layout.words;
+            return again_of(Err(ReadingError::RepairWords { given, named }.into()));
+        }
         let Some(mut settled) = settled_mode(&reading, question, source)? else {
             return Ok(Err(Again(None)));
         };
         let reading = if repairable {
-            match with_repair_words(reading, text, &mut settled, question)? {
+            match with_repair_words(reading, text, &mut settled, (question, words))? {
                 Ok(reading) => reading,
                 Err(again) => return Ok(Err(again)),
             }
@@ -579,7 +651,7 @@ fn checked_backup(
             Err(error @ BackupError::Mode(ModeError::MissingChecksum(_))) => {
                 // Codes of cards end with decoys: with another length, other codes are the phrase's,
                 // whether or not a length was given.
-                let words = length.or(phrase_words(question.parsed)?);
+                let counted = length.or(words.cut);
                 let mut choices = vec![Choice::new(
                     "It was the Original Seedshift",
                     AfterChecksum::Legacy,
@@ -598,14 +670,14 @@ fn checked_backup(
                         ..AfterFailure::default()
                     },
                 )?;
-                match (next, words) {
+                match (next, counted) {
                     (AfterChecksum::Legacy, _) => {
                         let backup = codes.with_mode(Mode::SeedshiftLegacy)?;
                         return Ok(Ok(ReadBackup::Codes(backup, recorded)));
                     }
-                    (AfterChecksum::Length, words) => {
+                    (AfterChecksum::Length, counted) => {
                         // Back from the lengths: the same choice again.
-                        if let Some(chosen) = ask_other_length(words.unwrap_or(0))? {
+                        if let Some(chosen) = ask_other_length(counted.unwrap_or(0))? {
                             length = Some(chosen);
                         }
                     }
@@ -617,16 +689,16 @@ fn checked_backup(
     }
 }
 
-/// `reading` put right by its repair words: those its record names, those --repair names, or those
-/// the person says the codes end with, asked where their count allows it; the mode is asked first
-/// then, as the repair words depend on it. Codes without repair words come back as they are.
-/// --repair follows the command line's rule (given.rs): it agrees with an MNC2 record, an MNC1
-/// record takes none, and a count it does not fit is typed again.
+/// `reading` put right by its repair words: those its record names, those --repair names, held to
+/// the words said for the source (AUD-020-FUN001), or those the person says the codes end with,
+/// asked where their count allows it and no count cuts the codes; the mode is asked first then.
+/// --repair agrees with an MNC2 record, an MNC1 record takes none, and a count it does not fit is
+/// typed again (given.rs).
 fn with_repair_words(
     reading: BackupReading,
     text: &str,
     settled: &mut Settled,
-    question: BackupQuestion<'_>,
+    (question, words): (BackupQuestion<'_>, AnswerWords),
 ) -> Result<Result<BackupReading, Again>, Stop> {
     let given = repair_option(question.parsed)?;
     if let Some(report) = reading.repair() {
@@ -650,12 +722,16 @@ fn with_repair_words(
         (None, None) => return Ok(Ok(reading)),
     };
     let layout = if let Some(redundancy) = given {
-        let words = phrase_words(question.parsed)?;
-        match again_of(layout_given(text, form, words, redundancy))? {
+        match again_of(layout_given(text, form, words.said, redundancy))? {
             Ok(layout) => layout,
             Err(again) => return Ok(Err(again)),
         }
     } else {
+        // Codes said to be of printed cards, by their word count, hold no repair words: none is
+        // asked for, as for cards read from their files (AUD-017-UI002).
+        if words.cut.is_some() {
+            return Ok(Ok(reading));
+        }
         let Some(layout) = asked_layout(text, form)? else {
             return Ok(Err(Again(None)));
         };
@@ -851,5 +927,9 @@ mod source_tests {
             assert!(!from_file(&typed));
             assert!(!typed.contains_key("words"));
         }
+        // Codes typed again keep the count said for them.
+        let mut parsed = Parsed::new();
+        parsed.insert("words".to_owned(), Given::One("12".to_owned()));
+        assert!(typed_after_file(&parsed).contains_key("words"));
     }
 }

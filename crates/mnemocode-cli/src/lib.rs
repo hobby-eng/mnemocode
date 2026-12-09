@@ -19,7 +19,7 @@ mod terminal;
 use std::process::ExitCode;
 
 use crate::commands::{Run, VERSION, help, self_test};
-use crate::gate::Stop;
+use crate::gate::{SCREEN_NOT_LEFT, SCREEN_STILL_PRIVATE, Stop};
 use crate::os::{Environment, Protection};
 
 /// Every block the program frees is wiped first, the copies dependencies make of a secret included.
@@ -170,12 +170,21 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
     if command.name != "qr-hide" {
         commands::hidden_qr::validate(&parsed)?;
     }
+    // A refusal that the start recorded, as for a copy without the hardened runtime on macOS,
+    // stops a secret command before anything is made for its outputs, the folders that the
+    // check of the outputs makes above them included.
+    if command.secret
+        && let Some(reason) = protection.refusal()
+    {
+        return Err(gate::Unprotected(reason).into());
+    }
+    // The known answers before anything is made for the outputs, the folders above them
+    // included: a damaged build stops at once.
+    self_test::assert_core()?;
     // Before the seed phrase is read: the outputs checked, each file reserved and each folder made,
     // the rest given up. A command whose answers name its outputs rules its writes once they are
     // answered.
     let checked = output::checked_outputs(&mut parsed)?;
-    // The known answers before anything is made for the outputs: a damaged build stops at once.
-    self_test::assert_core()?;
     let answers_name_folders = command.asks_outputs.is_some_and(|asks| asks(&parsed));
     let mut needs = if command.secret && !answers_name_folders {
         // The command's own options first, so that a mistyped one leaves no file behind.
@@ -218,8 +227,8 @@ pub fn main() -> ExitCode {
     if os::serve_as_worker(worker_main) {
         return ExitCode::SUCCESS;
     }
+    // It installs the signal handlers too, and refuses every secret where one is not taken.
     let mut protection = Protection::start();
-    os::handle_signals();
     terminal::init(Environment::read());
     let argv = match arguments().and_then(|argv| start_folder_is_text().map(|()| argv)) {
         Ok(argv) => argv,
@@ -347,7 +356,13 @@ const PANICKED: u8 = 101;
 /// Runs the command line in a worker; the exit status. The worker shows its own messages; this
 /// process says only why a worker did not start or stopped, and what stayed.
 fn in_worker(protection: &mut Protection) -> u8 {
-    let status = match os::run_in_worker(protection) {
+    let end = os::run_in_worker(protection);
+    // A private screen the worker left, whose leave the terminal refused, is still marked: tried
+    // once more, before the messages, as run() does; refused again, it is said here: the worker's
+    // own message of the refused leave never reaches the terminal, as the relay passes nothing more
+    // of its after a write the terminal refused (relay/host.rs).
+    let restored = os::leave_private_screen_at_end();
+    let mut status = match end {
         // What stayed of what was made is removed and named here too, whatever the worker did.
         os::WorkerEnd::Exited {
             status,
@@ -379,6 +394,12 @@ fn in_worker(protection: &mut Protection) -> u8 {
             1
         }
     };
+    if !restored {
+        terminal::failure(SCREEN_STILL_PRIVATE);
+        if status == 0 {
+            status = 1;
+        }
+    }
     // The console is given back here only, after every message (relay/host.rs leaves it).
     os::restore();
     os::cleanup_done();
@@ -393,6 +414,11 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
         (Err(Stop::Signal(signal)), _) | (_, Some(signal)) => Err(Stop::Signal(signal)),
         (ended, None) => ended,
     };
+    // A private screen whose leave the terminal refused is still marked: tried once more, before
+    // the messages. Refused again, it is said after the command's own message, unless that
+    // message already said it.
+    let restored = os::leave_private_screen_at_end();
+    let told = matches!(&ended, Err(Stop::Refused(refusal)) if refusal.code() == SCREEN_NOT_LEFT);
     let left = os::remove_left();
     let unused = os::remove_unused();
     let mut status = match ended {
@@ -422,11 +448,23 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
         terminal::failure(&output::OutputError::ResultNotWritten(error.to_string()).to_string());
         status = 1;
     }
+    if !restored {
+        if !told {
+            terminal::failure(SCREEN_STILL_PRIVATE);
+        }
+        if status == 0 {
+            status = 1;
+        }
+    }
     report_left(left, unused);
     os::restore();
     os::cleanup_done();
     status
 }
+
+/// What is said of something made for the results that could not be told the one made.
+const UNCHECKED: &str =
+    "could not be checked and was left as it is: look at it and delete it if it is the one made";
 
 /// Names the staging folders that could not be removed, and what was made before the seed phrase
 /// and stayed.
@@ -450,10 +488,21 @@ fn report_left(left: Vec<std::path::PathBuf>, unused: Vec<os::LeftPrepared>) {
             os::LeftPrepared::PartlyFilled(path) => {
                 ("The folder", path, "holds part of a save that failed")
             }
+            os::LeftPrepared::Unchecked(path) => ("The folder", path, UNCHECKED),
+            os::LeftPrepared::UncheckedFile(path) => ("The file", path, UNCHECKED),
+        };
+        // Each but an unchecked one is the program's own, to be deleted.
+        let advice = if matches!(
+            left,
+            os::LeftPrepared::Unchecked(_) | os::LeftPrepared::UncheckedFile(_)
+        ) {
+            ""
+        } else {
+            ": delete it"
         };
         terminal::notice(
             &format!(
-                "{what} {}, made for the files before the seed phrase was read, {end}: delete it.",
+                "{what} {}, made for the files before the seed phrase was read, {end}{advice}.",
                 terminal::printable(&path.to_string_lossy())
             ),
             terminal::NoticeKind::Warning,

@@ -34,7 +34,7 @@ pub(crate) use private::{
     ANSWER_LABEL_WIDTH, CLOSING_ROWS, Lifetime, PrivateScreen, answer_accepted,
     clear_private_screen, end_warnings, keep_context, keep_result_from_start, leave_result,
     on_private_screen, question_ended, remember_warning, screen_title, set_progress,
-    set_screen_title, show_protection, show_result, showing_result, step_begin,
+    set_screen_title, show_result, showing_result, step_begin,
 };
 pub(crate) use progress::{ProgressLine, SEARCH_PROGRESS_SECONDS, seconds_of};
 
@@ -523,8 +523,14 @@ pub(crate) fn error_line(text: &str) {
 
 /// Writes `text` to standard error as it is.
 pub(crate) fn error_raw(text: &str) {
+    let _ignored = error_raw_checked(text);
+}
+
+/// [`error_raw`], its failure given back: for the switches of the private screen, which must not
+/// be taken for done when the terminal refused them.
+pub(crate) fn error_raw_checked(text: &str) -> std::io::Result<()> {
     page::record_written(text);
-    error_raw_unrecorded(text);
+    os::write_error(text.as_bytes())
 }
 
 /// Writes `text` to standard error, outside the page of the private screen.

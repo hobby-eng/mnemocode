@@ -15,7 +15,7 @@ use std::io::{self, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::files::{FileError, Identity, identity_of, private_file};
+use super::files::{FileError, Identity, identity_of, identity_of_file, may_remain, private_file};
 #[cfg(target_os = "macos")]
 use super::macos::owners_ignored;
 
@@ -42,25 +42,33 @@ impl Granted {
     }
 }
 
-/// Makes the new folder `path`, private, for the isolation to grant.
+/// Makes the new folder `path`, private, for the isolation to grant. One left by a refusal after it
+/// was made counts against the bound (AUD-022-SEC004).
 #[cfg(unix)]
 fn make(path: &Path) -> io::Result<Granted> {
-    secret_protection_core::WritableFolder::create(path)
+    secret_protection_core::WritableFolder::create(path).inspect_err(|error| {
+        if error.kind() != io::ErrorKind::AlreadyExists && path.is_dir() {
+            charge_left(path);
+        }
+    })
 }
 
 /// Makes the new folder `path`, with the access list of the folder above, labelled low integrity
 /// for the isolated parent to make files in (windows.rs); on a drive that keeps no access lists it
-/// has neither. A folder that cannot be labelled is removed again.
+/// has neither. A folder that cannot be labelled is left and named, as no name can prove it the one
+/// made (AUD-020-SEC004).
 #[cfg(windows)]
 fn make(path: &Path) -> io::Result<Granted> {
     super::files::private_folder(path)?;
-    match super::windows::label_low(path) {
-        Ok(keeps_access_lists) => Ok(Granted { keeps_access_lists }),
-        Err(error) => {
-            let _removed = fs::remove_dir(path);
-            Err(error)
-        }
-    }
+    super::windows::label_low(path)
+        .map(|keeps_access_lists| Granted { keeps_access_lists })
+        .map_err(|error| {
+            charge_left(path);
+            let shown = secret_protection_core::displayable(&path.to_string_lossy()).into_owned();
+            io::Error::other(format!(
+                "{error}; the new folder {shown} is left: delete it."
+            ))
+        })
 }
 
 /// What was made for an output or a task.
@@ -82,7 +90,7 @@ enum Made {
 struct Prepared {
     path: PathBuf,
     made: Made,
-    identity: Option<Identity>,
+    identity: Identity,
     used: bool,
 }
 
@@ -103,20 +111,93 @@ const MOST_NUMBERED: usize = 999;
 const MOST_MADE: usize = 4096;
 const MOST_MADE_PATH_BYTES: usize = 16 << 20;
 
+/// The folders made above outputs and those a worker had made, which no cleanup removes but the
+/// bounds count: how many, and the bytes of their paths (AUD-020-SEC005).
+#[derive(Debug, Default)]
+struct Above {
+    made: usize,
+    bytes: usize,
+}
+
+static ABOVE: Mutex<Above> = Mutex::new(Above { made: 0, bytes: 0 });
+
+/// The folders made above outputs so far.
+fn above() -> MutexGuard<'static, Above> {
+    ABOVE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Refused where one more record that keeps `paths` would pass [`MOST_MADE`] or
 /// [`MOST_MADE_PATH_BYTES`].
 fn room_for(paths: &[&Path]) -> Result<(), FileError> {
     let made = prepared();
+    let above = above();
     let bytes: usize = made.iter().map(Prepared::path_bytes).sum();
     let more = paths.iter().map(|path| path.as_os_str().len()).sum();
-    if has_room(made.len(), bytes, more) {
+    if has_room(
+        made.len() + above.made,
+        bytes.saturating_add(above.bytes),
+        more,
+    ) {
         Ok(())
     } else {
         Err(FileError::TooManyMade)
     }
 }
 
+/// Makes the folder `path` above an output, or one a worker asks for, with `make`, counted against
+/// the same bounds as what is made for the results.
+pub(super) fn make_above(
+    path: &Path,
+    make: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let made = prepared();
+    let bytes: usize = made.iter().map(Prepared::path_bytes).sum();
+    above().made_within(made.len(), bytes, path, make)
+}
+
+/// Whether one more of `path` fits the bounds: a folder made only to look, before it is made
+/// (AUD-022-SEC004).
+pub(super) fn has_room_for(path: &Path) -> bool {
+    room_for(&[path]).is_ok()
+}
+
+/// Counts `path`, made and left after a refusal, against the bounds, as it stays on the disk
+/// (AUD-022-SEC004).
+pub(super) fn charge_left(path: &Path) {
+    above().charge(path);
+}
+
+impl Above {
+    /// Counts `path`, made.
+    fn charge(&mut self, path: &Path) {
+        self.made += 1;
+        self.bytes = self.bytes.saturating_add(path.as_os_str().len());
+    }
+
+    /// Makes `path` with `make` where it fits beside `made` records of `bytes`, and counts it.
+    fn made_within(
+        &mut self,
+        made: usize,
+        bytes: usize,
+        path: &Path,
+        make: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let more = path.as_os_str().len();
+        if !has_room(made + self.made, bytes.saturating_add(self.bytes), more) {
+            return Err(io::Error::other(FileError::TooManyMade));
+        }
+        make(path)?;
+        self.charge(path);
+        Ok(())
+    }
+}
+
 impl Prepared {
+    /// Whether its path still holds the one made.
+    fn still_made(&self) -> bool {
+        identity_of(&self.path) == Some(self.identity)
+    }
+
     /// The bytes of every path this record keeps: its own, and the PDF or the chosen folder.
     fn path_bytes(&self) -> usize {
         let other = match &self.made {
@@ -133,13 +214,42 @@ const fn has_room(made: usize, bytes: usize, more: usize) -> bool {
     made < MOST_MADE && bytes.saturating_add(more) <= MOST_MADE_PATH_BYTES
 }
 
-fn record(path: &Path, made: Made) {
+/// Records `made` at `path`, just made, with its identity. One whose identity cannot be read is
+/// refused now, before the secret: its save and its cleanup could not tell it from another one put
+/// at its name (AUD-017 review). On Windows a file is removed through its handle; anything else is
+/// left and named, as no name can prove it the one made (AUD-020-SEC004).
+fn record(path: &Path, made: Made) -> Result<(), FileError> {
+    // A file's identity read through the handle that made it, a folder's at once (AUD-018-SEC002).
+    let identity = match &made {
+        Made::File(file) => identity_of_file(file),
+        Made::Folder { .. } | Made::Task { .. } => identity_of(path),
+    };
+    record_as(path, made, identity)
+}
+
+/// Records `made` at `path` with the `identity` read as it was made, as [`record`] does.
+fn record_as(path: &Path, made: Made, identity: Option<Identity>) -> Result<(), FileError> {
+    let Some(identity) = identity else {
+        let cause = FileError::System(io::Error::other(
+            "The file system gives no identity for what was made for the results, which its cleanup needs.",
+        ));
+        let removed = match &made {
+            Made::File(file) => cfg!(windows) && remove_reserved(file, path),
+            Made::Folder { .. } | Made::Task { .. } => false,
+        };
+        if removed {
+            return Err(cause);
+        }
+        charge_left(path);
+        return Err(FileError::Unidentified(path.to_path_buf()));
+    };
     prepared().push(Prepared {
         path: path.to_path_buf(),
-        identity: identity_of(path),
+        identity,
         made,
         used: false,
     });
+    Ok(())
 }
 
 /// Reserves the new file `path`: made empty and private, and held open, so that its save writes
@@ -148,7 +258,7 @@ pub(crate) fn reserve_file(path: &Path) -> Result<(), FileError> {
     in_parent!(parent::reserve_file(path.to_path_buf()));
     room_for(&[path])?;
     let file = private_file(path)?;
-    record(path, Made::File(file));
+    record(path, Made::File(file))?;
     Ok(())
 }
 
@@ -168,7 +278,7 @@ pub(crate) fn prepare_folder(path: &Path, beside: Option<&Path>) -> Result<(), F
             beside: beside.map(Path::to_path_buf),
             held,
         },
-    );
+    )?;
     Ok(())
 }
 
@@ -195,7 +305,7 @@ pub(crate) fn task_folder(chosen: &Path, name: &str) -> Result<PathBuf, FileErro
                         chosen: chosen.to_path_buf(),
                         held,
                     },
-                );
+                )?;
                 return Ok(folder);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -278,7 +388,7 @@ pub(super) fn reserved_file(path: &Path) -> Result<Option<File>, FileError> {
     let Made::File(file) = &entry.made else {
         return Ok(None);
     };
-    if identity_of(path) != entry.identity {
+    if !entry.still_made() {
         return Err(FileError::ReservationGone);
     }
     let mut copy = file.try_clone()?;
@@ -293,7 +403,7 @@ pub(super) fn still_reserved(path: &Path) -> bool {
     prepared()
         .iter()
         .find(|entry| entry.path == path)
-        .is_some_and(|entry| identity_of(path) == entry.identity)
+        .is_some_and(Prepared::still_made)
 }
 
 /// Records whether the save of `path` used what was made for it; a reserved file whose save failed
@@ -400,6 +510,11 @@ pub(crate) enum Left {
     /// An output's folder that a failed save left part of its files in, which is never removed:
     /// it may hold what a person wants to look at.
     PartlyFilled(PathBuf),
+    /// A folder that could not be told the one made, or looked into: left, as it may be another's
+    /// (AUD-022-SEC003).
+    Unchecked(PathBuf),
+    /// A file that could not be told the one made: left, and named a file (AUD-027-UI001).
+    UncheckedFile(PathBuf),
 }
 
 /// Removes what was made before the seed phrase and stayed unused, for a command about to end: a
@@ -408,6 +523,24 @@ pub(crate) enum Left {
 pub(crate) fn remove_unused() -> Vec<Left> {
     in_parent!(parent::remove_unused());
     remove_unused_within(|_| true)
+}
+
+/// Removes the unused file reserved as `file` at `path`, just checked as the one made; whether it
+/// went. On Windows through the handle held since it was made: that file, whatever its name now,
+/// never one another program put at the name between the check and the removal (AUD-017-SEC006).
+/// Unix removes no file through a descriptor: there by its name.
+fn remove_reserved(file: &File, path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        let _by_handle = path;
+        super::windows::remove_on_close(file.as_handle()).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _by_name = file;
+        fs::remove_file(path).is_ok()
+    }
 }
 
 /// [`remove_unused`] for what was made at a path that `within` takes; the rest stays recorded.
@@ -422,23 +555,42 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
     };
     let mut left = Vec::new();
     for entry in taken {
-        if identity_of(&entry.path) != entry.identity {
-            continue;
-        }
+        // Another's at the name is left alone; one that can no longer be told from another is left
+        // and named (AUD-017 review); one that is gone needs nothing.
+        let removable = match identity_of(&entry.path) {
+            Some(now) if now == entry.identity => true,
+            None if may_remain(&entry.path) => false,
+            _ => continue,
+        };
+        let path = entry.path.clone();
         match entry.made {
-            Made::File(file) if !entry.used => {
+            Made::File(_) if entry.used => {}
+            // Not told the one made: named, never removed nor called empty (AUD-022-SEC003).
+            Made::File(_) if !removable => left.push(Left::UncheckedFile(entry.path)),
+            _ if !removable => left.push(Left::Unchecked(entry.path)),
+            Made::File(file) => {
+                let removed = remove_reserved(&file, &entry.path);
                 drop(file);
-                if fs::remove_file(&entry.path).is_err() && entry.path.exists() {
+                if !removed && may_remain(&entry.path) {
                     left.push(Left::EmptyFile(entry.path));
                 }
             }
             Made::Folder { .. } | Made::Task { .. } if holds_nothing(&entry.path) => {
-                if fs::remove_dir(&entry.path).is_err() && entry.path.exists() {
+                if fs::remove_dir(&entry.path).is_err() && may_remain(&entry.path) {
                     left.push(Left::EmptyFolder(entry.path));
                 }
             }
+            // Not to be looked into: named, never removed.
+            Made::Folder { .. } | Made::Task { .. } if fs::read_dir(&entry.path).is_err() => {
+                left.push(Left::Unchecked(entry.path));
+            }
             Made::Folder { .. } if !entry.used => left.push(Left::PartlyFilled(entry.path)),
             _ => {}
+        }
+        // What stays, the results too, still counts against the bound until the process ends
+        // (AUD-022-SEC004).
+        if may_remain(&path) {
+            charge_left(&path);
         }
     }
     left
@@ -448,6 +600,48 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
 mod tests {
     use super::*;
 
+    /// A reserved file that another program replaced at its name is left to it, and one still at
+    /// its name is removed; on Windows through the handle held (AUD-017-SEC006).
+    #[test]
+    fn a_reservation_replaced_at_its_name_is_left_to_the_new_file() {
+        crate::os::in_temporary_folder("mnemocode-replaced-", |folder| {
+            let path = folder.join("codes.txt");
+            reserve_file(&path).unwrap();
+            // Another program puts a file of its own at the name while the reservation is held.
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, b"another program's").unwrap();
+            assert!(remove_unused_within(|made| made.starts_with(folder)).is_empty());
+            assert_eq!(fs::read(&path).unwrap(), b"another program's");
+            let unused = folder.join("cards.pdf");
+            reserve_file(&unused).unwrap();
+            assert!(remove_unused_within(|made| made.starts_with(folder)).is_empty());
+            assert!(!unused.exists());
+        })
+        .unwrap();
+    }
+
+    /// A folder made for the results whose identity cannot be read is left and named: no name can
+    /// prove it the one made (AUD-020-SEC004).
+    #[test]
+    fn a_folder_without_an_identity_is_left_and_named() {
+        crate::os::in_temporary_folder("mnemocode-unknown-", |folder| {
+            let path = folder.join("qr");
+            let held = make(&path).unwrap();
+            let made = Made::Folder { beside: None, held };
+            let before = above().made;
+            let refused = record_as(&path, made, None).unwrap_err();
+            // Left on the disk, it counts against the bounds (AUD-022-SEC004).
+            assert!(above().made > before);
+            assert!(
+                matches!(&refused, FileError::Unidentified(left) if *left == path),
+                "{refused}"
+            );
+            assert!(path.is_dir());
+            assert!(!is_prepared_folder(&path));
+        })
+        .unwrap();
+    }
+
     #[test]
     fn what_is_made_for_the_results_stays_within_its_bounds() {
         assert!(has_room(0, 0, 100));
@@ -456,6 +650,39 @@ mod tests {
         assert!(has_room(0, MOST_MADE_PATH_BYTES - 100, 100));
         assert!(!has_room(0, MOST_MADE_PATH_BYTES - 99, 100));
         assert!(!has_room(0, usize::MAX, 1));
+    }
+
+    /// What is made and left counts as much as what is made and kept (AUD-022-SEC004).
+    #[test]
+    fn what_is_left_counts_as_made() {
+        let mut above = Above::default();
+        above.charge(Path::new("/out/qr"));
+        assert_eq!((above.made, above.bytes), (1, 7));
+    }
+
+    /// Each folder made above an output counts, and the one past the bound is refused before it is
+    /// made (AUD-020-SEC005).
+    #[test]
+    fn folders_made_above_outputs_count_against_the_bound() {
+        fn make(path: &Path) -> io::Result<()> {
+            fs::create_dir(path)
+        }
+        crate::os::in_temporary_folder("mnemocode-above-", |folder| {
+            let mut above = Above::default();
+            above.made_within(0, 0, &folder.join("a"), make).unwrap();
+            let nearly = MOST_MADE - 2;
+            above
+                .made_within(nearly, 0, &folder.join("a/b"), make)
+                .unwrap();
+            assert_eq!(above.made, 2);
+            let refused = above
+                .made_within(nearly, 0, &folder.join("a/b/c"), make)
+                .unwrap_err();
+            assert_eq!(refused.to_string(), FileError::TooManyMade.to_string());
+            assert!(!folder.join("a/b/c").exists());
+            assert_eq!(above.made, 2);
+        })
+        .unwrap();
     }
 
     #[test]
@@ -519,10 +746,13 @@ mod tests {
             std::io::Write::write_all(&mut file, b"public test record").unwrap();
             mark_saved(&kept, true);
             assert!(!is_reserved(&kept));
+            let before = above().made;
             assert_eq!(
                 remove_unused_within(|path| path.starts_with(folder)),
                 Vec::new()
             );
+            // The result kept still counts against the bounds (AUD-022-SEC004).
+            assert!(above().made > before);
             assert_eq!(fs::read(&kept).unwrap(), b"public test record");
             assert!(!unused.exists());
         })

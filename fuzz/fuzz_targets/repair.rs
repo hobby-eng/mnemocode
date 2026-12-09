@@ -3,6 +3,10 @@
 //! are read without a panic, and what comes back is a phrase's words. The same bytes as a phrase's
 //! words, written with their repair words and read back untouched, give the words again.
 #![no_main]
+#![expect(
+    clippy::disallowed_types,
+    reason = "libfuzzer-sys's fuzz_target! opens its crash file with std::fs::File, not the CLI"
+)]
 
 use libfuzzer_sys::fuzz_target;
 use mnemocode::modes::Mode;
@@ -18,8 +22,10 @@ fuzz_target!(|data: &[u8]| {
     let redundancy = if choice & 2 == 0 { Redundancy::Three } else { Redundancy::Six };
     let words = WORDS[usize::from(choice >> 2) % WORDS.len()];
     let symbols: Vec<u16> = rest
-        .chunks_exact(2)
-        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_be_bytes(*pair))
         .collect();
     let places: Vec<Option<u16>> = symbols
         .iter()

@@ -11,7 +11,7 @@ cards and handwritten copies lose codes in exactly this way.
 
 The design was agreed with a reviewer before any code (workspace `msg/mnemocode-repair/`, letters
 001 to 007): the reviewer recomputed every vector independently and refuted two earlier rules, which
-this one replaces. The Reed–Solomon code comes from `reed-solomon-core` (0.3.0 since 2026-12-01), the workspace's crate,
+this one replaces. The Reed–Solomon code comes from `reed-solomon-core` (0.3.0 since 2026-12-01, 0.4.0 since 2026-12-07), the workspace's crate,
 not from code of MnemoCode's own.
 
 ## Decision
@@ -40,8 +40,13 @@ threshold k + 1:
 
 ### Where they are written
 
-- Codes on the screen, in a saved file, in a QR code: the k + r codes apart, in the backup's form.
-  The forms in colours have no repair words, nor do Shamir shares, cards or cross-stitch patterns.
+- Codes in a saved file and in a QR code: the k + r codes apart, in the backup's form. On the
+  screen the repair words come apart from the codes, under their own heading, in English words and
+  then in the backup's form (owner, 2026-12-09).
+  The forms in colours have no repair words, nor do Shamir shares or cross-stitch patterns.
+- Printed cards hold the backup's codes alone, and the QR code of their sheets too; the repair words
+  are shown apart for the person to write down (owner, 2026-12-09: the agreed design printed them
+  on cards, which the first implementation left out without asking).
 - The MNC2 record: `MNC2:<mode>:<form>:<k>+<r>:<codes>`, written only with repair words; a record
   without them stays MNC1. The numbers are decimal without a sign or leading zeros; an unknown value
   of any field is refused, never read as plain codes.

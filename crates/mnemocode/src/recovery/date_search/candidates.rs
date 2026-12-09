@@ -4,6 +4,8 @@
 
 use std::rc::Rc;
 
+use zeroize::{Zeroize, Zeroizing};
+
 use super::DateSearchError;
 use crate::bip39::phrase::Phrase;
 use crate::bip39::sizes::DICTIONARY_SIZE;
@@ -31,29 +33,30 @@ pub struct DateCandidate {
 }
 
 /// Every combination of the dates of some patterns, the dates of one key in ascending order only,
-/// keeping its place.
+/// keeping its place. The dates, the places reached and the dates chosen are held in owners made to
+/// their length and wiped where they end (AUD-018-SEC004).
 #[derive(Debug)]
 struct DateWalk {
-    lists: Vec<Vec<Date>>,
+    lists: Zeroizing<Vec<Vec<Date>>>,
     predecessors: Vec<Option<usize>>,
-    positions: Vec<usize>,
-    chosen: Vec<Date>,
+    positions: Zeroizing<Vec<usize>>,
+    chosen: Zeroizing<Vec<Date>>,
     started: bool,
 }
 
 impl DateWalk {
     fn new(patterns: &[DatePattern]) -> Self {
-        let lists: Vec<Vec<Date>> = patterns
-            .iter()
-            .map(|pattern| pattern.dates().collect())
-            .collect();
-        let chosen = lists
-            .iter()
-            .filter_map(|list| list.first().copied())
-            .collect();
+        let mut lists = Zeroizing::new(Vec::with_capacity(patterns.len()));
+        for pattern in patterns {
+            let mut list = Vec::with_capacity(usize::try_from(pattern.count()).unwrap_or(0));
+            list.extend(pattern.dates());
+            lists.push(list);
+        }
+        let mut chosen = Zeroizing::new(Vec::with_capacity(lists.len()));
+        chosen.extend(lists.iter().filter_map(|list| list.first().copied()));
         Self {
             predecessors: same_key_predecessors(patterns),
-            positions: vec![0; lists.len()],
+            positions: Zeroizing::new(vec![0; lists.len()]),
             lists,
             chosen,
             started: false,
@@ -120,6 +123,16 @@ struct Stand {
     key: Option<ShiftKey>,
 }
 
+impl Zeroize for Stand {
+    fn zeroize(&mut self) {
+        self.date.zeroize();
+        self.key.zeroize();
+    }
+}
+
+/// The years from a remainder modulo 2,048 up to the last year: at most this many.
+const YEARS_OF_A_REMAINDER: usize = LAST_YEAR as usize / DICTIONARY_SIZE + 1;
+
 /// Whether an earlier combination of the patterns gave the same effective shifts as a given one.
 ///
 /// Two combinations shift alike only where their sorted dates agree in year modulo 2,048, month and
@@ -127,7 +140,7 @@ struct Stand {
 /// Worked out, never kept: a search of two billion combinations needs no memory for it.
 #[derive(Debug)]
 struct EarlierShifts {
-    known: Vec<Date>,
+    known: Zeroizing<Vec<Date>>,
     patterns: Rc<[DatePattern]>,
     /// For each pattern, the earlier one with the same key, whose date it never precedes.
     same_as: Vec<Option<usize>>,
@@ -139,16 +152,17 @@ struct EarlierShifts {
 /// One walk of [`EarlierShifts::search`], which keeps what its choices took up.
 struct Walk<'a> {
     guessed: &'a [Date],
-    shifts: Vec<u32>,
-    stands: Vec<Vec<Stand>>,
-    remaining: Vec<(ShiftKey, usize)>,
-    chosen: Vec<Date>,
+    shifts: Zeroizing<Vec<u32>>,
+    stands: Vec<Zeroizing<Vec<Stand>>>,
+    remaining: Zeroizing<Vec<(ShiftKey, usize)>>,
+    chosen: Zeroizing<Vec<Date>>,
 }
 
 impl EarlierShifts {
     /// The effective shifts of a combination.
-    fn shifts_of(&self, guessed: &[Date]) -> Result<Vec<u32>, DateSearchError> {
-        let all: Vec<Date> = self.known.iter().chain(guessed).copied().collect();
+    fn shifts_of(&self, guessed: &[Date]) -> Result<Zeroizing<Vec<u32>>, DateSearchError> {
+        let all: Zeroizing<Vec<Date>> =
+            Zeroizing::new(self.known.iter().chain(guessed).copied().collect());
         Ok(self
             .mode
             .effective_shifts(&derive_shifts(&all, self.word_count)?)?)
@@ -180,9 +194,11 @@ impl EarlierShifts {
         index: usize,
         keyed: &[(ShiftKey, Date)],
         last_day: Option<LastDayStands>,
-    ) -> Vec<Stand> {
+    ) -> Zeroizing<Vec<Stand>> {
         let pattern = &self.patterns[index];
-        let mut stands = Vec::new();
+        // Each key, and each day of a last date, stands in each year of its remainder at most.
+        let most = (keyed.len() + pattern.days().len()) * YEARS_OF_A_REMAINDER;
+        let mut stands = Zeroizing::new(Vec::with_capacity(most));
         let mut add = |year: u16, month: u8, day: u8, key: Option<ShiftKey>| {
             if !pattern.allows(year, month, day)
                 || days_in_month(year, month).is_ok_and(|last| day > last)
@@ -212,15 +228,16 @@ impl EarlierShifts {
                 year += DICTIONARY_SIZE as u16;
             }
         }
-        stands.sort_by_key(|stand| stand.date);
+        stands.sort_unstable_by_key(|stand| stand.date);
         stands
     }
 
     /// Whether a combination before `guessed` gave its effective shifts, and so its phrases.
     fn gave_shifts_of(&self, guessed: &[Date]) -> Result<bool, DateSearchError> {
-        let mut remaining: Vec<(ShiftKey, usize)> = Vec::new();
+        let mut remaining = Zeroizing::new(Vec::with_capacity(guessed.len()));
         // A date of each shift key, in the order the keys came: where the stands of a key start.
-        let mut keyed: Vec<(ShiftKey, Date)> = Vec::new();
+        let mut keyed: Zeroizing<Vec<(ShiftKey, Date)>> =
+            Zeroizing::new(Vec::with_capacity(guessed.len()));
         for &date in guessed {
             let key = shift_key_of(date);
             match remaining.iter().position(|(known, _)| *known == key) {
@@ -234,7 +251,8 @@ impl EarlierShifts {
                 }
             }
         }
-        let mut all: Vec<Date> = self.known.iter().chain(guessed).copied().collect();
+        let mut all: Zeroizing<Vec<Date>> =
+            Zeroizing::new(self.known.iter().chain(guessed).copied().collect());
         let last_day = self.last_day_stands(&mut all);
         let stands = (0..self.patterns.len())
             .map(|index| self.stands_for(index, &keyed, last_day))
@@ -244,7 +262,7 @@ impl EarlierShifts {
             shifts: self.shifts_of(guessed)?,
             stands,
             remaining,
-            chosen: Vec::new(),
+            chosen: Zeroizing::new(Vec::with_capacity(guessed.len())),
         };
         self.search(&mut walk, false, false)
     }
@@ -326,7 +344,7 @@ impl DateCandidates {
         let word_count = indexes.as_slice().len();
         let patterns: Rc<[DatePattern]> = dates.patterns().iter().cloned().collect();
         let earlier = EarlierShifts {
-            known: dates.known().iter().collect(),
+            known: Zeroizing::new(dates.known().iter().collect()),
             same_as: same_key_predecessors(&patterns),
             mode,
             word_count,
@@ -349,9 +367,12 @@ impl DateCandidates {
         if self.earlier.gave_shifts_of(guessed)? {
             return Ok(Some(Vec::new()));
         }
-        let mut sorted = guessed.to_vec();
+        // Made at their sizes and wiped where they end: the dates are part of the secret.
+        let mut sorted = Zeroizing::new(guessed.to_vec());
         sorted.sort_unstable();
-        let mut all: Vec<Date> = self.earlier.known.clone();
+        let known = &self.earlier.known;
+        let mut all = Zeroizing::new(Vec::with_capacity(known.len() + sorted.len()));
+        all.extend_from_slice(known);
         all.extend_from_slice(&sorted);
         all.sort_unstable();
         let dates = Dates::new(&sorted);
@@ -361,16 +382,10 @@ impl DateCandidates {
             if !result.checksum_valid {
                 continue;
             }
-            let recovered: Vec<usize> = result
-                .recovered
-                .as_slice()
-                .iter()
-                .map(|&index| usize::from(index))
-                .collect();
             candidates.push(DateCandidate {
                 dates: dates.clone(),
                 all_dates: all_dates.clone(),
-                phrase: Phrase::of_indexes(&recovered)?,
+                phrase: Phrase::of_word_numbers(result.recovered.as_slice())?,
             });
         }
         Ok(Some(candidates))

@@ -125,11 +125,13 @@ gives the decisions, the evidence and what is open.
    17.0.0, so that the card text rules refused what the TS did on Node.js 26.12.1; with the TS
    retired, every table is of one version.
 8. **Protections, secret memory and the keys of a Unix terminal are secret-protection-core's**
-   (`=0.3.1`, ADR 0014), the workspace's crate that grew out of mhfe's own code: since MnemoCode
-   0.2.0 the sandbox, core dumps and readers, and since 2026-12-01 also the memory cap, the swap
-   check, inherited descriptors, the zeroing allocator and every secret's pages. The command line
-   keeps its own code over libc 0.2.191 and windows-sys 0.61.2 only where that crate has no step:
-   the Windows console and its worker, the private screen, the signal handlers and the files, with
+   (`=0.4.1`, ADR 0014), the workspace's crate that grew out of mhfe's own code: since MnemoCode
+   0.2.0 the sandbox, core dumps and readers, since 2026-12-01 also the memory cap, the swap
+   check, inherited descriptors, the zeroing allocator and every secret's pages, and since
+   2026-12-07 the filter of the worker's output, the terminal's size, the renames that replace
+   nothing and the hold against sleep. The command line keeps its own code over libc 0.2.191 and
+   windows-sys 0.101.0 only where that crate has no step it can take: the Windows console and its
+   worker, the private screen, the signal handlers and the files, with
    no wrapper crate (nix, rustix, landlock, seccompiler, crossterm, ctrlc), as ctrlc offers neither
    SIGTSTP nor SIGWINCH.
 9. **Randomness is the library's one port; the host measures time** (`design/architect/adr/0005`,
@@ -137,12 +139,12 @@ gives the decisions, the evidence and what is open.
    `std::time::Instant::now` traps on `wasm32-unknown-unknown` (Rust 1.99.1, `work/instant-probe`:
    `trap: unreachable`), and the library needs time only for estimates: the CLI times its steps
    with `std::time::Instant`, the page with `performance.now`; no crate. Randomness is a
-   fill-bytes port (CORE-46); its adapters use getrandom 0.4.3, whose `wasm_js` feature alone
-   selects the browser backend (`src/backends.rs:172-178`). bc-rand pulls getrandom 0.3.4, which
+   fill-bytes port (CORE-46); its adapters use getrandom 0.4.4, whose `wasm_js` feature alone
+   selects the browser backend (`src/backends.rs:171-178`). bc-rand pulls getrandom 0.3.4, which
    does the same from its `wasm_js` feature (`getrandom-0.3.4/src/backends.rs:188-192`,
    `CHANGELOG.md:9-17`): the binding enables that feature through a direct wasm32 dependency; no
    RUSTFLAGS (`work/build-probe-d.log`). No js-sys: getrandom needs it only with
-   `target_feature = "atomics"` (`getrandom-0.4.3/Cargo.toml:98-101`, `getrandom-0.3.4/Cargo.toml:82`);
+   `target_feature = "atomics"` (`getrandom-0.4.4/Cargo.toml:95-98`, `getrandom-0.3.4/Cargo.toml:82`);
    mhfe takes it for `JsString` results and `Function` callbacks (`mhfe/src/wasm_api.rs:187-195`,
    `wasm_api/core.rs:286-287`), which the zeroing allocator (ADR 0003) and steps without callbacks
    (ADR 0005) make unneeded. Without it the core WASM has 6 crates fewer.
@@ -153,11 +155,11 @@ gives the decisions, the evidence and what is open.
 ## Proposed set
 
 The table is the set as proposed; `Cargo.lock` holds the versions in use. Since then sha2 0.11.3,
-zeroize 1.9.2, skrifa 0.50.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
-replaced the versions below, and with 0.3.0 the core takes secret-protection-core 0.3.1 and
-reed-solomon-core 0.3.0 and no longer libc and windows-sys, which moved to the command line with
-zeroize and secret-protection-core (decision 8, ADR 0014). The count of direct dependencies below
-is that of the proposal.
+zeroize 1.9.2, skrifa 0.50.0, image-webp 0.2.5, windows-sys 0.101.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
+replaced the versions below, and with 0.3.0 the core takes secret-protection-core and
+reed-solomon-core, since 2026-12-07 secret-protection-core 0.4.1 and reed-solomon-core 0.4.0 (0.3.1 and 0.3.0 before), and no longer libc
+and windows-sys, which moved to the command line with zeroize and secret-protection-core
+(decision 8, ADR 0014). The count of direct dependencies below is that of the proposal.
 
 Tree: crates of the candidate's own tree, wasm32 (native where different). Released: the
 pinned version's release date; rand_chacha 0.9.0, rand_core 0.9.5 and getrandom 0.3.4 stay on
@@ -184,7 +186,7 @@ older lines because bc-rand 0.5.0 requires them (newest 0.10.0, 0.10.1 and 0.4.3
 | base64ct                                                              | 1.8.3               | 2026-01-12           | age                                  | 1                                                                                       | 4                                  | mhfe and sskr-wasm locks    |
 | sskr, bc-shamir (vendored, unchanged) with own bc-crypto stand-in (d) | 0.12.0, 0.13.0      | 2025-12-05           | SSKR                                 | 30 (d); 58 as vendored, 53 (b), 29 (c)                                                  | 0; stand-in forbid                 | sskr-wasm                   |
 | bc-rand, rand_chacha, rand_core                                       | 0.5.0, 0.9.0, 0.9.5 | 2025-12-05, 0.9 line | SSKR seed                            | in sskr                                                                                 | 0                                  | sskr-wasm                   |
-| getrandom                                                             | 0.4.3               | 2026-06-17           | randomness adapters                  | 12 (3)                                                                                  | 109                                | mhfe                        |
+| getrandom                                                             | 0.4.4               | 2026-12-07           | randomness adapters                  | 12 (3)                                                                                  | 109                                | mhfe                        |
 | getrandom                                                             | 0.3.4               | 2025-10-14           | `wasm_js` feature for bc-rand's tree | 12 (3)                                                                                  | 92                                 | sskr-wasm, multi-chain      |
 | wasm-bindgen                                                          | 0.2.129             | 2026-09-25           | WASM                                 | 11                                                                                      | 110                                | mhfe, multi-chain           |
 | qrcodegen                                                             | 1.8.0               | 2022-04-17           | QR encode                            | 1                                                                                       | forbid                             | no                          |
@@ -273,12 +275,12 @@ are in `crates.json`.
 | Fonts, subset                                         | @pdf-lib/fontkit 1.1.1           | skrifa, subsetter; no shaper                                                                              | decision 6                                                 |
 | Raster                                                | pdftocairo                       | tiny-skia 0.12.0                                                                                          | decision 5                                                 |
 | Colour maths                                          | own                              | own code, libm 0.2.16                                                                                     | decision 10                                                |
-| Randomness                                            | node:crypto, getRandomValues     | port; getrandom 0.4.3 in adapters, 0.3.4 feature in the binding                                           | decision 9                                                 |
+| Randomness                                            | node:crypto, getRandomValues     | port; getrandom 0.4.4 in adapters, 0.3.4 feature in the binding                                           | decision 9                                                 |
 | Wiping, owner types                                   | own SecretValue                  | zeroize 1.9.1, owners over secret-protection-core's pages                                                 | RUST-13, ADR 0003                                          |
-| Memory locking, swap warning                          | none, /proc/swaps                | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
-| No core dumps, no debugger                            | node:ffi                         | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
-| seccomp                                               | node:ffi                         | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
-| Landlock                                              | node:ffi                         | secret-protection-core 0.3.1                                                                              | decision 8                                                 |
+| Memory locking, swap warning                          | none, /proc/swaps                | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
+| No core dumps, no debugger                            | node:ffi                         | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
+| seccomp                                               | node:ffi                         | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
+| Landlock                                              | node:ffi                         | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
 | Terminal                                              | Node tty, /bin/stty              | secret-protection-core's `HiddenInput` on Unix; own code for the Windows console and the private screen   | decision 8                                                 |
 | Signals                                               | Node process                     | own sigaction, SetConsoleCtrlHandler; secret-protection-core's `restore_terminal_on_signal`               | decision 8                                                 |
 | Arguments                                             | own                              | own code                                                                                                  | messages and help are RUST-14 results; clap writes its own |

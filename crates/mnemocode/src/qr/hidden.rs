@@ -39,7 +39,11 @@ fn check(bytes: &[u8]) -> [u8; CHECK] {
 /// Whether a visible text of `visible` bytes and a record of `record` bytes fit in version `v`.
 fn fits_in(v: u8, visible: usize, record: usize) -> bool {
     let prefix = if v < 10 { 2 } else { 3 };
-    visible + prefix + record + HEADER + CHECK <= blocks::capacity(v) && (v >= 10 || visible < 256)
+    // Added up without overflow, for any sizes a caller gives (AUD-019-API002).
+    let needed = [prefix, record, HEADER, CHECK]
+        .into_iter()
+        .try_fold(visible, usize::checked_add);
+    needed.is_some_and(|needed| needed <= blocks::capacity(v)) && (v >= 10 || visible < 256)
 }
 
 /// Whether a visible text of `visible` bytes and a record of `record` bytes fit together in one QR
@@ -266,5 +270,8 @@ mod tests {
             matrix("a", &"x".repeat(2400)),
             Err(QrError::TooLarge)
         ));
+        // Sizes past any QR code are refused, not added past the largest number.
+        assert!(!fits(usize::MAX, 10));
+        assert!(!fits(10, usize::MAX));
     }
 }

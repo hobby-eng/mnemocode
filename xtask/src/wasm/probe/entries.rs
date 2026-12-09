@@ -27,15 +27,15 @@ const ENTRY_DATE_BYTES: [u8; 8] = [0x07, 0xd1, 2, 1, 0x07, 0xea, 9, 23];
 /// The key that the WIF holds: its bytes rise from 0x13 by 7, as no table of the file does.
 const ENTRY_KEY_START: u8 = 0x13;
 const ENTRY_KEY_STEP: u8 = 7;
-/// The steps of entries that hold no secret and so no scrub: a page's free, and public text.
-const UNSCRUBBED_STEPS: [&str; 8] = [
+/// The steps of entries that hold no secret and so no scrub: a page's free, and public text. The
+/// keeping note of a split reads its shares and is scrubbed (AUD-017-SEC005).
+const UNSCRUBBED_STEPS: [&str; 7] = [
     "drop of a backup",
     "drop of a decoding",
     "drop of a list",
     "drop of a split",
     "drop of a restore",
     "fingerprint evidence",
-    "keeping note",
     "unchecked note",
 ];
 /// The frame around a scrub, at both ends of what it reaches, which the check leaves out.
@@ -92,6 +92,8 @@ struct Told {
     lists: Vec<String>,
     /// The steps of the entries that did not answer as they should.
     refused: Vec<String>,
+    /// The calls of `after_secret` that ran, as `src/<file>:<line>`.
+    sites: Vec<String>,
 }
 
 /// The bytes of `digits`.
@@ -117,6 +119,14 @@ fn told_of(told: &str) -> Told {
             }
             Some(("!", step)) => {
                 read.refused.push(step.to_owned());
+                continue;
+            }
+            Some(("s", site)) => {
+                // The file's path, remapped or not, from the binding's folder on.
+                let site = site
+                    .rsplit_once("mnemocode-wasm/")
+                    .map_or(site, |(_, rest)| rest);
+                read.sites.push(site.to_owned());
                 continue;
             }
             _ => continue,
@@ -328,6 +338,60 @@ fn called_entries(
 }
 
 /// The problems of the steps that did not answer as they should.
+/// The calls of `after_secret` in the binding's own files, as `src/<file>:<line>`: the secret
+/// entries, each of which the probe must reach (AUD-016-SEC002). The probe's files and the
+/// definition are left out.
+fn secret_sites() -> Result<Vec<String>, Failure> {
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/mnemocode-wasm/src");
+    let mut folders = vec![source.clone()];
+    let mut sites = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let path = entry?.path();
+            let name = path
+                .strip_prefix(&source)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if name == "probe.rs" || name.starts_with("probe/") || name == "host.rs" {
+                continue;
+            }
+            if path.is_dir() {
+                folders.push(path);
+            } else if name.ends_with(".rs") {
+                for (number, line) in std::fs::read_to_string(&path)?.lines().enumerate() {
+                    if line.contains("after_secret(") && !line.trim_start().starts_with("//") {
+                        sites.push(format!("src/{name}:{}", number + 1));
+                    }
+                }
+            }
+        }
+    }
+    sites.sort();
+    Ok(sites)
+}
+
+/// The secret entries of the source that neither walk of the probe reached.
+fn unreached(walks: &[&Vec<String>]) -> Result<Vec<String>, Failure> {
+    let reached: HashSet<&str> = walks
+        .iter()
+        .flat_map(|sites| sites.iter().map(String::as_str))
+        .collect();
+    let missed: Vec<String> = secret_sites()?
+        .into_iter()
+        .filter(|site| !reached.contains(site.as_str()))
+        .collect();
+    Ok(if missed.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!(
+            "probeEntries reached no call of these secret entries: {}",
+            missed.join(", ")
+        )]
+    })
+}
+
 fn unanswered(told: &Told) -> Vec<String> {
     told.refused
         .iter()
@@ -377,6 +441,7 @@ pub(super) fn entry_problems(
         ENTRY_PHRASES[0], ENTRY_PHRASES[1]
     );
     let (told, mut problems) = told_by_entries(engine, module, glue, malloc, &given)?;
+    let first_sites = told.sites.clone();
     let mut secrets = told.secrets;
     secrets.push(Secret::Bytes(random_bytes(RANDOM_SEARCHED)));
     let key = (0..32).map(|place| ENTRY_KEY_START + place * ENTRY_KEY_STEP);
@@ -395,7 +460,9 @@ pub(super) fn entry_problems(
         false,
         format!("{given}\n{lists}"),
     )?;
-    problems.extend(unanswered(&told_of(&text)));
+    let walked = told_of(&text);
+    problems.extend(unanswered(&walked));
+    problems.extend(unreached(&[&first_sites, &walked.sites])?);
     let watch = store
         .data_mut()
         .watch
@@ -460,13 +527,15 @@ mod tests {
 
     #[test]
     fn what_the_entries_tell_is_found_in_a_memory_that_holds_it() {
-        let told = "b 0102030405060708090a\nt a phrase of many public words\nl 00ff\n! split\n";
+        let told = "b 0102030405060708090a\nt a phrase of many public words\nl 00ff\n! split\ns mnemocode/crates/mnemocode-wasm/src/files.rs:9\n";
         let Told {
             secrets,
             lists,
             refused,
+            sites,
         } = told_of(told);
         assert_eq!(refused, ["split"]);
+        assert_eq!(sites, ["src/files.rs:9"]);
         assert_eq!(lists, ["00ff"]);
         assert_eq!(
             secrets[0],
