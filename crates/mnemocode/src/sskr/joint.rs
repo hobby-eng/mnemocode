@@ -252,6 +252,11 @@ fn powers_of_two(bits: impl Iterator<Item = usize>) -> u128 {
     .fold(0, u128::saturating_add)
 }
 
+/// 2 to `bits` in floating point, infinite past its range.
+fn power_of_two(bits: usize) -> f64 {
+    2_f64.powi(i32::try_from(bits).unwrap_or(i32::MAX))
+}
+
 /// Whether `combinations` are more than one search tries.
 fn too_open(combinations: u128) -> bool {
     combinations > u128::from(MAX_REPAIR_COMBINATIONS)
@@ -275,8 +280,16 @@ fn plan_of(
     let open_bits = branches.iter().map(Branch::open_bits).max().unwrap_or(0);
     let exact = combinations_of(&branches);
     let too_open = too_open(exact);
-    // In floating point only for the estimates of time and false matches.
-    let combinations = exact as f64;
+    // In floating point only for the estimates of time and false matches; past the whole
+    // numbers' largest, summed in floating point as TS sums them.
+    let combinations = if exact == u128::MAX {
+        branches
+            .iter()
+            .map(|branch| power_of_two(branch.open_bits()))
+            .sum()
+    } else {
+        exact as f64
+    };
     let marks: Vec<usize> = shares.iter().map(|share| share.marks).collect();
     let assessment = JointAssessment {
         secret_bytes: agreed(&branches, Branch::secret_bytes),
@@ -720,6 +733,14 @@ mod tests {
         assert!(!too_open(powers_of_two([40].into_iter())));
         assert!(too_open(powers_of_two([40, 0].into_iter())));
         assert_eq!(powers_of_two([200, 1].into_iter()), u128::MAX);
+    }
+
+    /// Past 2^128 the count is summed in floating point, so a refusal names the real power: 90
+    /// branches of 128 open bits are about 2^135, as TS reports them.
+    #[test]
+    fn a_count_past_the_whole_numbers_is_summed_in_floating_point() {
+        assert_eq!(power_of_two(128) * 90.0, 3.062_541_302_288_446e40);
+        assert!(power_of_two(usize::MAX).is_infinite());
     }
 
     #[test]
