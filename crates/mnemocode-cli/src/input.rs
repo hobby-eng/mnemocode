@@ -60,6 +60,8 @@ pub(crate) enum InputError {
     TooManyFolders(usize),
     /// A file of a folder whose start could not be read: it may hold a backup (AUD-026-FUN001).
     UnreadableInFolder(PathBuf),
+    /// A folder of more entries than are looked at: how many are (AUD-027-FUN002).
+    TooManyEntries(usize),
 }
 
 impl std::fmt::Display for InputError {
@@ -94,6 +96,10 @@ impl std::fmt::Display for InputError {
             Self::TooDeep(levels) => write!(
                 f,
                 "This folder has folders more than {levels} levels down, which are not read: give a folder nearer to the backup, as one below them would not be seen."
+            ),
+            Self::TooManyEntries(most) => write!(
+                f,
+                "A folder here holds more than {most} files and folders, which are not all looked at: give a folder nearer to the backup, as one past them would not be seen."
             ),
             Self::TooManyFolders(most) => write!(
                 f,
@@ -131,6 +137,7 @@ impl Refusal for InputError {
             Self::TooManyCardCodes(_) => "cli.input.folder-too-many-card-codes",
             Self::TooManyFolders(_) => "cli.input.folder-too-many-folders",
             Self::UnreadableInFolder(_) => "cli.input.folder-file-unreadable",
+            Self::TooManyEntries(_) => "cli.input.folder-too-many-entries",
         }
     }
 }

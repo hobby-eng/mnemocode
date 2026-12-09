@@ -126,6 +126,27 @@ pub(crate) fn look_at_file(path: &Path) -> io::Result<FileLook> {
     })
 }
 
+/// The most entries of one folder looked at for a listing, of any kind (AUD-027-FUN002).
+pub(crate) const MOST_ENTRIES: usize = 65_536;
+
+/// `entries` of a folder, ended with `FileTooLarge` past `most` and with `Interrupted` at a pending
+/// signal, so that a folder of many other files neither holds the look without end nor keeps
+/// Ctrl+C waiting (AUD-027-FUN002).
+fn looked_at<T>(
+    entries: impl Iterator<Item = io::Result<T>>,
+    most: usize,
+) -> impl Iterator<Item = io::Result<T>> {
+    entries.enumerate().map(move |(seen, entry)| {
+        if seen >= most {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        if seen % 256 == 0 && super::signals::pending_signal().is_some() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        entry
+    })
+}
+
 /// The ordinary files directly in `folder` whose names end in one of `endings`, in any case, sorted
 /// by name: its subfolders and links are left out. One more than `most` ends the look, unsorted,
 /// so that the caller refuses a folder of more without a list of them all.
@@ -139,7 +160,7 @@ pub(crate) fn files_ending(
         return parent::files_ending(folder.to_path_buf(), endings, most);
     }
     let mut found = Vec::new();
-    for entry in fs::read_dir(folder)? {
+    for entry in looked_at(fs::read_dir(folder)?, MOST_ENTRIES) {
         let entry = entry?;
         let named = entry.path().extension().is_some_and(|ending| {
             endings
@@ -163,7 +184,7 @@ pub(crate) fn files_ending(
 pub(crate) fn folders_in(folder: &Path, most: usize) -> io::Result<Vec<PathBuf>> {
     in_parent!(parent::folders_in(folder.to_path_buf(), most));
     let mut found = Vec::new();
-    for entry in fs::read_dir(folder)? {
+    for entry in looked_at(fs::read_dir(folder)?, MOST_ENTRIES) {
         let entry = entry?;
         if entry.file_type()?.is_dir() {
             found.push(entry.path());
@@ -936,6 +957,16 @@ fn fill_prepared_folder<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listing ends past the most entries it looks at, of whatever kind (AUD-027-FUN002).
+    #[test]
+    fn a_listing_ends_past_the_most_entries_it_looks_at() {
+        let entries = || (0..5).map(Ok::<_, io::Error>);
+        let all: io::Result<Vec<_>> = looked_at(entries(), 5).collect();
+        assert_eq!(all.unwrap(), [0, 1, 2, 3, 4]);
+        let past: io::Result<Vec<_>> = looked_at(entries(), 3).collect();
+        assert_eq!(past.unwrap_err().kind(), io::ErrorKind::FileTooLarge);
+    }
     use mnemocode::refusal::Refusal;
 
     /// On Windows a file or folder made again at the name of one removed is told from it, as its

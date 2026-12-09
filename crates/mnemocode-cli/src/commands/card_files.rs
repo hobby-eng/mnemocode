@@ -177,10 +177,16 @@ fn files_within(path: &Path, most: usize) -> Result<Vec<PathBuf>, InputError> {
     let Some(folder) = local_folder(path) else {
         return Ok(vec![path.to_path_buf()]);
     };
-    let unreadable = |_| os::FileError::Unreadable("The folder");
+    // A folder of too many entries, or Ctrl+C, ends the look as itself (AUD-027-FUN002).
+    let unreadable = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::FileTooLarge => InputError::TooManyEntries(os::MOST_ENTRIES),
+        std::io::ErrorKind::Interrupted => InputError::Signal,
+        _ => InputError::File(os::FileError::Unreadable("The folder")),
+    };
     let mut files = Vec::new();
     let mut folders = vec![(folder, 0)];
-    let mut met = 1;
+    // The folders inside the one given, as the limit is said (AUD-027-DOC001).
+    let mut met = 0;
     while let Some((folder, depth)) = folders.pop() {
         let left = most - files.len();
         files.extend(os::files_ending(&folder, &ENDINGS, left).map_err(unreadable)?);
@@ -608,10 +614,11 @@ mod tests {
             for name in ["a", "b", "c"] {
                 std::fs::create_dir_all(wide.join(name)).unwrap();
             }
-            assert!(files_within(&wide, 4).is_ok());
+            // The folders inside it count, the one given not (AUD-027-DOC001).
+            assert!(files_within(&wide, 3).is_ok());
             assert!(matches!(
-                files_within(&wide, 3),
-                Err(InputError::TooManyFolders(3))
+                files_within(&wide, 2),
+                Err(InputError::TooManyFolders(2))
             ));
         })
         .unwrap();

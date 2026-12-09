@@ -720,6 +720,7 @@
     "sskr.share-set.no-digest": "marked shares of a set each of whose shares restores it alone, which keeps no digest to repair them together by (AUD-026-API001)",
     "cli.input.folder-too-many-card-codes": "files whose cards hold more codes than are read, refused before a backup is chosen, so that one past them is not missed (AUD-024-FUN001)",
     "cli.input.folder-too-many-folders": "a folder with more folders inside it than are read, refused before any file is read, so that a backup past them is not missed (AUD-024-API002)",
+    "cli.input.folder-too-many-entries": "a folder of more entries of any kind than are looked at, refused before a backup is chosen, so that the look ends (AUD-027-FUN002)",
     "cli.input.folder-file-unreadable": "a file of a folder whose start could not be read, refused before any backup is chosen, as it may hold one (AUD-026-FUN001)",
     "cli.input.folder-too-many-files": "a folder of more files to read than are read, refused before any is read, so that a backup beyond them is not missed (AUD-023-FUN001)",
     "cli.input.pdf-without-legend": "the port's own SeedStitch command (crates/mnemocode-cli/src/input.rs): Decode reads a pattern's PDF, which TS does not have",
