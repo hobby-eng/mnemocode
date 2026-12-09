@@ -1,0 +1,22 @@
+[package]
+name = "mnemocode-library-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "aud-023-mixed-groups"
+path = "../../harnesses/0.3.0/AUD-023/mixed_groups.rs"
+
+[workspace]
+
+[dependencies]
+mnemocode = { path = "../../../../crates/mnemocode" }
+
+[patch.crates-io]
+bc-crypto = { path = "../../../../shims/bc-crypto" }
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
