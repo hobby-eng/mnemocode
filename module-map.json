@@ -747,7 +747,6 @@
     "cli.encode-command.repair-mode": "--repair in the Original Seedshift (ADR 0013)",
     "cli.encode-command.repair-form": "--repair with codes in colours (ADR 0013)",
     "cli.encode-command.repair-shares": "--repair with --sskr (ADR 0013)",
-    "cli.encode-command.repair-cards": "--repair with cards (ADR 0013)",
     "cli.input.repair-count": "decode --repair with a number other than 3 or 6 (ADR 0013)",
     "cli.input.repair-conflict": "decode --repair against what the record names (ADR 0013)",
     "cli.input.repair-codes": "codes too few or too many for a phrase and the repair words named (ADR 0013)",

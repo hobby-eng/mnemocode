@@ -170,6 +170,54 @@ pub(crate) fn backup_code_lines(text: &str, form: Form, kind: &str) -> Vec<Strin
     lines
 }
 
+/// The heading of a backup's repair words, shown apart from its codes.
+const REPAIR_HEADING: &str = "REPAIR WORDS";
+/// The warning beside repair words where printed cards are saved, which do not hold them.
+const CARDS_WITHOUT_REPAIR: &str =
+    "These words are not on the cards: write them down yourself and keep them safe.";
+
+/// The repair words of a backup apart from its codes, never as one phrase with them: under their own
+/// heading, with what they are for, as English `words` first, then as `codes` in the backup's form
+/// with that form's `label`, where it is not English words; with `cards`, a warning that the cards
+/// saved do not hold them.
+pub(crate) fn repair_code_lines(
+    words: &str,
+    codes: Option<(&str, Form, &str)>,
+    cards: bool,
+) -> Vec<String> {
+    let count = words.split_whitespace().count();
+    let mut lines = vec![
+        String::new(),
+        paint(Channel::Output, style::HEADING, REPAIR_HEADING),
+    ];
+    let note = format!(
+        "Write these {count} repair words down too. You do not need them to restore the seed phrase. If a code of the backup is lost or cannot be read, they let MnemoCode restore it. Keep them as secret as the backup, best in another safe place, so that one accident cannot damage both."
+    );
+    lines.extend(
+        wrap_text(&note, super::TEXT_WIDTH)
+            .iter()
+            .map(|line| paint(Channel::Output, style::MUTED, line)),
+    );
+    if cards {
+        lines.push(paint(Channel::Output, style::WARNING, CARDS_WITHOUT_REPAIR));
+    }
+    lines.push(String::new());
+    match codes {
+        None => lines.extend(code_block_lines(words, Form::English, "repair words")),
+        Some((codes, form, label)) => {
+            lines.push(paint(Channel::Output, style::STRONG, words));
+            lines.push(String::new());
+            lines.push(paint(
+                Channel::Output,
+                style::MUTED,
+                &format!("The same words as {label}:"),
+            ));
+            lines.extend(code_block_lines(codes, form, "repair words"));
+        }
+    }
+    lines
+}
+
 /// The codes of a backup or a share, `kind`, to save: in order, then where they end, then their
 /// joined form after a blank line; as they are where standard output is no terminal.
 pub(crate) fn code_block_lines(text: &str, form: Form, kind: &str) -> Vec<String> {
@@ -249,6 +297,28 @@ pub(crate) fn print_sentence(sentence: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Repair words come under their own heading, in English words first, then in the backup's
+    /// form where it is another; never as one phrase with the backup's codes.
+    #[test]
+    fn repair_words_are_shown_apart_in_words_then_in_the_form() {
+        let shown = repair_code_lines(
+            "circle play virtual",
+            Some(("81F3 5448 522E", Form::Unicode, "Unicode codes")),
+            true,
+        );
+        let text = shown.join("\n");
+        assert!(text.contains(REPAIR_HEADING));
+        assert!(text.contains("3 repair words"));
+        let words = text.find("circle play virtual").unwrap();
+        let codes = text.find("81F3").unwrap();
+        assert!(words < codes);
+        assert!(text.contains("The same words as Unicode codes:"));
+        assert!(text.contains(CARDS_WITHOUT_REPAIR));
+        let english = repair_code_lines("circle play virtual", None, false).join("\n");
+        assert!(!english.contains("The same words as"));
+        assert!(!english.contains(CARDS_WITHOUT_REPAIR));
+    }
 
     #[test]
     fn a_fingerprint_line_names_its_phrase() {
