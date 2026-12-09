@@ -561,22 +561,23 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
             _ => continue,
         };
         match entry.made {
-            Made::File(file) if !entry.used => {
-                let removed = removable && remove_reserved(&file, &entry.path);
+            Made::File(_) if entry.used => {}
+            // Not told the one made: named, never removed nor called empty (AUD-022-SEC003).
+            _ if !removable => left.push(Left::Unchecked(entry.path)),
+            Made::File(file) => {
+                let removed = remove_reserved(&file, &entry.path);
                 drop(file);
                 if !removed && may_remain(&entry.path) {
                     left.push(Left::EmptyFile(entry.path));
                 }
             }
             Made::Folder { .. } | Made::Task { .. } if holds_nothing(&entry.path) => {
-                if (!removable || fs::remove_dir(&entry.path).is_err()) && may_remain(&entry.path) {
+                if fs::remove_dir(&entry.path).is_err() && may_remain(&entry.path) {
                     left.push(Left::EmptyFolder(entry.path));
                 }
             }
-            // Not told the one made, or not to be looked into: named, never removed.
-            Made::Folder { .. } | Made::Task { .. }
-                if !removable || fs::read_dir(&entry.path).is_err() =>
-            {
+            // Not to be looked into: named, never removed.
+            Made::Folder { .. } | Made::Task { .. } if fs::read_dir(&entry.path).is_err() => {
                 left.push(Left::Unchecked(entry.path));
             }
             Made::Folder { .. } if !entry.used => left.push(Left::PartlyFilled(entry.path)),
