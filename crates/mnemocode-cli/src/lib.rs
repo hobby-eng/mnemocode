@@ -462,6 +462,10 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
     status
 }
 
+/// What is said of something made for the results that could not be told the one made.
+const UNCHECKED: &str =
+    "could not be checked and was left as it is: look at it and delete it if it is the one made";
+
 /// Names the staging folders that could not be removed, and what was made before the seed phrase
 /// and stayed.
 fn report_left(left: Vec<std::path::PathBuf>, unused: Vec<os::LeftPrepared>) {
@@ -484,14 +488,14 @@ fn report_left(left: Vec<std::path::PathBuf>, unused: Vec<os::LeftPrepared>) {
             os::LeftPrepared::PartlyFilled(path) => {
                 ("The folder", path, "holds part of a save that failed")
             }
-            os::LeftPrepared::Unchecked(path) => (
-                "The folder",
-                path,
-                "could not be checked and was left as it is: look at it and delete it if it is the one made",
-            ),
+            os::LeftPrepared::Unchecked(path) => ("The folder", path, UNCHECKED),
+            os::LeftPrepared::UncheckedFile(path) => ("The file", path, UNCHECKED),
         };
         // Each but an unchecked one is the program's own, to be deleted.
-        let advice = if matches!(left, os::LeftPrepared::Unchecked(_)) {
+        let advice = if matches!(
+            left,
+            os::LeftPrepared::Unchecked(_) | os::LeftPrepared::UncheckedFile(_)
+        ) {
             ""
         } else {
             ": delete it"

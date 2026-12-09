@@ -510,9 +510,11 @@ pub(crate) enum Left {
     /// An output's folder that a failed save left part of its files in, which is never removed:
     /// it may hold what a person wants to look at.
     PartlyFilled(PathBuf),
-    /// What could not be told the one made, or looked into: left, as it may be another's
+    /// A folder that could not be told the one made, or looked into: left, as it may be another's
     /// (AUD-022-SEC003).
     Unchecked(PathBuf),
+    /// A file that could not be told the one made: left, and named a file (AUD-027-UI001).
+    UncheckedFile(PathBuf),
 }
 
 /// Removes what was made before the seed phrase and stayed unused, for a command about to end: a
@@ -564,6 +566,7 @@ pub(super) fn remove_unused_within(within: impl Fn(&Path) -> bool) -> Vec<Left> 
         match entry.made {
             Made::File(_) if entry.used => {}
             // Not told the one made: named, never removed nor called empty (AUD-022-SEC003).
+            Made::File(_) if !removable => left.push(Left::UncheckedFile(entry.path)),
             _ if !removable => left.push(Left::Unchecked(entry.path)),
             Made::File(file) => {
                 let removed = remove_reserved(&file, &entry.path);
