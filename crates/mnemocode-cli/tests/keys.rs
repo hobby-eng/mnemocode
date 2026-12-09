@@ -73,9 +73,10 @@ fn a_terminal_that_cannot_be_read_ends_the_command_with_why() {
         };
         thread::sleep(Duration::from_millis(200));
         assert_eq!(status.code(), Some(1), "{command}: {}", written());
-        // The tests' worker (MNEMOCODE_TEST_WORKER, as os/env.rs reads it) reads through its
-        // parent's raw mode, as on Windows: the read itself fails there, in the system's words.
-        let worker = std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1");
+        // The tests' worker (MNEMOCODE_TEST_WORKER, as os/env.rs reads it, in the tests' builds
+        // only) reads through its parent's raw mode, as on Windows: the read itself fails there.
+        let worker = cfg!(debug_assertions)
+            && std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1");
         let reason = if worker { "os error 11" } else { "O_NONBLOCK" };
         assert!(written().contains(reason), "{command}: {}", written());
     }

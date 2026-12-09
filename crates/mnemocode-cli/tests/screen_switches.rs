@@ -5,6 +5,8 @@
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
 #![cfg(unix)]
+// The variables work in the tests' builds only, so a release build skips these tests.
+#![cfg(debug_assertions)]
 #![expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,

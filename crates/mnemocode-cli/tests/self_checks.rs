@@ -14,8 +14,9 @@ use std::process::Command;
 
 use common::{SHARES, folder};
 
-/// The secret of the official shares of BCR-2020-011: only the engine's cases compare it.
-const ENGINE_ANSWER: &[u8] = b"7daa851251002874e1a1995f0897e6b1";
+/// The first half of the secret of the official shares of BCR-2020-011, which only the engine's
+/// cases compare: a release build compares the answer in two halves of 16 bytes, kept apart.
+const ENGINE_ANSWER: &[u8] = b"7daa851251002874";
 
 #[test]
 fn a_changed_answer_of_the_share_engine_stops_a_share_command_before_it_reads_a_share() {

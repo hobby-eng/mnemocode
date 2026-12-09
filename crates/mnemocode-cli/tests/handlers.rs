@@ -4,6 +4,8 @@
 
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]
+// Its variable works in the tests' builds only: a release build keeps the Windows test alone.
+#![cfg(any(windows, debug_assertions))]
 #![expect(
     clippy::disallowed_types,
     reason = "the test runs the program with a variable of the tests' builds"
@@ -14,6 +16,7 @@ mod common;
 use std::process::{Command, Stdio};
 
 /// The handlers the program installs at its start, by the names the tests' builds read.
+#[cfg(debug_assertions)]
 const HANDLERS: &[&str] = if cfg!(windows) {
     &["console", "delivery"]
 } else {
@@ -22,6 +25,7 @@ const HANDLERS: &[&str] = if cfg!(windows) {
     ]
 };
 
+#[cfg(debug_assertions)]
 #[test]
 fn a_handler_the_system_does_not_take_stops_the_command_before_its_secret() {
     let folder = common::folder("handlers");
