@@ -245,8 +245,12 @@ calls! { relay;
         }
     }
     /// The folders in `folder`.
-    34 folders_in(folder: PathBuf) -> io::Result<Vec<PathBuf>> {
-        if local(&folder) { files::folders_in(&folder) } else { Err(refused()) }
+    34 folders_in(folder: PathBuf, most: usize) -> io::Result<Vec<PathBuf>> {
+        if local(&folder) {
+            files::folders_in(&folder, most.min(MOST_LISTED))
+        } else {
+            Err(refused())
+        }
     }
     /// Whether a file may be made in `folder`.
     35 may_write(folder: PathBuf) -> bool {
@@ -289,6 +293,14 @@ calls! { relay;
     /// Whether the file `path` starts with `prefix`.
     40 file_starts_with(path: PathBuf, prefix: Vec<u8>) -> bool {
         local(&path) && files::file_starts_with(&path, &prefix)
+    }
+    /// The first bytes of the file `path`, at most 16.
+    45 file_start(path: PathBuf, most: usize) -> Result<Vec<u8>, FileError> {
+        if local(&path) {
+            files::file_start(&path, most.min(16))
+        } else {
+            Err(FileError::Unreadable("The file"))
+        }
     }
     /// The staging folders that stayed, removed where they can be.
     41 remove_left() -> Vec<PathBuf> {

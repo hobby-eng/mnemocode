@@ -56,6 +56,10 @@ pub(crate) enum InputError {
     TooDeep(usize),
     /// Files whose cards hold more codes than are read: how many are.
     TooManyCardCodes(usize),
+    /// A folder with more folders inside it than are read: how many are (AUD-024-API002).
+    TooManyFolders(usize),
+    /// A file of a folder whose start could not be read: it may hold a backup (AUD-026-FUN001).
+    UnreadableInFolder(PathBuf),
 }
 
 impl std::fmt::Display for InputError {
@@ -91,6 +95,15 @@ impl std::fmt::Display for InputError {
                 f,
                 "This folder has folders more than {levels} levels down, which are not read: give a folder nearer to the backup, as one below them would not be seen."
             ),
+            Self::TooManyFolders(most) => write!(
+                f,
+                "This folder holds more than {most} folders, with the folders inside them, which are not all read: give a folder nearer to the backup, as one past them would not be seen."
+            ),
+            Self::UnreadableInFolder(path) => write!(
+                f,
+                "The file {} of this folder could not be read, and it may hold a backup: nothing is chosen. Let it be read, or move it out of the folder.",
+                secret_protection_core::displayable(&path.to_string_lossy())
+            ),
             Self::TooManyFiles(most) => write!(
                 f,
                 "This folder holds more than {most} files ending in .pdf, .png, .jpg or .jpeg, with the folders inside it: give the folder of the backup, or move the files out that are no backup, as one beyond them would not be seen."
@@ -116,6 +129,8 @@ impl Refusal for InputError {
             Self::TooManyFiles(_) => "cli.input.folder-too-many-files",
             Self::TooDeep(_) => "cli.input.folder-too-deep",
             Self::TooManyCardCodes(_) => "cli.input.folder-too-many-card-codes",
+            Self::TooManyFolders(_) => "cli.input.folder-too-many-folders",
+            Self::UnreadableInFolder(_) => "cli.input.folder-file-unreadable",
         }
     }
 }

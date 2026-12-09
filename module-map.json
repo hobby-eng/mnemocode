@@ -717,6 +717,8 @@
     "embroidery.phrase.share": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
     "cli.input.folder-too-deep": "a folder with folders below the deepest level read, refused before any file is read, so that a backup below them is not missed (AUD-023-FUN001 review)",
     "cli.input.folder-too-many-card-codes": "files whose cards hold more codes than are read, refused before a backup is chosen, so that one past them is not missed (AUD-024-FUN001)",
+    "cli.input.folder-too-many-folders": "a folder with more folders inside it than are read, refused before any file is read, so that a backup past them is not missed (AUD-024-API002)",
+    "cli.input.folder-file-unreadable": "a file of a folder whose start could not be read, refused before any backup is chosen, as it may hold one (AUD-026-FUN001)",
     "cli.input.folder-too-many-files": "a folder of more files to read than are read, refused before any is read, so that a backup beyond them is not missed (AUD-023-FUN001)",
     "cli.input.pdf-without-legend": "the port's own SeedStitch command (crates/mnemocode-cli/src/input.rs): Decode reads a pattern's PDF, which TS does not have",
     "embroidery.phrase.legend-not-read": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",

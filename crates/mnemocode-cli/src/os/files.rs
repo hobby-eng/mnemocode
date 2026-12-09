@@ -158,14 +158,18 @@ pub(crate) fn files_ending(
     Ok(found)
 }
 
-/// The folders directly in `folder`, sorted by name: its files and links are left out.
-pub(crate) fn folders_in(folder: &Path) -> io::Result<Vec<PathBuf>> {
-    in_parent!(parent::folders_in(folder.to_path_buf()));
+/// The folders directly in `folder`, sorted by name: its files and links are left out. One more
+/// than `most` ends the look, unsorted, as [`files_ending`] does (AUD-024-API002).
+pub(crate) fn folders_in(folder: &Path, most: usize) -> io::Result<Vec<PathBuf>> {
+    in_parent!(parent::folders_in(folder.to_path_buf(), most));
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         if entry.file_type()?.is_dir() {
             found.push(entry.path());
+            if found.len() > most {
+                return Ok(found);
+            }
         }
     }
     found.sort();
@@ -363,6 +367,18 @@ pub(crate) fn file_starts_with(path: &Path, prefix: &[u8]) -> bool {
     file.take(prefix.len() as u64)
         .read_to_end(&mut start)
         .is_ok_and(|_| start == prefix)
+}
+
+/// The first `most` bytes of the regular file at `path`, fewer where it is shorter; refused where it
+/// cannot be opened or read, told apart from a file that starts otherwise (AUD-026-FUN001).
+pub(crate) fn file_start(path: &Path, most: usize) -> Result<Vec<u8>, FileError> {
+    in_parent!(parent::file_start(path.to_path_buf(), most));
+    let file = open_regular(path, "The file")?;
+    let mut start = Vec::with_capacity(most);
+    file.take(most as u64)
+        .read_to_end(&mut start)
+        .map_err(|_| FileError::Unreadable("The file"))?;
+    Ok(start)
 }
 
 /// The regular file at `path`, opened to read without waiting on a pipe; `what` names it in a
