@@ -212,8 +212,8 @@ fn files_within(path: &Path, most: usize) -> Result<Vec<PathBuf>, InputError> {
 /// its codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FileRead {
-    /// Printed cards, which hold no repair words: the encoder refuses them beside cards
-    /// (AUD-017-UI002).
+    /// Printed cards, which hold no repair words: they print the backup's codes alone, the repair
+    /// words written down apart (AUD-017-UI002).
     pub(crate) cards: bool,
     /// The words of the phrase whose cards were read, where the person said them there.
     pub(crate) words: Option<usize>,

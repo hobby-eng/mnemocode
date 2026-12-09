@@ -119,7 +119,7 @@ pub(in super::super) const PAGE: CommandHelp = CommandHelp {
     asks: Some(&[
         (
             "New backup",
-            "first: form, Seedshift, shares, where it goes, cards and heirs, unless options of the new backup give it",
+            "first: form, Seedshift, repair words, shares, heirs, where it goes and its cards, unless options of the new backup give it",
         ),
         (
             "New dates",
