@@ -1,8 +1,8 @@
 # Canonical release build. It produces, byte for byte the same on every machine, the executables
 # for Linux on x86-64 and ARM64 and for Windows on x86-64, and every page's WebAssembly file. macOS
 # builds need Apple's SDK and are made by the release workflow on macOS runners. Every tool is
-# pinned: the base image by digest, downloads by SHA-256, Ubuntu packages by an archive snapshot
-# date, Rust crates by Cargo.lock.
+# pinned: the base image by digest, downloads and Ubuntu packages by SHA-256, Rust crates by
+# Cargo.lock.
 
 FROM buildpack-deps:noble@sha256:27bdb6ab1ca0df6acfe341752ee4d9c08a341d80e3ee75ccc3b34b79af0dfaf1 AS toolchain
 
@@ -11,7 +11,7 @@ ARG CARGO_BUILD_JOBS
 
 ARG RUSTUP_VERSION=1.29.2
 ARG RUSTUP_INIT_SHA256=5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4
-# Ubuntu archive snapshot for the cross compilers, so that their versions never change.
+# The Ubuntu archive snapshot that packaging/ubuntu-debs.sha256 was taken from.
 ARG UBUNTU_SNAPSHOT=20261009T000000Z
 
 ENV CARGO_HOME=/root/.cargo \
@@ -19,18 +19,16 @@ ENV CARGO_HOME=/root/.cargo \
     PATH=/root/.cargo/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
     CI=true
 
-# C cross compilers' linkers for ARM64 Linux and for Windows (MinGW-w64). The update and security
-# suites of the same snapshot are needed too: the base image already carries updated packages, such
-# as binutils-common, that the cross binutils must match.
-RUN for suite in noble noble-updates noble-security; do \
-      printf 'deb [check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/%s %s main universe\n' \
-        "${UBUNTU_SNAPSHOT}" "${suite}"; \
-    done > /etc/apt/sources.list.d/snapshot.list \
+# C cross compilers' linkers for ARM64 Linux and for Windows (MinGW-w64): the packages apt chose
+# from the snapshot, update and security suites included, since the base image already carries
+# updated packages, such as binutils-common, that the cross binutils must match. Each comes from the
+# snapshot or, where it fails, from Launchpad, and is installed only with its listed SHA-256.
+COPY packaging/ubuntu-debs.sh packaging/ubuntu-debs.sha256 /tmp/ubuntu-debs/
+RUN bash /tmp/ubuntu-debs/ubuntu-debs.sh "${UBUNTU_SNAPSHOT}" /tmp/ubuntu-debs/ubuntu-debs.sha256 \
+      /tmp/ubuntu-debs/files \
     && rm -f /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update \
-    && apt-get install --yes --no-install-recommends \
-         gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-mingw-w64-x86-64 \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install --yes --no-install-recommends /tmp/ubuntu-debs/files/*.deb \
+    && rm -rf /tmp/ubuntu-debs /var/lib/apt/lists/*
 
 RUN curl --fail --silent --show-error --location \
       "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" \
