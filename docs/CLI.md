@@ -10,7 +10,7 @@ Check a download before running it. `SHA256SUMS` lists its SHA-256 hash, `SHA256
 
 ```bash
 set -euo pipefail
-file=mnemocode-0.2.0-linux-x64
+file=mnemocode-0.3.0-linux-x64
 gpg --show-keys --with-colons RELEASE-SIGNING-KEY.asc | grep -qx 'fpr:::::::::28FC51B1DB80DF2101128CB30EDD4814591DD095:'
 gpg --import RELEASE-SIGNING-KEY.asc
 gpg --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | grep -q '^\[GNUPG:\] VALIDSIG .*28FC51B1DB80DF2101128CB30EDD4814591DD095'
@@ -19,19 +19,19 @@ chmod +x "$file"
 ./"$file" self-test
 ```
 
-A warning from `gpg --verify` that you have not certified the key is separate from signature validity. On macOS, replace `sha256sum --check --strict` with `shasum -a 256 --check`. On Windows, after the GnuPG steps, compare `(Get-FileHash -Algorithm SHA256 mnemocode-0.2.0-win-x64.exe).Hash` with the hash on the line for that file name in `SHA256SUMS`; `Get-FileHash` alone does not verify the signature.
+A warning from `gpg --verify` that you have not certified the key is separate from signature validity. On macOS, replace `sha256sum --check --strict` with `shasum -a 256 --check`. On Windows, after the GnuPG steps, compare `(Get-FileHash -Algorithm SHA256 mnemocode-0.3.0-win-x64.exe).Hash` with the hash on the line for that file name in `SHA256SUMS`; `Get-FileHash` alone does not verify the signature.
 
 On the connected computer used to download the release, the [GitHub CLI](https://cli.github.com/) can also check that the file was built by the release workflow from the tag:
 
 ```bash
-gh attestation verify mnemocode-0.2.0-linux-x64 --repo hobby-eng/mnemocode --signer-workflow hobby-eng/mnemocode/.github/workflows/release.yml --source-ref refs/tags/v0.2.0
+gh attestation verify mnemocode-0.3.0-linux-x64 --repo hobby-eng/mnemocode --signer-workflow hobby-eng/mnemocode/.github/workflows/release.yml --source-ref refs/tags/v0.3.0
 ```
 
 The executable contains the program, artwork, fonts and native SSKR engine. PDF, PNG and JPEG export need no external image converter. To package a source build for Linux x64:
 
 ```bash
 cargo xtask release build x86_64-unknown-linux-gnu
-cargo xtask verify-executable dist/release/mnemocode-0.2.0-linux-x64
+cargo xtask verify-executable dist/release/mnemocode-0.3.0-linux-x64
 ```
 
 Other target names and the canonical build are described in [Releasing](RELEASING.md). A development build uses `cargo build --locked -p mnemocode-cli`.

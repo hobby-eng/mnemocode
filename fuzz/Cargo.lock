@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "mnemocode"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64ct",
  "bc-rand",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "mnemocode-cards"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jpeg-encoder",
  "libm",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "mnemocode-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "getrandom 0.4.4",
  "libc",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "mnemocode-embroidery"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image-webp",
  "libm",

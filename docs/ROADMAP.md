@@ -17,6 +17,10 @@ Each release carries the WebAssembly files of the pages of the [multi-chain wall
 
 - split a phrase into several groups of shares from the command line and the menu, as the Rust library's `split_groups` and the browser's `splitGroups` already do: a threshold of groups, and each group's own threshold and count.
 
+## Test coverage
+
+- measure the command-line program with its protections on: a profile written continuously stays open, which the isolation refuses, and one written at the exit is lost where the command has closed its file access.
+
 ## Faster searches and larger workloads
 
 - speed up recovery of several forgotten words, with the same wallet checks for every supported coin;

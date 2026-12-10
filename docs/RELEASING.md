@@ -40,11 +40,11 @@ cargo xtask verify-executable dist/release/mnemocode-<version>-linux-x64
 Then measure the line coverage of the tests on Linux with cargo-llvm-cov, using the same tests as
 `cargo xtask check`, and record it. `docs/COVERAGE.md` gives the revision, the fingerprint of the
 measured sources, the command, the totals for each crate and what the measurement leaves out. The
-README states the total and links to that document. The command-line binary closes its own file
-access once its protections are on, so write the profile continuously: set
-`RUSTFLAGS="-C llvm-args=-runtime-counter-relocation"` and put `%c` in `LLVM_PROFILE_FILE`. Without
-that, the command-line tests lose their counters, and one of them fails on the profiler's error
-message.
+README states the total and links to that document. Write the profile at the exit, with `%p` and
+without `%c` in `LLVM_PROFILE_FILE`: a profile written continuously stays open as a descriptor, which
+the isolation refuses, so every command that reads a secret would stop before it. A command that has
+closed its own file access by its end cannot write its profile then, so the command-line figure
+leaves out what such commands run; `docs/COVERAGE.md` says so.
 
 The canonical Dockerfile accepts an optional `CARGO_BUILD_JOBS` build argument. Set it with
 `docker buildx build --build-arg CARGO_BUILD_JOBS=<jobs> ...` to choose Cargo parallelism for

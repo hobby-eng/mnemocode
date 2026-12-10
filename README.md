@@ -6,7 +6,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#provenance-and-license)
 [![Release](https://img.shields.io/github/v/release/hobby-eng/mnemocode)](https://github.com/hobby-eng/mnemocode/releases)
 
-This README describes MnemoCode 0.2.0, the Rust version; its executables are on the [releases page](https://github.com/hobby-eng/mnemocode/releases). Records and shares of earlier versions remain readable.
+This README describes MnemoCode 0.3.0, the Rust version; its executables are on the [releases page](https://github.com/hobby-eng/mnemocode/releases). Records and shares of earlier versions remain readable.
 
 MnemoCode writes a wallet seed phrase (a BIP39 mnemonic) as numbers, Unicode codes or colors, or hides it in the legend of a cross-stitch pattern. You can mask it with dates, divide it into Shamir shares, print it on cards, or search for missing recovery material. It works offline as a command-line program, Rust library or WebAssembly module.
 
@@ -27,8 +27,8 @@ Changing the way a phrase is written and masking it with dates are **not encrypt
 On Linux x64, after verification:
 
 ```bash
-chmod +x mnemocode-0.2.0-linux-x64
-./mnemocode-0.2.0-linux-x64
+chmod +x mnemocode-0.3.0-linux-x64
+./mnemocode-0.3.0-linux-x64
 ```
 
 The executable includes its artwork, fonts and SSKR engine. It draws PDFs, PNGs and JPEGs itself; Node.js and Poppler are not needed.
@@ -551,7 +551,7 @@ The `mnemocode` crate provides transformations, recovery, shares and wallet chec
 
 ## Source layout and review
 
-See the [architecture](docs/ARCHITECTURE.md), [audit index](docs/audits/README.md) and [release procedure](docs/RELEASING.md). CI checks source, tests and platform input handling; release workflows build and check the executables. The tests cover 81.07% of the source lines of MnemoCode's own crates on Linux x86-64 (2026-11-16, commit `74b03e9`, measured before the last changes of 0.2.0); [test coverage](docs/COVERAGE.md) gives each crate and what the figure leaves out.
+See the [architecture](docs/ARCHITECTURE.md), [audit index](docs/audits/README.md) and [release procedure](docs/RELEASING.md). CI checks source, tests and platform input handling; release workflows build and check the executables. The tests cover 71.05% of the source lines of MnemoCode's own crates on Linux x86-64 (2026-12-09, 0.3.0), the libraries over 90%; [test coverage](docs/COVERAGE.md) gives each crate and what the figure leaves out, such as what a command runs after it has closed its own file access.
 
 ## Provenance and license
 
