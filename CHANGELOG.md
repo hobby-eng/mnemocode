@@ -80,6 +80,7 @@
 - A PNG or JPEG that holds no backup is refused as such, not as text that is not UTF-8.
 - Marked shares of a set of threshold 1 are refused with `joint::NoFitKind::NoDigest` (`sskr.share-set.no-digest`); `sskr-export`, menu entry 6 and the browser's `Recovery.repairShares` still repair each alone by its checksum.
 - The count of combinations of a share repair is exact.
+- Shares with every element marked no longer run a share repair out of memory: it refuses them and asks for fewer marks.
 - A pattern's PDF with many unfinished entries of private data is read in linear time.
 - Decode and Re-encode without `--ask-secrets` refuse a set of shares, which `sskr-combine` reads.
 - A pattern made from a PNG is turned upright by its EXIF orientation.

@@ -285,7 +285,9 @@ pub(crate) struct ReadingSpace {
     particular: Bits,
     basis: Vec<Bits>,
     payload: SecretBytes,
-    payload_deltas: Vec<SecretBytes>,
+    /// The change to the payload of each direction of the basis, in one buffer: a locked buffer
+    /// each takes a page each, and shares all marked have hundreds.
+    payload_deltas: SecretBytes,
 }
 
 impl fmt::Debug for ReadingSpace {
@@ -333,17 +335,19 @@ impl ReadingSpace {
         );
         let solved = solve(&columns, &baseline)?;
         let (_, payload) = Self::at(&reading, &solved.particular);
-        let payload_deltas = solved
-            .free
-            .iter()
-            .map(|direction| {
-                let (_, mut delta) = Self::at(&reading, &solved.particular.xor(direction));
-                for (byte, base) in delta.iter_mut().zip(payload.iter()) {
-                    *byte ^= base;
-                }
-                delta
-            })
-            .collect();
+        let mut payload_deltas = SecretBytes::zeroed(
+            "changes to a share's payload",
+            solved.free.len() * payload.len(),
+        );
+        for (delta, direction) in payload_deltas
+            .chunks_exact_mut(payload.len())
+            .zip(&solved.free)
+        {
+            let (_, changed) = Self::at(&reading, &solved.particular.xor(direction));
+            for ((byte, change), base) in delta.iter_mut().zip(changed.iter()).zip(payload.iter()) {
+                *byte = change ^ base;
+            }
+        }
         Some(Self {
             reading,
             particular: solved.particular,
@@ -401,7 +405,7 @@ impl ReadingSpace {
     /// The payload at basis choice `own`, in a locked buffer.
     pub(crate) fn payload_at(&self, own: &Bits) -> SecretBytes {
         let mut payload = SecretBytes::copy_of("a share's payload", &self.payload);
-        for (index, delta) in self.payload_deltas.iter().enumerate() {
+        for (index, delta) in self.deltas().enumerate() {
             if own.bit(index) {
                 for (byte, change) in payload.iter_mut().zip(delta.iter()) {
                     *byte ^= change;
@@ -413,9 +417,13 @@ impl ReadingSpace {
 
     /// A payload byte no solution changes; none where one does.
     pub(crate) fn fixed_payload_byte(&self, index: usize) -> Option<u8> {
-        self.payload_deltas
-            .iter()
+        self.deltas()
             .all(|delta| delta[index] == 0)
             .then(|| self.payload[index])
+    }
+
+    /// The change to the payload of each direction of the basis.
+    fn deltas(&self) -> std::slice::ChunksExact<'_, u8> {
+        self.payload_deltas.chunks_exact(self.payload.len())
     }
 }

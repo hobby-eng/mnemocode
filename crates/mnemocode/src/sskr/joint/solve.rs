@@ -226,7 +226,9 @@ pub(crate) struct Branch {
     members: Vec<u8>,
     particular: Bits,
     visible: Vec<Bits>,
-    visible_deltas: Vec<SecretBytes>,
+    /// The changes to (S, D) of the visible directions in one buffer: a locked buffer each ran out
+    /// of memory with thousands of branches of hundreds of directions.
+    visible_deltas: SecretBytes,
     hidden: Vec<Bits>,
     secret_and_digest: SecretBytes,
 }
@@ -257,6 +259,16 @@ impl SolvedWays {
         self.no_digest |= more.no_digest;
         self
     }
+}
+
+/// `parts`, each `length` bytes, one after another in one buffer.
+fn one_buffer(parts: &[SecretBytes], length: usize) -> SecretBytes {
+    let mut buffer =
+        SecretBytes::zeroed("changes to a secret and its digest", parts.len() * length);
+    for (place, part) in buffer.chunks_exact_mut(length).zip(parts) {
+        place.copy_from_slice(part);
+    }
+    buffer
 }
 
 /// Splits `directions` by whether they change (S, D); a hidden one is reduced so it changes none.
@@ -433,7 +445,8 @@ impl LabelWalk {
         let sd_at = |z: &Bits| {
             secret_and_digest(&joint.payloads_at(z), &members, &base, joint.secret_bytes)
         };
-        let (visible, visible_deltas, hidden) = split_by_digest(&free, &sd_at, &particular);
+        let (visible, deltas, hidden) = split_by_digest(&free, &sd_at, &particular);
+        let visible_deltas = one_buffer(&deltas, 2 * joint.secret_bytes);
         let secret_and_digest = sd_at(&particular);
         self.ways.branches.push(Branch {
             joint: joint.clone(),
@@ -546,7 +559,8 @@ impl Branch {
 
     /// The change to (S, D) of visible direction `index`.
     pub(crate) fn visible_delta(&self, index: usize) -> &[u8] {
-        &self.visible_deltas[index]
+        let length = 2 * self.joint.secret_bytes;
+        &self.visible_deltas[index * length..(index + 1) * length]
     }
 
     /// The joint point of step `step` of the search, in Gray code order.
@@ -567,8 +581,8 @@ impl Branch {
         let directions = self
             .visible
             .iter()
-            .zip(&self.visible_deltas)
-            .map(|(direction, delta)| (direction, Bits::of_bytes(delta)))
+            .enumerate()
+            .map(|(index, direction)| (direction, Bits::of_bytes(self.visible_delta(index))))
             .chain(
                 self.hidden
                     .iter()
