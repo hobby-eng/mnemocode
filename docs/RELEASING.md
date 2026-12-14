@@ -50,6 +50,11 @@ The canonical Dockerfile accepts an optional `CARGO_BUILD_JOBS` build argument. 
 `docker buildx build --build-arg CARGO_BUILD_JOBS=<jobs> ...` to choose Cargo parallelism for
 toolchain installation and artifact compilation within the machine's available memory.
 
+Last, push the release commit to a draft branch and run the release workflow on it by hand
+(`gh workflow run release.yml --ref <branch>`). It runs everything the tag will run and makes no
+draft: the ignored tests in a release build, the fuzzing, the canonical build and its rebuild.
+Plain CI runs none of them, so tag only once this run is green.
+
 ## Signed tag
 
 Make an annotated tag, signed like the commits with the SSH key that Git is set up with, and push
