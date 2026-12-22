@@ -266,12 +266,7 @@ fn read_standard_input(limit: usize) -> Result<SecretBytes, InputError> {
             os::read_input(buffer)
         }
     }
-    Ok(os::read_bounded(
-        &mut Standard,
-        4096,
-        limit,
-        STANDARD_INPUT_NAME,
-    )?)
+    Ok(os::read_bounded(Standard, limit, STANDARD_INPUT_NAME)?)
 }
 
 /// `bytes` as strict UTF-8 text, refused naming `what`; the bytes are wiped either way.

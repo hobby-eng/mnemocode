@@ -10,8 +10,8 @@
 mod pages;
 mod storage;
 
-use std::fmt;
 use std::ops::{Deref, DerefMut};
+use std::{fmt, io};
 
 use secret_protection_core::{Nfkd, Secret};
 use zeroize::{Zeroize, Zeroizing};
@@ -23,7 +23,8 @@ pub use pages::any_lock_refused;
 pub use secret_protection_core::{ZeroingAllocator, equal_bytes};
 
 use secret_protection_core::{
-    CLEARING_CUSHION_BYTES, STACK_END_MARGIN_BYTES, Step4K, with_cleared_stack_steps,
+    CLEARING_CUSHION_BYTES, STACK_END_MARGIN_BYTES, Step4K, unlocked_counts,
+    with_cleared_stack_steps,
 };
 
 use crate::refusal::Refusal;
@@ -174,6 +175,36 @@ impl SecretBytes {
         let mut copy = Self::zeroed(label, bytes.len());
         copy.copy_from_slice(bytes);
         copy
+    }
+
+    /// What `reader` gives to its end, at most `most` bytes, read into locked buffers and kept in
+    /// one of its length. One byte more is an error of kind [`io::ErrorKind::FileTooLarge`]; a read
+    /// that a signal interrupted goes on, and what was read is wiped on every error. The reader
+    /// should have no buffer of its own, which nothing would wipe.
+    pub fn read_from(label: &'static str, reader: impl io::Read, most: usize) -> io::Result<Self> {
+        let unlocked = unlocked_counts().buffers;
+        let read = Secret::read_from(reader, most, &[]);
+        // Also for a read that failed, whose buffer is gone.
+        if unlocked_counts().buffers != unlocked {
+            pages::record_refusal();
+        }
+        let read = read?;
+        Ok(Self::copy_of(label, read.as_bytes()))
+    }
+
+    /// The `bytes` bytes that `reader` gives to its end, too many for the lock budget, such as a file
+    /// of a known size: read straight into one buffer made for them, kept as [`SecretBytes::large`]
+    /// keeps its bytes. A shorter input is an error of kind [`io::ErrorKind::UnexpectedEof`], a
+    /// longer one [`io::ErrorKind::FileTooLarge`]; all else is as with [`SecretBytes::read_from`].
+    pub fn read_exact_from(
+        label: &'static str,
+        reader: impl io::Read,
+        bytes: usize,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            bytes: Store::Kept(Secret::read_exact_from(reader, bytes, &[])?),
+            label,
+        })
     }
 
     /// `length` zero bytes, wiped when dropped, refused where the system does not give the memory:
@@ -550,6 +581,27 @@ mod tests {
         file[7] = 1;
         assert_eq!(file[7], 1);
         assert_eq!(format!("{file:?}"), "[a file read back: redacted]");
+    }
+
+    #[test]
+    fn a_read_ends_at_its_limit() {
+        let read = |most| SecretBytes::read_from("a file", &b"abcdefgh"[..], most);
+        assert_eq!(&*read(8).unwrap(), b"abcdefgh");
+        assert_eq!(read(9).unwrap().reserved_bytes(), 8);
+        let refused = read(7).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::FileTooLarge);
+        let long = vec![7; 40_000];
+        let whole = SecretBytes::read_from("a file", &long[..], 40_000);
+        assert_eq!(&*whole.unwrap(), &long[..]);
+    }
+
+    #[test]
+    fn a_read_of_a_known_size_takes_no_more_and_no_less() {
+        let read = |bytes| SecretBytes::read_exact_from("a file", &b"abcdefgh"[..], bytes);
+        assert_eq!(&*read(8).unwrap(), b"abcdefgh");
+        let kind = |bytes| read(bytes).unwrap_err().kind();
+        assert_eq!(kind(9), io::ErrorKind::UnexpectedEof);
+        assert_eq!(kind(7), io::ErrorKind::FileTooLarge);
     }
 
     /// A buffer whose size an answer sets is refused, not ended on, where the system gives no
