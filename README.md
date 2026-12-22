@@ -533,7 +533,7 @@ Before any secret, a command isolates itself with [secret-protection-core](https
 
 ### Unencrypted swap
 
-MnemoCode warns when swap may write secret bytes to the disk unencrypted, or when it cannot tell. On Linux, use encrypted swap or none. On Windows, encrypt the drive with BitLocker, which MnemoCode cannot see, or turn on the page file's own encryption with `fsutil behavior set encryptpagingfile 1` in an administrator's prompt and restart; only the second stops the warning. macOS encrypts its swap. Secret owners request page locks, but locks have a budget and may be refused; large rendered pages and some working copies remain unlocked.
+MnemoCode warns when swap may write secret bytes to the disk unencrypted, or when it cannot tell. On Linux, where swap is not encrypted, it starts itself again so that the system may not swap its memory. That needs systemd's user session, which containers and some remote logins lack, and is not done where a limit on the program's memory would be lost; there it warns instead, so use encrypted swap or none. Where the system may hibernate, which writes all memory to swap, it warns too. On Windows, encrypt the drive with BitLocker, which MnemoCode cannot see, or turn on the page file's own encryption with `fsutil behavior set encryptpagingfile 1` in an administrator's prompt and restart; only the second stops the warning. macOS encrypts its swap. Secret owners request page locks, but locks have a budget and may be refused; large rendered pages and some working copies remain unlocked.
 
 ### Memory lock
 

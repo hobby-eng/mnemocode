@@ -22,7 +22,8 @@ or orders the start otherwise, this section holds:
   descriptors and shared memory before the secret. Since 2026-12-01 (secret-protection-core 0.3)
   also: the memory cap, set by the isolation and required (`limit_memory`, L-RLIMIT-DATA,
   W-JOB-MEMORY); the swap check, which also tells a control group that forbids swap and then
-  speaks of hibernation (`unencrypted_swap`, `swap_forbidden`, L-SWAP-CHECK); the zeroing
+  speaks of hibernation, where the system may hibernate (`unencrypted_swap`, `swap_forbidden`,
+  `hibernation_possible`, L-SWAP-CHECK); the start without swap (`restart_without_swap`, L-NO-SWAP); the zeroing
   allocator and the pages of typed and large secrets; descriptors inherited from the launcher closed
   at start and read back (`close_inherited`, `os/inherited.rs`); and on macOS the controlling terminal checked as given up
   (`leave_terminal`, `NoControllingTerminal` required). Since 2026-12-07 (secret-protection-core 0.4)
@@ -128,6 +129,7 @@ or orders the start otherwise, this section holds:
 | Linux     | `L-DUMPABLE` prctl(PR_SET_DUMPABLE, 0): stops ptrace, /proc/PID/mem, process_vm_readv by the same user                                                                                         | PR_GET_DUMPABLE after the last step · refuse secrets       |
 | Linux     | `L-TRACER` TracerPid in /proc/self/status                                                                                                                                                      | the reading · refuse secrets                               |
 | Linux     | `L-MLOCK` secret-protection-core's pages, locked (ADR 0003)                                                                                                                                    | mlock result, startup probe naming RLIMIT_MEMLOCK · warn   |
+| Linux     | `L-NO-SWAP` started again in a systemd scope with MemorySwapMax=0 where swap is unencrypted                                                                                                    | `memory.swap.max` read back as 0 · the swap warning        |
 | Linux     | `L-SWAP-CHECK` /proc/swaps to dm-crypt; zram only without `backing_dev`; names hibernation                                                                                                     | the reading, "cannot tell" when unreadable · warn          |
 | Linux     | `L-RLIMIT-DATA` the memory cap                                                                                                                                                                 | getrlimit · refuse secrets                                 |
 | Linux     | `L-NO-NEW-PRIVS`                                                                                                                                                                               | PR_GET_NO_NEW_PRIVS · report, skip seccomp and Landlock    |

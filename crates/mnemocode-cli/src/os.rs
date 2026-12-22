@@ -60,4 +60,4 @@ pub(crate) use signals::{
     Signal, cancel, cleanup_done, exit_status, forget_cancel, pending_signal, suspend_now,
     suspend_requested,
 };
-pub(crate) use swap::unprotected_swap;
+pub(crate) use swap::{leave_swap, unprotected_swap};

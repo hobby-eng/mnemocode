@@ -379,6 +379,22 @@
       "sources": ["mnemocode-rust/crates/mnemocode-native/src/memory/linux/sys.rs:28"]
     },
     {
+      "id": "L-NO-SWAP",
+      "platform": "linux",
+      "threat": "Memory that could not be locked (the scrypt area, card rasters, the stack, refused locks) reaches unencrypted swap.",
+      "mechanism": "secret-protection-core's restart_without_swap: where the swap areas are not all safe, the menu and each command that reads a secret start again, before anything is held, by the program's own path and with its arguments in a scope of the user's systemd (systemd-run --user --scope -p MemorySwapMax=0), under a description that keeps the command line out of the journal. The variable MNEMOCODE_NO_SWAP marks the second start, so there is no third. Not done where the group limits the memory, which the scope would not. A page of secret memory held for the life of the process keeps the kernel from hibernating, where it gives one.",
+      "privileges": "none; a systemd user manager",
+      "readBack": "memory.swap.max of the group, or of one above it, reads 0 (swap_forbidden).",
+      "onRefusal": "the swap warning, go on",
+      "verdict": "required",
+      "reason": "It covers the stack and every working copy, which page locks do not. The two short scopes that test systemd-run's quoting run no secret.",
+      "sources": [
+        "https://docs.kernel.org/admin-guide/cgroup-v2.html (memory.swap.max)",
+        "https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html",
+        "https://man7.org/linux/man-pages/man2/memfd_secret.2.html (hibernation disabled while in use)"
+      ]
+    },
+    {
       "id": "L-SWAP-CHECK",
       "platform": "linux",
       "threat": "Swap or a hibernation image on an unencrypted device keeps memory that could not be locked (the scrypt area, card rasters, refused locks) on the disk.",

@@ -87,12 +87,9 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
 
 What secret-protection-core 0.5.0 offers and the program does not take (2026-12-22):
 
-- **`restart_without_swap`**, Linux: systemd writes a scope's command line, with the names of the
-  person's files, to the user's journal. The program takes it once the crate gives the scope a
-  description of its own.
 - **Protected thread stacks:** a command isolates its process between two of its questions, and the
-  first thread would stay outside a thread made for the work. The restart above covers the stack
-  and the heap together.
+  first thread would stay outside a thread made for the work. On Linux the start without swap
+  (`restart_without_swap`) covers the stack and the heap together.
 - **`lock_all_memory`:** rejected with L-MLOCKALL.
 
 ## Consequences
