@@ -47,7 +47,8 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   (`StopHandling`), passes them on to a command the program runs (`run_passing_stop_signals`) and
   hides the terminal's echo around it (`HiddenEcho`); holds the private screen (`PrivateScreen`) and
   the console's escape sequences (`ControlSequences`); on macOS gives up the controlling terminal
-  (`give_up_terminal`); tells where a path lies (`path_place`); reads the encryption of the page file on Windows and of swap on macOS
+  (`give_up_terminal`); reads standard input without a buffer (`StandardInput`); tells where a path
+  lies (`path_place`); reads the encryption of the page file on Windows and of swap on macOS
   (`unencrypted_swap`); and shows a path byte for byte (`displayable_os`). The arithmetic of SSKR
   shares in the joint repair is reed-solomon-core's `Code` in the field of AES since its 0.5.
 - **Ctrl+C and the worker.** The first Ctrl+C is the worker's to act on: it looks at the signals

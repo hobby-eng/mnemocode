@@ -792,7 +792,6 @@ dependencies = [
  "portable-pty",
  "secret-protection-core",
  "serde_json",
- "windows-sys 0.101.0",
  "zeroize",
 ]
 

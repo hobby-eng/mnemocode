@@ -129,11 +129,11 @@ gives the decisions, the evidence and what is open.
    0.2.0 the sandbox, core dumps and readers, since 2026-12-01 also the memory cap, the swap
    check, inherited descriptors, the zeroing allocator and every secret's pages, and since
    2026-12-07 the filter of the worker's output, the terminal's size, the renames that replace
-   nothing and the hold against sleep. The command line keeps its own code over libc 0.2.192 and
-   windows-sys 0.101.0 only where that crate has no step it can take: the Windows console and its
-   worker, the private screen, the signal handlers and the files, with
-   no wrapper crate (nix, rustix, landlock, seccompiler, crossterm, ctrlc), as ctrlc offers neither
-   SIGTSTP nor SIGWINCH.
+   nothing and the hold against sleep. Since 2026-12-22 the Windows console, standard input, the
+   private screen, the signals and the saves are its too: the command line makes no system call of
+   its own, takes only the names of errors and signals and one open flag from libc 0.2.192, and
+   needs no wrapper crate (nix, rustix, landlock, seccompiler, crossterm, ctrlc). windows-sys
+   0.101.0 is left to the repository's own gates (xtask).
 9. **Randomness is the library's one port; the host measures time** (`design/architect/adr/0005`,
    `0006`).
    `std::time::Instant::now` traps on `wasm32-unknown-unknown` (Rust 1.99.1, `work/instant-probe`:
@@ -158,7 +158,7 @@ The table is the set as proposed; `Cargo.lock` holds the versions in use. Since 
 zeroize 1.9.2, skrifa 0.50.0, image-webp 0.2.5, pdf-writer 0.16.0, zune-jpeg 0.5.17, wasm-bindgen 0.2.130, libc 0.2.192, windows-sys 0.101.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
 replaced the versions below, and with 0.3.0 the core takes secret-protection-core and
 reed-solomon-core, since 2026-12-22 both at 0.5.0, taken from their repositories by the tags of their releases (0.4.1 and 0.4.0 before), and no longer libc
-and windows-sys, which moved to the command line with zeroize and secret-protection-core
+and windows-sys; the command line takes zeroize, secret-protection-core and, on Unix, libc
 (decision 8, ADR 0014). The count of direct dependencies below is that of the proposal.
 
 Tree: crates of the candidate's own tree, wasm32 (native where different). Released: the
