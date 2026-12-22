@@ -96,8 +96,6 @@ pub(crate) struct Protection {
     awake: Option<spc::KeepAwake>,
     /// In a worker, what protects its parent, which holds the console and the files.
     parent: Option<View>,
-    /// Whether this process's own primary token reads low, where it was read: a Windows parent.
-    primary_low: Option<bool>,
 }
 
 impl Protection {
@@ -114,7 +112,6 @@ impl Protection {
             worker_descriptors: Vec::new(),
             awake: None,
             parent: None,
-            primary_low: None,
         }
     }
 
@@ -210,7 +207,7 @@ impl Protection {
         super::swap::read_before_isolation();
         // Before the isolation, which refuses the program that holds it on Linux.
         self.keep_awake();
-        let required = required(!folders.is_empty());
+        let required = own_required(!folders.is_empty());
         // With a worker, which only the tests start on Unix, another thread is there:
         // secret-protection-core's waiter of the worker. The layer and the filter go onto every
         // thread where the kernel can (Landlock's TSYNC), and the check counts the calling thread
@@ -228,14 +225,11 @@ impl Protection {
                 missing.isolation
             }
         };
-        if self.refused.is_none() {
-            #[cfg(windows)]
-            let primary_low = super::windows::primary_is_low();
-            #[cfg(not(windows))]
-            let primary_low = None;
-            let outcome = isolation.outcome(spc::Protection::LowIntegrity);
-            self.primary_low = primary_low;
-            self.refused = integrity_refusal(outcome, primary_low);
+        if self.refused.is_none() && cfg!(windows) {
+            let private = super::prepared::with_folders(folders, |granted| {
+                !granted.is_empty() && granted.iter().all(|folder| folder.is_private())
+            });
+            self.refused = windows_refusal(&isolation, private);
         }
         if self.refused.is_none() {
             let mut own = self.worker_descriptors.clone();
@@ -355,7 +349,8 @@ impl Protection {
         let Some(isolation) = &self.isolation else {
             return Vec::new();
         };
-        let required = required(self.granted);
+        let required = own_required(self.granted);
+        let low = isolation.outcome(spc::Protection::LowIntegrity) == Outcome::Confirmed;
         isolation
             .measures()
             .iter()
@@ -364,16 +359,14 @@ impl Protection {
                 match measure.outcome {
                     Outcome::Confirmed | Outcome::Unsupported => None,
                     Outcome::NotRequested if !required.contains(&measure.protection) => None,
-                    Outcome::Refused => Some(format!("{label}: refused")),
-                    // Windows: the process token was read low by MnemoCode, its threads not (AUD-017-SEC003).
-                    Outcome::Unknown
-                        if measure.protection == spc::Protection::LowIntegrity
-                            && self.primary_low == Some(true) =>
-                    {
-                        Some(format!(
-                            "{label}: the process token is low, its threads could not be read"
-                        ))
+                    // Where it is needed, its refusal stops the command (windows_refusal); a drive
+                    // without access lists is told with its folder (prepared::not_private). Where
+                    // the integrity level stayed unknown, so did the folders, and both are told.
+                    _ if low && measure.protection == spc::Protection::FolderWrites => None,
+                    Outcome::Refused if measure.protection == spc::Protection::NotAdministrator => {
+                        Some("it runs as root or administrator".to_owned())
                     }
+                    Outcome::Refused => Some(format!("{label}: refused")),
                     Outcome::Unknown => Some(format!("{label}: could not be confirmed")),
                     _ => Some(format!("{label}: not given")),
                 }
@@ -449,31 +442,21 @@ pub(super) const fn options() -> Options {
     options
 }
 
-/// Enters the isolation, granting `folders`.
-#[cfg(unix)]
+/// Enters the isolation, granting `folders`. On Windows it lowers this process to low integrity: it
+/// can no longer write into anything of a higher level, the account's files among them, and makes
+/// its files in the folders granted, labelled low when they were made, and in the files reserved
+/// before; other objects labelled low stay writable as their access lists allow.
 fn enter(folders: &[&spc::WritableFolder]) -> Isolation {
     Isolation::enter_with_folders(options(), folders)
 }
 
-/// Enters the isolation granting `folders`, beside a worker's waiter thread.
-#[cfg(unix)]
+/// Enters the isolation granting `folders`, beside a worker's waiter thread; Windows's policies
+/// bind every thread already.
 fn enter_beside_worker(folders: &[&spc::WritableFolder]) -> Isolation {
-    Isolation::enter_with_folders(options().all_threads(), folders)
-}
-
-/// Enters the isolation beside the worker; Windows's policies bind every thread already.
-#[cfg(not(unix))]
-fn enter_beside_worker(folders: &[&super::prepared::Granted]) -> Isolation {
-    enter(folders)
-}
-
-/// Enters the isolation, which lowers this process to low integrity: it can no longer write into
-/// anything of a higher level, the account's files among them, and makes its files in the folders
-/// labelled low when they were made (prepared.rs) and in the files reserved before; other objects
-/// labelled low stay writable as their access lists allow.
-#[cfg(not(unix))]
-fn enter(_folders: &[&super::prepared::Granted]) -> Isolation {
-    Isolation::enter_with(options())
+    let options = options();
+    #[cfg(unix)]
+    let options = options.all_threads();
+    Isolation::enter_with_folders(options, folders)
 }
 
 /// The strict check: on Linux every required protection for every thread.
@@ -488,9 +471,18 @@ fn check(isolation: Isolation, required: &[spc::Protection]) -> Result<Isolation
     isolation.require(required)
 }
 
-/// Every protection this system can give that MnemoCode needs for a secret; `folders` where
-/// folders were granted. On Windows the process is also lowered to low integrity, which keeps it
-/// from writing up to what the person's other programs own: [`integrity_refusal`] holds it to that.
+/// What this process needs for a secret: [`required`], and on Windows that its own token reads low,
+/// which keeps it from writing up to what the person's other programs own; [`windows_refusal`]
+/// checks the rest there. No worker is admitted by its token alone (relay host).
+fn own_required(folders: bool) -> Vec<spc::Protection> {
+    let list = required(folders);
+    #[cfg(windows)]
+    let list = [list, vec![spc::Protection::PrimaryLowIntegrity]].concat();
+    list
+}
+
+/// Every protection this system can give that MnemoCode needs for a secret, in this process and in
+/// its worker; `folders` where folders were granted.
 pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     use spc::Protection as P;
     #[cfg(target_os = "linux")]
@@ -522,6 +514,7 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
         P::NoNewPrograms,
         P::DesktopRestricted,
         P::MemoryLimited,
+        P::NoHeapInReports,
     ];
     #[cfg(unix)]
     if folders {
@@ -532,24 +525,21 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
     list
 }
 
-/// Why the secret is refused for the integrity level Windows lowered this process to. It holds
-/// where secret-protection-core confirms it for the whole process, or, where that cannot be
-/// confirmed, as when it cannot read every thread's token, which its own tests take on Windows
-/// too, where this process reads its own primary token, `primary_low`, as low: its threads
-/// impersonate no other token. Anything else stops the secret. The worker, in its AppContainer,
-/// must confirm it whole (relay host). Until secret-protection-core tells the two apart and
-/// confirms the threads reliably, which its next version is to do (AUD-017-SEC003). None elsewhere.
-fn integrity_refusal(outcome: Outcome, primary_low: Option<bool>) -> Option<String> {
-    let holds = match outcome {
-        Outcome::Confirmed => true,
-        Outcome::Unknown => primary_low == Some(true),
-        _ => false,
-    };
-    (cfg!(windows) && !holds).then(|| {
-        "MnemoCode stops before any secret: the system did not confirm that it runs at low \
-         integrity, which keeps it from writing into the account's other files."
-            .to_owned()
-    })
+/// Why the secret is refused on Windows although this process's own token reads low: another thread
+/// that runs at a higher level, or a private folder of the results that is no longer the one made,
+/// `private` saying that every folder granted is on a drive with access lists. Where the threads
+/// cannot be listed, their level stays unknown and the folders unconfirmed with it: the token is
+/// what MnemoCode's threads run with, as none impersonates another, so the command goes on and the
+/// report says so (AUD-017-SEC003).
+fn windows_refusal(isolation: &Isolation, private: bool) -> Option<String> {
+    use spc::Protection as P;
+    match isolation.outcome(P::LowIntegrity) {
+        Outcome::Unknown => None,
+        Outcome::Confirmed if !private => None,
+        Outcome::Confirmed => (isolation.outcome(P::FolderWrites) != Outcome::Confirmed)
+            .then(|| isolation_refusal(&[P::FolderWrites], isolation)),
+        _ => Some(isolation_refusal(&[P::LowIntegrity], isolation)),
+    }
 }
 
 /// Why the secret is refused when the isolation could not confirm `missing`: what that leaves open,
@@ -637,7 +627,7 @@ fn open_channels() -> io::Result<Option<spc::OpenChannels>> {
 /// Windows: the heaviest measured peak plus a quarter, rounded up to 64 MiB. The heaviest are the
 /// largest encrypted candidate list (293 MiB resident, `os::linux` tests) and the card export of 16
 /// shares (147 MiB).
-pub(super) const MEMORY_CAP_MIB: u16 = 768;
+pub(super) const MEMORY_CAP_MIB: u32 = 768;
 
 #[cfg(test)]
 mod tests {
@@ -711,26 +701,16 @@ mod tests {
         );
     }
 
-    /// Windows lowers this process to low integrity: it holds where confirmed whole, or where not
-    /// confirmed but the process's own token reads low; a level refused, or a token that is not
-    /// low or cannot be read, stops the secret (AUD-017-SEC003).
+    /// Windows lowers this process to low integrity: its own token must read low, while no worker is
+    /// admitted by that; a level that was not lowered stops the secret (AUD-017-SEC003).
     #[test]
-    fn a_level_not_confirmed_low_stops_the_secret() {
-        for (outcome, primary_low, stops) in [
-            (Outcome::Confirmed, None, false),
-            (Outcome::Unknown, Some(true), false),
-            (Outcome::Unknown, Some(false), true),
-            (Outcome::Unknown, None, true),
-            (Outcome::Refused, Some(true), true),
-            (Outcome::NotRequested, Some(true), true),
-        ] {
-            assert_eq!(
-                integrity_refusal(outcome, primary_low).is_some(),
-                stops && cfg!(windows),
-                "{outcome:?} {primary_low:?}"
-            );
-        }
-        assert!(!required(false).contains(&spc::Protection::LowIntegrity));
+    fn a_level_not_lowered_stops_the_secret() {
+        let low = spc::Protection::PrimaryLowIntegrity;
+        assert_eq!(own_required(false).contains(&low), cfg!(windows));
+        assert!(!required(false).contains(&low));
+        // An empty report reads every outcome as not offered.
+        let refused = windows_refusal(&Isolation::default(), false);
+        assert!(refused.is_some_and(|text| text.contains("low integrity")));
     }
 
     #[test]

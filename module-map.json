@@ -10,7 +10,6 @@
       },
       "dependencies": {
         "all": [
-          "unicode-normalization",
           "unicode-properties",
           "unicode-script",
           "sha2",
@@ -126,7 +125,8 @@
         "lib": "*"
       },
       "devDependencies": [
-        "serde_json"
+        "serde_json",
+        "unicode-normalization"
       ]
     },
     "mnemocode-cards": {
@@ -687,6 +687,7 @@
     "core.random.unavailable": "ADR 0004",
     "core.random.empty-range": "ADR 0004",
     "core.secret.capacity-exceeded": "ADR 0004",
+    "core.words.no-memory": "the system did not give the memory of a passphrase's normalized text, where TS's runtime ended the program",
     "sskr.engine.group": "the linked engine's refusal, which TS's WebAssembly reports by its message",
     "sskr.engine.specification": "the linked engine's refusal",
     "sskr.engine.secret": "the linked engine's refusal",

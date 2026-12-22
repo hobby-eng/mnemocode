@@ -17,7 +17,12 @@ use crate::repository::{read, sha256};
 use crate::{Failure, output_of, report};
 
 /// The wasm-bindgen that the glue's removals are written for.
-const WASM_BINDGEN: &str = "wasm-bindgen 0.2.129";
+const WASM_BINDGEN: &str = "wasm-bindgen 0.2.130";
+
+/// What the WebAssembly is built without: reference types, which Rust has on by default. With them
+/// wasm-bindgen, since 0.2.130 also for a stripped file, would hold a page's objects in a table of
+/// the instance and not in the glue, whose own table the checks here run (probe.rs).
+const WITHOUT_REFERENCE_TYPES: &str = "-Ctarget-feature=-reference-types";
 const MANIFEST: &str = "modules.json";
 /// Hex digits of the build id: 64 bits, enough to tell builds apart.
 const BUILD_ID_DIGITS: usize = 16;
@@ -118,7 +123,8 @@ pub(crate) fn binding_modules(root: &Path) -> Result<Vec<String>, Failure> {
         .collect())
 }
 
-/// The remapping flags for the builder's directories, refused where RUSTFLAGS would replace them.
+/// The remapping flags for the builder's directories, and [`WITHOUT_REFERENCE_TYPES`] for the
+/// WebAssembly; refused where RUSTFLAGS would replace them.
 pub(crate) fn remapped_rustflags(root: &Path) -> Result<Vec<(String, String)>, Failure> {
     if std::env::var_os("RUSTFLAGS").is_some()
         || std::env::var_os("CARGO_ENCODED_RUSTFLAGS").is_some()
@@ -157,10 +163,15 @@ pub(crate) fn remapped_rustflags(root: &Path) -> Result<Vec<(String, String)>, F
                 triple.to_uppercase().replace('-', "_")
             );
             let current = std::env::var(&variable).unwrap_or_default();
+            let flags = if *triple == WASM_TARGET {
+                format!("{flags} {WITHOUT_REFERENCE_TYPES}")
+            } else {
+                flags.clone()
+            };
             let value = if current.contains(&flags) {
                 current
             } else if current.is_empty() {
-                flags.clone()
+                flags
             } else {
                 format!("{current} {flags}")
             };
@@ -363,7 +374,7 @@ fn replace_once(text: &str, find: &str, replacement: &str) -> Result<String, Fai
 fn offline_glue(glue: &str) -> Result<String, Failure> {
     let async_export = "\nexport { initSync, __wbg_init as default };";
     let mut text = remove_section(glue, "\nasync function __wbg_load", "\nfunction initSync")?;
-    text = remove_section(&text, "\nasync function __wbg_init", async_export)?;
+    text = remove_section(&text, "\nlet __wbg_init_promise;", async_export)?;
     text = replace_once(&text, async_export, "\nexport { initSync };")?;
     if text.contains("__wbg_init.__wbindgen_wasm_module = module;") {
         text = replace_once(

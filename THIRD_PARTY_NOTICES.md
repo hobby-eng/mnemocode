@@ -184,18 +184,18 @@ uses it under and the text of that licence.
 - `bitcoin_hashes` 0.14.101: `CC0-1.0`, used under CC0-1.0; [text 9](#text-9).
   The crate publishes no licence file. This is the CC0 1.0 legal code as other crates in this list ship it.
 - `bitflags` 2.13.2: `MIT OR Apache-2.0`, used under MIT; [text 10](#text-10).
-- `block-buffer` 0.12.2: `MIT OR Apache-2.0`, used under MIT; [text 11](#text-11).
+- `block-buffer` 0.12.3: `MIT OR Apache-2.0`, used under MIT; [text 11](#text-11).
 - `bs58` 0.5.1: `MIT/Apache-2.0`, used under MIT; [text 12](#text-12).
 - `bytemuck` 1.25.2: `Zlib OR Apache-2.0 OR MIT`, used under MIT; [text 13](#text-13).
 - `byteorder-lite` 0.1.0: `Unlicense OR MIT`, used under MIT; [text 14](#text-14).
 - `cfg-if` 1.0.5: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
 - `chacha20` 0.10.2: `MIT OR Apache-2.0`, used under MIT; [text 16](#text-16).
 - `chacha20poly1305` 0.11.0: `Apache-2.0 OR MIT`, used under MIT; [text 16](#text-16).
-- `cipher` 0.5.2: `MIT OR Apache-2.0`, used under MIT; [text 17](#text-17).
+- `cipher` 0.5.3: `MIT OR Apache-2.0`, used under MIT; [text 17](#text-17).
 - `cmov` 0.5.4: `Apache-2.0 OR MIT`, used under MIT; [text 18](#text-18).
 - `const-oid` 0.10.3: `Apache-2.0 OR MIT`, used under MIT; [text 19](#text-19).
 - `cpubits` 0.1.1: `MIT OR Apache-2.0`, used under MIT; [text 20](#text-20).
-- `cpufeatures` 0.3.1: `MIT OR Apache-2.0`, used under MIT; [text 19](#text-19).
+- `cpufeatures` 0.3.2: `MIT OR Apache-2.0`, used under MIT; [text 19](#text-19).
 - `crc32fast` 1.5.6: `MIT OR Apache-2.0`, used under MIT; [text 21](#text-21).
 - `crypto-bigint` 0.7.12: `Apache-2.0 OR MIT`, used under MIT; [text 22](#text-22).
 - `crypto-common` 0.2.2: `MIT OR Apache-2.0`, used under MIT; [text 23](#text-23).
@@ -219,16 +219,16 @@ uses it under and the text of that licence.
 - `hex-conservative` 0.2.3: `CC0-1.0`, used under CC0-1.0; [text 9](#text-9).
 - `hkdf` 0.13.0: `MIT OR Apache-2.0`, used under MIT; [text 38](#text-38).
 - `hmac` 0.13.0: `MIT OR Apache-2.0`, used under MIT; [text 39](#text-39).
-- `hybrid-array` 0.4.15: `MIT OR Apache-2.0`, used under MIT; [text 18](#text-18).
+- `hybrid-array` 0.4.16: `MIT OR Apache-2.0`, used under MIT; [text 18](#text-18).
 - `image-webp` 0.2.5: `MIT OR Apache-2.0`, used under MIT; [text 29](#text-29).
 - `inout` 0.2.6: `MIT OR Apache-2.0`, used under MIT; [text 40](#text-40).
 - `itoa` 1.0.19: `MIT OR Apache-2.0`, used under MIT; [text 1](#text-1).
 - `jpeg-encoder` 0.7.1: `(MIT OR Apache-2.0) AND IJG`, used under MIT and IJG; [text 41](#text-41), [text 42](#text-42).
 - `k256` 0.14.0: `Apache-2.0 OR MIT`, used under MIT; [text 43](#text-43).
-- `keccak` 0.2.2: `Apache-2.0 OR MIT`, used under MIT; [text 44](#text-44).
+- `keccak` 0.2.4: `Apache-2.0 OR MIT`, used under MIT; [text 44](#text-44).
 - `landlock` 0.4.8: `MIT OR Apache-2.0`, used under MIT; [text 45](#text-45).
 - `lazy_static` 1.5.1: `MIT OR Apache-2.0`, used under MIT; [text 1](#text-1).
-- `libc` 0.2.191: `MIT OR Apache-2.0`, used under MIT; [text 46](#text-46).
+- `libc` 0.2.192: `MIT OR Apache-2.0`, used under MIT; [text 46](#text-46).
 - `libm` 0.2.16: `MIT`, used under MIT; [text 47](#text-47).
 - `log` 0.4.35: `MIT OR Apache-2.0`, used under MIT; [text 10](#text-10).
 - `lru` 0.18.5: `MIT`, used under MIT; [text 48](#text-48).
@@ -238,7 +238,7 @@ uses it under and the text of that licence.
 - `num-traits` 0.2.19: `MIT OR Apache-2.0`, used under MIT; [text 10](#text-10).
 - `once_cell` 1.21.4: `MIT OR Apache-2.0`, used under MIT; [text 1](#text-1).
 - `pbkdf2` 0.13.0: `MIT OR Apache-2.0`, used under MIT; [text 50](#text-50).
-- `pdf-writer` 0.15.0: `MIT OR Apache-2.0`, used under MIT; [text 51](#text-51).
+- `pdf-writer` 0.16.0: `MIT OR Apache-2.0`, used under MIT; [text 51](#text-51).
 - `png` 0.18.1: `MIT OR Apache-2.0`, used under MIT; [text 52](#text-52).
 - `poly1305` 0.9.1: `Apache-2.0 OR MIT`, used under MIT; [text 53](#text-53).
 - `ppv-lite86` 0.2.21: `MIT OR Apache-2.0`, used under MIT; [text 54](#text-54).
@@ -253,20 +253,20 @@ uses it under and the text of that licence.
 - `rand_core` 0.9.5: `MIT OR Apache-2.0`, used under MIT; [text 59](#text-59).
 - `rand_xoshiro` 0.7.0: `MIT OR Apache-2.0`, used under MIT; [text 61](#text-61).
 - `read-fonts` 0.47.0: `MIT OR Apache-2.0`, used under MIT; [text 33](#text-33).
-- `reed-solomon-core` 0.4.0: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
+- `reed-solomon-core` 0.5.0: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
 - `ripemd` 0.2.0: `MIT OR Apache-2.0`, used under MIT; [text 22](#text-22).
 - `rqrr` 0.11.0: `(MIT OR Apache-2.0) AND ISC`, used under MIT and ISC; [text 63](#text-63), [text 64](#text-64).
-- `rustc-hash` 2.1.4: `Apache-2.0 OR MIT`, used under MIT; [text 1](#text-1).
+- `rustc-hash` 2.1.5: `Apache-2.0 OR MIT`, used under MIT; [text 1](#text-1).
 - `ryu` 1.0.23: `Apache-2.0 OR BSL-1.0`, used under Apache-2.0; [text 65](#text-65).
 - `salsa20` 0.11.0: `MIT OR Apache-2.0`, used under MIT; [text 66](#text-66).
 - `scrypt` 0.12.0: `MIT OR Apache-2.0`, used under MIT; [text 22](#text-22).
 - `sec1` 0.8.1: `Apache-2.0 OR MIT`, used under MIT; [text 22](#text-22).
-- `secret-protection-core` 0.4.1: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
+- `secret-protection-core` 0.5.0: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
 - `sha2` 0.11.3: `MIT OR Apache-2.0`, used under MIT; [text 67](#text-67).
 - `sha3` 0.12.0: `MIT OR Apache-2.0`, used under MIT; [text 68](#text-68).
 - `simd-adler32` 0.3.10: `MIT`, used under MIT; [text 69](#text-69).
 - `skrifa` 0.50.0: `MIT OR Apache-2.0`, used under MIT; [text 33](#text-33).
-- `smallvec` 1.16.6: `MIT OR Apache-2.0`, used under MIT; [text 70](#text-70).
+- `smallvec` 1.16.7: `MIT OR Apache-2.0`, used under MIT; [text 70](#text-70).
 - `sponge-cursor` 0.1.0: `MIT OR Apache-2.0`, used under MIT; [text 71](#text-71).
 - `sskr` 0.12.0: `BSD-2-Clause-Patent`, used under BSD-2-Clause-Patent; [text 7](#text-7).
 - `stable_deref_trait` 1.2.1: `MIT OR Apache-2.0`, used under MIT; [text 72](#text-72).
@@ -283,8 +283,8 @@ uses it under and the text of that licence.
 - `unicode-properties` 0.1.5: `(MIT OR Apache-2.0) AND Unicode-3.0`, used under MIT and Unicode-3.0; [text 79](#text-79), [text 80](#text-80).
 - `unicode-script` 0.5.9: `MIT OR Apache-2.0`, used under MIT; [text 81](#text-81).
 - `universal-hash` 0.6.1: `MIT OR Apache-2.0`, used under MIT; [text 82](#text-82).
-- `wasm-bindgen` 0.2.129: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
-- `wasm-bindgen-shared` 0.2.129: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
+- `wasm-bindgen` 0.2.130: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
+- `wasm-bindgen-shared` 0.2.130: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
 - `windows-link` 0.101.0: `MIT OR Apache-2.0`, used under MIT; [text 83](#text-83).
 - `windows-sys` 0.101.0: `MIT OR Apache-2.0`, used under MIT; [text 83](#text-83).
 - `wnaf` 0.14.1: `Apache-2.0 OR MIT`, used under MIT; [text 84](#text-84).
@@ -293,14 +293,14 @@ uses it under and the text of that licence.
 - `zerocopy` 0.8.66: `BSD-2-Clause OR Apache-2.0 OR MIT`, used under MIT; [text 87](#text-87).
 - `zerofrom` 0.1.8: `Unicode-3.0`, used under Unicode-3.0; [text 86](#text-86).
 - `zeroize` 1.9.2: `Apache-2.0 OR MIT`, used under MIT; [text 44](#text-44).
-- `zune-core` 0.5.4: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
-- `zune-jpeg` 0.5.15: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
+- `zune-core` 0.5.5: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
+- `zune-jpeg` 0.5.17: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
 
 ### Licence texts
 
 #### Text 1
 
-MIT, for adler2 2.0.1, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, rustc-hash 2.1.4, thiserror 2.0.21, unicode-ident 1.0.27.
+MIT, for adler2 2.0.1, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, rustc-hash 2.1.5, thiserror 2.0.21, unicode-ident 1.0.27.
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -740,7 +740,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 11
 
-MIT, for block-buffer 0.12.2.
+MIT, for block-buffer 0.12.3.
 
 ```
 Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -843,7 +843,7 @@ THE SOFTWARE.
 
 #### Text 15
 
-MIT, for cfg-if 1.0.5, wasm-bindgen 0.2.129, wasm-bindgen-shared 0.2.129.
+MIT, for cfg-if 1.0.5, wasm-bindgen 0.2.130, wasm-bindgen-shared 0.2.130.
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -907,7 +907,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 17
 
-MIT, for cipher 0.5.2.
+MIT, for cipher 0.5.3.
 
 ```
 Copyright (c) 2016-2025 RustCrypto Developers
@@ -939,7 +939,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 18
 
-MIT, for cmov 0.5.4, hybrid-array 0.4.15.
+MIT, for cmov 0.5.4, hybrid-array 0.4.16.
 
 ```
 Copyright (c) 2022-2026 The RustCrypto Project Developers
@@ -971,7 +971,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 19
 
-MIT, for const-oid 0.10.3, cpufeatures 0.3.1, der 0.8.3.
+MIT, for const-oid 0.10.3, cpufeatures 0.3.2, der 0.8.3.
 
 ```
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -1806,7 +1806,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 44
 
-MIT, for keccak 0.2.2, zeroize 1.9.2.
+MIT, for keccak 0.2.4, zeroize 1.9.2.
 
 ```
 Copyright (c) 2018-2026 The RustCrypto Project Developers
@@ -1872,7 +1872,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 46
 
-MIT, for libc 0.2.191.
+MIT, for libc 0.2.192.
 
 ```
 Copyright (c) The Rust Project Developers
@@ -2261,7 +2261,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 51
 
-MIT, for pdf-writer 0.15.0, subsetter 0.2.6.
+MIT, for pdf-writer 0.16.0, subsetter 0.2.6.
 
 ```
 MIT License
@@ -2598,7 +2598,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 62
 
-MIT, for reed-solomon-core 0.4.0, secret-protection-core 0.4.1.
+MIT, for reed-solomon-core 0.5.0, secret-protection-core 0.5.0.
 
 ```
 MIT License
@@ -2994,7 +2994,7 @@ SOFTWARE.
 
 #### Text 70
 
-MIT, for smallvec 1.16.6.
+MIT, for smallvec 1.16.7.
 
 ```
 Copyright (c) 2018 The Servo Project Developers
@@ -3601,7 +3601,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 88
 
-MIT, for zune-core 0.5.4, zune-jpeg 0.5.15.
+MIT, for zune-core 0.5.5, zune-jpeg 0.5.17.
 
 ```
 MIT License

@@ -12,9 +12,9 @@ bytes), a candidate list reaches 155,189,248 bytes (CAP-RECOVERY-CANDIDATE-LIST-
 RLIMIT_MEMLOCK (8 MiB since Linux 5.16, 64 KiB before). Dependencies make copies no owner reaches:
 scrypt 0.12.0 allocates its work area with `vec!` and never wipes it
 (`scrypt-0.12.0/src/lib.rs:119,133-134`); wasm-bindgen copies every argument into linear memory
-and frees it through the global allocator (`wasm-bindgen-0.2.129/src/rt/mod.rs:699-772`), and its
+and frees it through the global allocator (`wasm-bindgen-0.2.130/src/rt/mod.rs:813-885`), and its
 glue grows and shrinks string buffers with `__wbindgen_realloc`
-(`wasm-bindgen-cli-support-0.2.129/src/js/mod.rs:3078-3088`); the TS rewrote the generated glue to
+(`wasm-bindgen-cli-support-0.2.130/src/js/mod.rs:3174-3189`); the TS rewrote the generated glue to
 wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
 
 ## Decision
@@ -22,8 +22,9 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
 - `SecretVec<T>`: the same fixed typed owner for values implementing `Zeroize`, over
   secret-protection-core's `SecretVec` (ADR 0014). Its room is reserved and locked before any
   value is put in and never grows; a rejected appended element is wiped; on drop each value is
-  wiped, then the pages are given back, or kept for the next owner (below). `new` moves the values into new pages and wipes the vector's whole
-  allocation, its spare room included; it cannot protect the caller's earlier preparation.
+  wiped, then the pages are given back, or kept for the next owner (below). `new` moves the values
+  into new pages and wipes the vector's whole allocation, its spare room included; it cannot
+  protect the caller's earlier preparation.
   Only the outer allocation is protected. Word indexes and retained embroidery rows and row order
   use this owner, as do retained command dates and the outer card-code arrays; nested card text uses `SecretText`. Other nested allocations remain their element's responsibility.
 - `SecretBytes` and `SecretText`: a buffer of secret-protection-core's `Secret`, reserved at its
@@ -45,13 +46,14 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
   lock warning does not speak of them. The largest exports of a release bring no lock warning at
   an 8 MiB budget (`mnemocode-cli/tests/large_exports.rs`). In WebAssembly, whose pages are the
   heap, a large buffer stays where it was made.
-- A dropped owner of a page or less leaves its buffer, wiped, to the next owner of its size on
-  the same thread (`secret/pool.rs`): 16 at most, locked ones only, and of a typed owner only values with no
-  padding and no pointer, as a wipe of the values clears all of such a room; a new buffer that the
-  system does not lock gives them back first and is asked again. The searches
+- A dropped owner of a page leaves its page, wiped and still locked, to the next one: 16 a process
+  at most, given back first where the system refuses a new one its lock, and none of them passes
+  to a child of `fork`. secret-protection-core has kept them since 0.5; before, the library had
+  such a store of its own for each thread. The searches
   make owners for each candidate they weigh, and pages made and given back each time (a mapping
   of secret memory, its descriptor, its guard pages) made `recover-word` with two forgotten words
-  take 17 s where 0.2.0 took 0.6 s; with the pool it takes 0.75 s (release builds, 2026-12-01).
+  take 17 s where 0.2.0 took 0.6 s; with the pool it took 0.75 s (release builds, 2026-12-01), and
+  with the pages secret-protection-core 0.5.0 keeps 0.44 s (2026-12-22).
 - The searches' many secrets share owners: a page each would spend the 8 MiB lock budget at 2,048
   of them and the 768 MiB memory cap at about 190,000. The 2,048 candidates a word search keeps to
   show lie many to an owner of a page (`ShownWords`), and so do their rows in `recover-word`, which
@@ -95,9 +97,10 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
   a refused argument beside a secret among its cases (GATES `wasm`); natively, core dumps and
   readers are excluded by the process protections instead.
 - A secret may cross into the WASM as `&str`: the glue's copies are freed through this allocator
-  once the Rust entry returns. A glue check or enum conversion that throws after the copy leaves it
-  never freed (`wasm-bindgen-cli-support-0.2.129/src/js/binding.rs:836-839,906-914,959-975`,
-  `wasm-bindgen-macro-support-0.2.129/src/codegen.rs:5064`), so a binding entry that takes a secret
+  once the Rust entry returns, and since wasm-bindgen 0.2.130 also where a later argument is refused
+  (`wasm-bindgen-cli-support-0.2.130/src/js/binding.rs:1281-1324`,
+  `wasm-bindgen-macro-support-0.2.130/src/codegen.rs:1533-1612`); before, such a refusal left them
+  never freed. So as not to lean on the glue alone, a binding entry that takes a secret still
   takes every other argument as a number, a boolean or a `JsValue`, converted and refused inside
   Rust: no wasm-bindgen enum or class argument, and no `Option` of one (TS AUD-012-SEC001).
 - A trap leaves every live secret in linear memory (`panic = "abort"` runs no `Drop`), so the

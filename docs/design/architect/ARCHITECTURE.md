@@ -82,15 +82,15 @@ manifests for what a feature does), a native-adapter crate apart from the CLI (n
 Allowed direct dependencies per crate are a gate (`code-rules`, deps part, over `cargo metadata`),
 read from `module-map.json`; manifests pin each with `=x.y.z`:
 
-| Crate                                           | Direct dependencies                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mnemocode`                                     | unicode-normalization; bip39 (`zeroize`, `chinese-traditional`; only the `bip39` module names it, `lib.rs` never imports it); sha2, hmac, ripemd, sha3, k256, bech32, bs58; chacha20poly1305, hkdf, x25519-dalek, scrypt, base64ct (age); sskr (vendored), bc-rand, rand_chacha, rand_core (the engine's seeded generator, TS `sskr-wasm/rust/src/lib.rs:11-12`); qrcodegen, rqrr, png, miniz_oxide; zeroize; secret-protection-core (secret pages, the zeroing allocator); reed-solomon-core (repair words, the hidden QR record's correction) |
-| `mnemocode-cards`                               | mnemocode; pdf-writer, skrifa, subsetter, tiny-skia, png, miniz_oxide, jpeg-encoder, zune-jpeg, libm, sha2, unicode-normalization, unicode-properties, unicode-script, zeroize                                                                                                                                                                                                                                                                                                                                                                  |
-| `mnemocode-embroidery`                          | mnemocode, mnemocode-cards; image-webp, libm, png, sha2, zeroize, zune-jpeg                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `mnemocode-cli`                                 | mnemocode, mnemocode-cards, mnemocode-embroidery; getrandom 0.4.4 (the `Random` adapter); zeroize; secret-protection-core; libc on Unix, windows-sys on Windows                                                                                                                                                                                                                                                                                                                                                                                 |
-| `mnemocode-wasm`                                | mnemocode, mnemocode-cards (features `browser-cards` and `browser-files`), mnemocode-embroidery (features `browser-embroidery` and `browser-files`); wasm-bindgen 0.2.129 and getrandom 0.4.4 on every target, so that the native clippy and tests build the binding too and its entries that draw randomness run in the tests; on wasm32: getrandom 0.4.4 with `wasm_js` (the `Random` adapter) and getrandom 0.3.4 with `wasm_js`, only to give bc-rand's tree its browser backend; no js-sys                                                 |
-| `shims/bc-crypto`                               | hmac, sha2, zeroize                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `vendor/sskr-0.12.0`, `vendor/bc-shamir-0.13.0` | as their manifests: bc-rand, thiserror, zeroize; sskr also bc-shamir, bc-shamir also bc-crypto (the stand-in)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Crate                                           | Direct dependencies                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mnemocode`                                     | bip39 (`zeroize`, `chinese-traditional`; only the `bip39` module names it, `lib.rs` never imports it); sha2, hmac, ripemd, sha3, k256, bech32, bs58; chacha20poly1305, hkdf, x25519-dalek, scrypt, base64ct (age); sskr (vendored), bc-rand, rand_chacha, rand_core (the engine's seeded generator, TS `sskr-wasm/rust/src/lib.rs:11-12`); qrcodegen, rqrr, png, miniz_oxide; zeroize; secret-protection-core (secret pages, NFKD, the zeroing allocator); reed-solomon-core (repair words, the hidden QR record's correction, the shares' polynomials) |
+| `mnemocode-cards`                               | mnemocode; pdf-writer, skrifa, subsetter, tiny-skia, png, miniz_oxide, jpeg-encoder, zune-jpeg, libm, sha2, unicode-normalization, unicode-properties, unicode-script, zeroize                                                                                                                                                                                                                                                                                                                                                                          |
+| `mnemocode-embroidery`                          | mnemocode, mnemocode-cards; image-webp, libm, png, sha2, zeroize, zune-jpeg                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `mnemocode-cli`                                 | mnemocode, mnemocode-cards, mnemocode-embroidery; getrandom 0.4.4 (the `Random` adapter); zeroize; secret-protection-core; libc on Unix, windows-sys on Windows                                                                                                                                                                                                                                                                                                                                                                                         |
+| `mnemocode-wasm`                                | mnemocode, mnemocode-cards (features `browser-cards` and `browser-files`), mnemocode-embroidery (features `browser-embroidery` and `browser-files`); wasm-bindgen 0.2.130 and getrandom 0.4.4 on every target, so that the native clippy and tests build the binding too and its entries that draw randomness run in the tests; on wasm32: getrandom 0.4.4 with `wasm_js` (the `Random` adapter) and getrandom 0.3.4 with `wasm_js`, only to give bc-rand's tree its browser backend; no js-sys                                                         |
+| `shims/bc-crypto`                               | hmac, sha2, zeroize                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `vendor/sskr-0.12.0`, `vendor/bc-shamir-0.13.0` | as their manifests: bc-rand, thiserror, zeroize; sskr also bc-shamir, bc-shamir also bc-crypto (the stand-in)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 So the CLI and the binding cannot depend on any cryptographic, Unicode or codec crate, and cannot
 hold a rule (§10). The same part refuses, anywhere in the resolve of each artifact filtered by its
@@ -332,7 +332,7 @@ Small retained card codes and command dates use protected owners, superseding th
 
 Owner types in `mnemocode::secret` (ADR 0003): `SecretBytes` and `SecretText` hold a buffer reserved
 at its final size, locked before it is filled, never grown, zeroized on drop and its pages given
-back or, a locked page or less, kept for the next owner of its size (ADR 0003); `Debug`
+back or, a page of its own, kept for the next owner (ADR 0003); `Debug`
 prints `[<Label>: redacted]`; neither has `Display`. Domain owners (`Phrase`, `Entropy`, `Seed`,
 `ExtendedPrivateKey`, `Dates`, `EncodedBackup`, `Share`, `Passphrase`, `CandidateList`) wrap them
 and lend slices; small fixed-size values are kept inside them, not as arrays passed by value.
@@ -343,12 +343,12 @@ dumps and child processes where the system allows. An owner over the budget is n
 pages are wiped all the same, and the lock warning says so (RUST-13: "where their size allows");
 a large buffer such as a drawn page is never named by the warning, and where the system gives it
 no pages of its own it stays on the heap, wiped on drop. Behind every artifact, the global allocator zeroes each
-freed block, so copies that dependencies make (unicode-normalization's output, scrypt's work
+freed block, so copies that dependencies make (a lower-case form, scrypt's work
 area, `scrypt-0.12.0/src/lib.rs:119,133-134`, which never wipes it) and wasm-bindgen's argument
-copies (`wasm-bindgen-0.2.129/src/rt/mod.rs:699-772`, all through the global allocator) are wiped
+copies (`wasm-bindgen-0.2.130/src/rt/mod.rs:813-885`, all through the global allocator) are wiped
 too. It never hands `realloc` to the system allocator: the new block is allocated, the bytes
 copied, the old block wiped and freed, shrinks included, so the glue's growing and shrinking string
-buffers (`wasm-bindgen-cli-support-0.2.129/src/js/mod.rs:3078-3088`) and a growing `Vec` leave
+buffers (`wasm-bindgen-cli-support-0.2.130/src/js/mod.rs:3174-3189`) and a growing `Vec` leave
 nothing behind. No block is marked MADV_DONTDUMP: a process whose dumpable reads 0 is never
 dumped (L-DUMPABLE; RUST-13 as the owner amended it on 2026-10-27).
 
@@ -373,13 +373,13 @@ The CLI reads the terminal and standard input with read(2) on descriptor 0 (`Rea
 In the WASM: a secret text crosses as a `JsValue`, which the entry reads into a Rust `String` inside
 the call (`host::text`, `optional_text` for one TS defaults to empty), and secret bytes as a `&[u8]`
 that is the first argument of a free function; the copies are freed through the zeroing allocator
-once the Rust entry returns. A copy the glue makes is freed only then: the glue checks a later
-argument (`_assertClass`, `_assertChar`, `_assertNonNull`, the length of a string that is
-`undefined`) after it has copied the secret, the receiver of a method is checked inside the call
-(a freed object's null pointer, `wasm-bindgen-0.2.129/src/rt/mod.rs:297,475`), and a wasm-bindgen
-enum's `from_abi` throws inside the call, so a throw there leaves the copy never freed, so never
-wiped (`wasm-bindgen-cli-support-0.2.129/src/js/binding.rs:836-839,906-914,959-975`,
-`wasm-bindgen-macro-support-0.2.129/src/codegen.rs:5064`). A binding entry that takes a secret
+once the Rust entry returns. Where a later argument is refused, wasm-bindgen 0.2.130 frees the
+copies before it throws: the glue in a `catch` around its own checks (`_assertClass`, `_assertChar`,
+`_assertNonNull`, a string that is `undefined`;
+`wasm-bindgen-cli-support-0.2.130/src/js/binding.rs:1281-1324`), the Rust entry by dropping what it
+converted, a freed receiver and an unknown enum value included
+(`wasm-bindgen-macro-support-0.2.130/src/codegen.rs:1533-1612`). Before 0.2.130 neither did, and the
+copy stayed, never wiped. MnemoCode does not lean on that alone: a binding entry that takes a secret
 therefore takes every other argument as a number, a boolean or a `JsValue`, converted and refused
 inside Rust: no `&str`, no wasm-bindgen enum or class argument and no `Option` of one (TS
 AUD-012-SEC001, `mnemocode/sskr-wasm/rust/src/lib.rs:89-90,141`); a text that is not one is
@@ -387,11 +387,10 @@ refused as TS refuses secret storage of another type (`core.secret-value.text`),
 is not one as the library refuses an unknown name. A search that compares with a wallet therefore
 starts from a receiver that holds it (`recovery::Recovery`, made by `WalletEvidence.recovery`). One method takes secret bytes: `BackupFiles.add`, whose files can hold a backup or a share. Its
 only other argument, the name, is a `JsValue` converted and refused inside Rust after the copy,
-so a refusal frees the copy through the zeroing allocator; only a call on a `BackupFiles` the page
-has freed, which wasm-bindgen refuses, fails its receiver check before Rust owns the copy, and
-that copy stays unwiped. The bytes of every other method are never secret (an
+so a refusal frees the copy through the zeroing allocator, as a call on a `BackupFiles` the page has
+freed does since wasm-bindgen 0.2.130. The bytes of every other method are never secret (an
 encrypted file). Numbers cross as `f64`, since the glue narrows an
-integer type (`js as u8`, `wasm-bindgen-0.2.129/src/convert/impls.rs:292-333`; TS
+integer type (`js as u8`, `wasm-bindgen-0.2.130/src/convert/impls.rs:348-394`; TS
 `src/sskr/bridge.ts:1-6`, AUD-014-API008). A trap (`panic = "abort"`) runs no `Drop` and leaves
 every live secret in the instance's memory, so the binding's contract tells the page to drop the
 instance after a `WebAssembly.RuntimeError`. Large secret-bearing result aggregates stay behind
@@ -495,7 +494,7 @@ card and coin parts by edition). `cargo xtask wasm build <edition>/<page>` build
 `wasm32-unknown-unknown` with `--no-default-features --features <modules>,<units>` and no getrandom
 cfg in RUSTFLAGS (the binding's direct getrandom 0.3.4 line with `wasm_js` selects bc-rand's
 backend; TS `Dockerfile.sskr:67-74` sets a cfg that is no longer needed, crates report decision 9),
-runs wasm-bindgen 0.2.129, removes the glue's network loader as mhfe's
+runs wasm-bindgen 0.2.130, removes the glue's network loader as mhfe's
 remove-network-code does, and writes the file with `modules.json` (version, build id,
 SHA-256), as mhfe's package does. The artifact gate checks per profile that the exports match the
 profile's modules and that no word of a left-out unit is in the bytes (CORE-31). One file per

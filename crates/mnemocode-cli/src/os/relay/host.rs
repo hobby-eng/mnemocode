@@ -395,8 +395,8 @@ pub(super) fn refused_kind() -> io::Error {
 
 /// What the worker's isolation must confirm: what this process's own does, with no folder to
 /// write in, and on Windows its AppContainer: no network, and low integrity, which
-/// secret-protection-core must confirm for the worker as a whole, where this process may confirm it
-/// from its own primary token (os/protect.rs `integrity_refusal`).
+/// secret-protection-core must confirm for the worker as a whole, where this process may rely on its
+/// own primary token (os/protect.rs `windows_refusal`).
 fn required() -> Vec<spc::Protection> {
     let list = protect::required(false);
     #[cfg(windows)]
@@ -455,7 +455,7 @@ fn not_started(error: &WorkerError) -> String {
 #[cfg(windows)]
 fn denied_start() -> String {
     // The program file alone: a grant on its folder would reach what is saved there later.
-    let program = super::super::child::own_program().map_or_else(
+    let program = spc::own_program().map_or_else(
         |_| "mnemocode.exe".to_owned(),
         |program| format!("\"{}\"", program.display()),
     );

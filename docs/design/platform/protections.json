@@ -267,7 +267,7 @@
       "id": "L-MLOCK",
       "platform": "linux",
       "threat": "The kernel writes a secret's page to swap, where it outlasts the program by years.",
-      "mechanism": "Every secret owner has pages of its own from secret-protection-core (ADR 0003, ADR 0014), reserved at its final size between guard pages and locked before it is filled: secret memory where the kernel gives it (L-MEMFD-SECRET), else anonymous pages locked with mlock. Both count against RLIMIT_MEMLOCK. On drop the pages are wiped and given back, or, a locked page or less, kept wiped for the next owner of its size on the thread, 16 at most. The searches' many secrets share owners (ADR 0003). An owner over the budget is not locked, and the refusal is recorded.",
+      "mechanism": "Every secret owner has pages of its own from secret-protection-core (ADR 0003, ADR 0014), reserved at its final size between guard pages and locked before it is filled: secret memory where the kernel gives it (L-MEMFD-SECRET), else anonymous pages locked with mlock. Both count against RLIMIT_MEMLOCK. On drop the pages are wiped and given back, or, a single page, kept wiped and locked for the next owner, 16 a process at most. The searches' many secrets share owners (ADR 0003). An owner over the budget is not locked, and the refusal is recorded.",
       "privileges": "none up to RLIMIT_MEMLOCK (8 MiB since Linux 5.16; 64 KiB before)",
       "readBack": "mlock returns 0, which guarantees the pages resident, or the secret memory is charged page by page; the startup check locks one typed-line buffer (as mhfe LockProbe) and its warning names the limit.",
       "onRefusal": "warn that secrets may reach swap, after the command, whether it ended well or not, and go on",
@@ -891,7 +891,7 @@
       "id": "B-WIPE",
       "platform": "browser",
       "threat": "Secret bytes stay in WebAssembly linear memory after use (it never shrinks; freed blocks keep their bytes until reused), readable by later code or in a dump of the browser.",
-      "mechanism": "Every WASM file registers the zeroing allocator (ADR 0003), so wasm-bindgen's argument copies, &str and &[u8] alike, are wiped when the shim frees them; owners zeroize secrets on drop. A secret entry's other arguments are numbers, booleans or JsValue converted inside Rust: the glue copies a secret in its prelude with no finally, and a later argument's check that throws (_assertClass, _assertChar, _assertNonNull) would leave that copy never freed, so never wiped (as mhfe AUD-012-SEC001, where a refused option left copies). The page wipes its Uint8Arrays after the call. A result that must become text leaves as one JS string, on request (JS strings cannot be wiped).",
+      "mechanism": "Every WASM file registers the zeroing allocator (ADR 0003), so wasm-bindgen's argument copies, &str and &[u8] alike, are wiped when the shim frees them; owners zeroize secrets on drop. A secret entry's other arguments are numbers, booleans or JsValue converted inside Rust: before wasm-bindgen 0.2.130 a later argument's check that threw (_assertClass, _assertChar, _assertNonNull) left the copy of a secret never freed, so never wiped (as mhfe AUD-012-SEC001, where a refused option left copies); 0.2.130 frees it, and the rule stays as a second guard. The page wipes its Uint8Arrays after the call. A result that must become text leaves as one JS string, on request (JS strings cannot be wiped).",
       "privileges": "none",
       "readBack": "A test scans memory.buffer for a public test secret after each operation.",
       "onRefusal": "-",
@@ -899,8 +899,8 @@
       "reason": "CORE-24, RUST-13, WEB-04; ADR 0003.",
       "sources": [
         "tmp/rust-arch/design/architect/adr/0003-secret-memory.md",
-        "wasm-bindgen-cli-support-0.2.129/src/js/binding.rs:836-839 (_assertClass in the prelude)",
-        "wasm-bindgen-cli-support-0.2.129/src/js/binding.rs:959-975 (the string copy in the prelude)",
+        "wasm-bindgen-cli-support-0.2.130/src/js/binding.rs:1281-1324 (the catch that frees the copies when a check throws)",
+        "wasm-bindgen-macro-support-0.2.130/src/codegen.rs:1533-1612 (the converted arguments dropped before a throw)",
         "mhfe/docs/audits/audit-12-2026-10-08.md:126-140 (AUD-012-SEC001)",
         "https://webassembly.github.io/spec/core/exec/modules.html (memory grows only)"
       ]

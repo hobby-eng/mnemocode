@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Protection
+
+- On Windows a folder made for the results, and what is saved in it, is open to your account only.
+
+### Libraries
+
+- `PhraseError::NoMemory` (`core.words.no-memory`): the system gave no memory for a passphrase's normal form.
+- secret-protection-core and reed-solomon-core 0.5.0, taken from their repositories by the tags of their releases. They replace the library's own store of wiped pages and its normal form of phrases.
+- wasm-bindgen 0.2.130, pdf-writer 0.16.0, zune-jpeg 0.5.17 and libc 0.2.192.
+
 ## 0.3.0
 
 ### Repair words

@@ -28,11 +28,11 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup show
       - name: Install the pinned wasm-bindgen CLI
-        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Install dprint, checked against its SHA-256
         env:
-          DPRINT: "0.63.0"
-          DPRINT_SHA256: f58b5d7c13ccd613cfa264f1ae82d4e5db1373f8fe20462bc1126051d111b0ce
+          DPRINT: "0.67.2"
+          DPRINT_SHA256: ad35291c4ebbb00541464f74ad47691e265e8d096f17d6a47ad32f853a75ab2b
         run: |
           archive="dprint-x86_64-unknown-linux-gnu.zip"
           curl --fail --silent --show-error --location --proto '=https' \

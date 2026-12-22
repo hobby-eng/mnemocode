@@ -93,11 +93,11 @@ rqrr = { version = "=0.11.0", default-features = false }
 png = "=0.18.1"
 miniz_oxide = "=0.9.1"
 jpeg-encoder = "=0.7.1"
-zune-jpeg = "=0.5.15"
+zune-jpeg = "=0.5.17"
 # WebP pictures of a cross-stitch pattern (owner, 2026-11-04): image-rs's pure-Rust decoder.
 image-webp = "=0.2.5"
 # Cards: PDF, fonts, raster, colour maths
-pdf-writer = "=0.15.0"
+pdf-writer = "=0.16.0"
 skrifa = "=0.50.0"
 subsetter = { version = "=0.2.6", default-features = false }
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd"] }
@@ -105,16 +105,17 @@ libm = "=0.2.16"
 # Secrets
 zeroize = { version = "=1.9.2", features = ["zeroize_derive"] }
 # The protections of a process that holds a secret, and its secret memory: isolation, locked and
-# wiped buffers, workers. The program's main protection.
-secret-protection-core = "=0.4.1"
-# Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), and each
-# block of a hidden QR record.
-reed-solomon-core = "=0.4.0"
+# wiped buffers, workers. The program's main protection. From its repository by the tag of its
+# release, the form reed-solomon-core names too: any other would build a second copy of it.
+secret-protection-core = { version = "=0.5.0", git = "https://github.com/hobby-eng/secret-protection-core", tag = "v0.5.0" }
+# Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), each
+# block of a hidden QR record, and the polynomials of SSKR shares in the joint repair.
+reed-solomon-core = { version = "=0.5.0", git = "https://github.com/hobby-eng/reed-solomon-core", tag = "v0.5.0" }
 # Host services
 getrandom = "=0.4.4"
-libc = "=0.2.191"
+libc = "=0.2.192"
 windows-sys = "=0.101.0"
-wasm-bindgen = "=0.2.129"
+wasm-bindgen = "=0.2.130"
 # Tests only: the recorded TS answers are JSON (vectors/ts-0.1.0/).
 serde_json = "=1.0.157"
 portable-pty = "=0.9.0"

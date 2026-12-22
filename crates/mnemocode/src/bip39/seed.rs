@@ -6,15 +6,17 @@
 use zeroize::Zeroize;
 
 use super::phrase::{Phrase, PhraseError};
-use crate::secret::{Nfkd, SecretBytes};
+use crate::secret::{SecretBytes, SecretText};
 
 /// The bytes of a seed.
 pub const SEED_BYTES: usize = 64;
 
-/// The seed of `phrase` with `passphrase`, which is normalized to NFKD here.
+/// The seed of `phrase` with `passphrase`, which is normalized to NFKD here; refused with
+/// [`PhraseError::NoMemory`] where the system does not give the memory of the normalized text.
 pub fn seed(phrase: &Phrase, passphrase: &str) -> Result<SecretBytes, PhraseError> {
     let mnemonic = phrase.mnemonic()?;
-    let normalized = Nfkd::of(passphrase).text("a passphrase");
+    let normalized =
+        SecretText::nfkd("a passphrase", passphrase).map_err(|_| PhraseError::NoMemory)?;
     let mut bytes = mnemonic.to_seed_normalized(&normalized);
     let seed = SecretBytes::copy_of("a seed", &bytes);
     bytes.zeroize();
@@ -37,7 +39,8 @@ mod tests {
     #[test]
     fn a_passphrase_that_nfkd_makes_longer_is_taken_whole() {
         let phrase = Phrase::parse("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about").unwrap();
-        for long in ["\u{3300}\u{3300}", "\u{fdfa}"] {
+        // Two that grow, and marks out of canonical order.
+        for long in ["\u{3300}\u{3300}", "\u{fdfa}", "e\u{301}\u{316}"] {
             let decomposed: String = long.nfkd().collect();
             assert_eq!(
                 *seed(&phrase, long).unwrap(),

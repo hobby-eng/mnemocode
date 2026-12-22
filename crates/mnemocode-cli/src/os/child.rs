@@ -4,14 +4,14 @@
 //! SECURITY.md names as no private question, and it reads and writes the terminal itself.
 
 #![expect(
-    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "the one program that this one runs, itself, in the os module and nowhere else"
 )]
 
 use std::io;
-use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
+
+use secret_protection_core::own_program;
 
 /// What a shell reports for a process that a signal stopped: 128 plus the signal's number.
 const SIGNAL_EXIT_BASE: i32 = 128;
@@ -88,21 +88,6 @@ fn wait_for(child: std::process::Child) -> io::Result<ExitStatus> {
 #[cfg(windows)]
 fn wait_for(mut child: std::process::Child) -> io::Result<ExitStatus> {
     child.wait()
-}
-
-/// This program's file. On Linux the kernel's link to the running executable, which starts it
-/// even once a newer build has replaced its file, as happens when it is rebuilt while the menu is
-/// open: by its path the command would not start (ENOENT), and the command is the menu's own
-/// program in any case.
-pub(super) fn own_program() -> io::Result<PathBuf> {
-    #[cfg(target_os = "linux")]
-    {
-        let running = PathBuf::from("/proc/self/exe");
-        if running.exists() {
-            return Ok(running);
-        }
-    }
-    std::env::current_exe()
 }
 
 /// How the command of `status` ended.

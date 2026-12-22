@@ -125,11 +125,11 @@ gives the decisions, the evidence and what is open.
    17.0.0, so that the card text rules refused what the TS did on Node.js 26.12.1; with the TS
    retired, every table is of one version.
 8. **Protections, secret memory and the keys of a Unix terminal are secret-protection-core's**
-   (`=0.4.1`, ADR 0014), the workspace's crate that grew out of mhfe's own code: since MnemoCode
+   (`=0.5.0`, ADR 0014), the workspace's crate that grew out of mhfe's own code: since MnemoCode
    0.2.0 the sandbox, core dumps and readers, since 2026-12-01 also the memory cap, the swap
    check, inherited descriptors, the zeroing allocator and every secret's pages, and since
    2026-12-07 the filter of the worker's output, the terminal's size, the renames that replace
-   nothing and the hold against sleep. The command line keeps its own code over libc 0.2.191 and
+   nothing and the hold against sleep. The command line keeps its own code over libc 0.2.192 and
    windows-sys 0.101.0 only where that crate has no step it can take: the Windows console and its
    worker, the private screen, the signal handlers and the files, with
    no wrapper crate (nix, rustix, landlock, seccompiler, crossterm, ctrlc), as ctrlc offers neither
@@ -155,9 +155,9 @@ gives the decisions, the evidence and what is open.
 ## Proposed set
 
 The table is the set as proposed; `Cargo.lock` holds the versions in use. Since then sha2 0.11.3,
-zeroize 1.9.2, skrifa 0.50.0, image-webp 0.2.5, windows-sys 0.101.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
+zeroize 1.9.2, skrifa 0.50.0, image-webp 0.2.5, pdf-writer 0.16.0, zune-jpeg 0.5.17, wasm-bindgen 0.2.130, libc 0.2.192, windows-sys 0.101.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
 replaced the versions below, and with 0.3.0 the core takes secret-protection-core and
-reed-solomon-core, since 2026-12-07 secret-protection-core 0.4.1 and reed-solomon-core 0.4.0 (0.3.1 and 0.3.0 before), and no longer libc
+reed-solomon-core, since 2026-12-22 both at 0.5.0, taken from their repositories by the tags of their releases (0.4.1 and 0.4.0 before), and no longer libc
 and windows-sys, which moved to the command line with zeroize and secret-protection-core
 (decision 8, ADR 0014). The count of direct dependencies below is that of the proposal.
 
@@ -277,14 +277,14 @@ are in `crates.json`.
 | Colour maths                                          | own                              | own code, libm 0.2.16                                                                                     | decision 10                                                |
 | Randomness                                            | node:crypto, getRandomValues     | port; getrandom 0.4.4 in adapters, 0.3.4 feature in the binding                                           | decision 9                                                 |
 | Wiping, owner types                                   | own SecretValue                  | zeroize 1.9.1, owners over secret-protection-core's pages                                                 | RUST-13, ADR 0003                                          |
-| Memory locking, swap warning                          | none, /proc/swaps                | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
-| No core dumps, no debugger                            | node:ffi                         | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
-| seccomp                                               | node:ffi                         | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
-| Landlock                                              | node:ffi                         | secret-protection-core 0.4.1                                                                              | decision 8                                                 |
+| Memory locking, swap warning                          | none, /proc/swaps                | secret-protection-core 0.5.0                                                                              | decision 8                                                 |
+| No core dumps, no debugger                            | node:ffi                         | secret-protection-core 0.5.0                                                                              | decision 8                                                 |
+| seccomp                                               | node:ffi                         | secret-protection-core 0.5.0                                                                              | decision 8                                                 |
+| Landlock                                              | node:ffi                         | secret-protection-core 0.5.0                                                                              | decision 8                                                 |
 | Terminal                                              | Node tty, /bin/stty              | secret-protection-core's `HiddenInput` on Unix; own code for the Windows console and the private screen   | decision 8                                                 |
 | Signals                                               | Node process                     | own sigaction, SetConsoleCtrlHandler; secret-protection-core's `restore_terminal_on_signal`               | decision 8                                                 |
 | Arguments                                             | own                              | own code                                                                                                  | messages and help are RUST-14 results; clap writes its own |
-| WASM bindings                                         | wasm-bindgen 0.2.129             | wasm-bindgen 0.2.129                                                                                      | workspace pin; no js-sys (decision 9)                      |
+| WASM bindings                                         | wasm-bindgen 0.2.129             | wasm-bindgen 0.2.130                                                                                      | workspace pin; no js-sys (decision 9)                      |
 | Clock                                                 | performance.now, turns           | none in the library: the host measures                                                                    | decision 9                                                 |
 | Files                                                 | node:fs                          | std, libc                                                                                                 | one std call per step                                      |
 | Dates, repair algebra, JSON, Padmé, assets, world map | own                              | own code                                                                                                  | no primitive involved                                      |

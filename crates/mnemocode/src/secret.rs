@@ -7,23 +7,20 @@
 //! pages where the lock budget allows, out of core dumps and child processes where the system
 //! allows; in WebAssembly the heap, wiped. The zeroing allocator is that crate's too.
 
-mod normalization;
 mod pages;
-mod pool;
 mod storage;
 
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 
-use secret_protection_core::Secret;
+use secret_protection_core::{Nfkd, Secret};
 use zeroize::{Zeroize, Zeroizing};
 
 pub(crate) use storage::SecretU16s;
 pub use storage::SecretVec;
 
-pub(crate) use normalization::Nfkd;
 pub use pages::any_lock_refused;
-pub use secret_protection_core::ZeroingAllocator;
+pub use secret_protection_core::{ZeroingAllocator, equal_bytes};
 
 use crate::refusal::Refusal;
 
@@ -98,8 +95,6 @@ enum Store {
     /// Large bytes for which the system gave no pages of their own: wiped when dropped, never
     /// locked.
     Large(Box<Zeroizing<Vec<u8>>>),
-    /// Nothing: the buffer went to the next owner of its room as the owner was dropped.
-    Gone,
 }
 
 impl Store {
@@ -107,7 +102,6 @@ impl Store {
         match self {
             Self::Kept(secret) => secret.as_bytes(),
             Self::Large(bytes) => bytes,
-            Self::Gone => &[],
         }
     }
 
@@ -115,48 +109,21 @@ impl Store {
         match self {
             Self::Kept(secret) => secret.as_mut_bytes(),
             Self::Large(bytes) => bytes,
-            Self::Gone => &mut [],
         }
     }
 
     fn is_locked(&self) -> bool {
         match self {
             Self::Kept(secret) => secret.is_locked(),
-            Self::Large(_) | Self::Gone => false,
+            Self::Large(_) => false,
         }
     }
-}
-
-/// A buffer of `length` zero bytes that an earlier owner left, wiped, if this thread keeps one
-/// (pool.rs).
-fn kept_zeros(length: usize) -> Option<Secret> {
-    let mut secret = pool::take(length, Secret::is_locked)?;
-    let zeros = [0_u8; 256];
-    while secret.as_bytes().len() < length {
-        let more = (length - secret.as_bytes().len()).min(zeros.len());
-        if secret.push(&zeros[..more]).is_err() {
-            break;
-        }
-    }
-    (secret.as_bytes().len() == length).then_some(secret)
-}
-
-/// A new buffer from `make`, asked again once the pool gave its pages back where the system did
-/// not lock it (`pool::fresh`).
-fn fresh<E>(make: impl Fn() -> Result<Secret, E>) -> Result<Secret, E> {
-    pool::fresh(make, |secret| secret.capacity() == 0 || secret.is_locked())
-}
-
-/// [`fresh`] for a buffer the system always gives.
-fn fresh_always(make: impl Fn() -> Secret) -> Secret {
-    let Ok(secret) = fresh(|| Ok::<_, std::convert::Infallible>(make()));
-    secret
 }
 
 /// Bytes that are secret: entropy, a seed, a share, a typed line before it is read. The buffer is
 /// reserved at its final size and locked before anything is written into it; the bytes may change
-/// in place but never grow; on drop they are wiped, then a buffer of a page or less is kept for the
-/// next owner of its room (pool.rs), any other given back.
+/// in place but never grow; on drop they are wiped and their pages given back, or kept by
+/// secret-protection-core for the next secret of a page or less.
 pub struct SecretBytes {
     bytes: Store,
     label: &'static str,
@@ -187,8 +154,7 @@ impl SecretBytes {
         capacity: usize,
         fill: impl FnOnce(&mut Filler<'_>) -> Result<(), E>,
     ) -> Result<Self, E> {
-        let mut secret = pool::take(capacity, Secret::is_locked)
-            .unwrap_or_else(|| fresh_always(|| Secret::with_capacity(capacity)));
+        let mut secret = Secret::with_capacity(capacity);
         Self::note_lock(&secret);
         fill(&mut Filler {
             secret: &mut secret,
@@ -210,10 +176,7 @@ impl SecretBytes {
     /// for a buffer whose size a person's answer sets. A buffer the system did not lock is
     /// recorded for the lock warning.
     pub fn try_zeroed(label: &'static str, length: usize) -> Result<Self, NoMemory> {
-        let secret = match kept_zeros(length) {
-            Some(secret) => secret,
-            None => fresh(|| Secret::try_zeroed(length)).map_err(|_| NoMemory)?,
-        };
+        let secret = Secret::try_zeroed(length).map_err(|_| NoMemory)?;
         Ok(Self::kept(label, secret))
     }
 
@@ -263,14 +226,13 @@ impl SecretBytes {
         if cfg!(target_arch = "wasm32") {
             None
         } else {
-            kept_zeros(length).or_else(|| Secret::try_zeroed(length).ok())
+            Secret::try_zeroed(length).ok()
         }
     }
 
     /// `length` zero bytes in a locked buffer, for a secret written in place afterwards.
     pub fn zeroed(label: &'static str, length: usize) -> Self {
-        let secret = kept_zeros(length).unwrap_or_else(|| fresh_always(|| Secret::zeroed(length)));
-        Self::kept(label, secret)
+        Self::kept(label, Secret::zeroed(length))
     }
 
     /// Wipes the bytes, which are none after.
@@ -278,7 +240,6 @@ impl SecretBytes {
         match &mut self.bytes {
             Store::Kept(secret) => secret.truncate(0),
             Store::Large(bytes) => bytes.zeroize(),
-            Store::Gone => {}
         }
     }
 
@@ -288,7 +249,6 @@ impl SecretBytes {
         match &self.bytes {
             Store::Kept(secret) => secret.capacity(),
             Store::Large(bytes) => bytes.capacity(),
-            Store::Gone => 0,
         }
     }
 
@@ -300,20 +260,6 @@ impl SecretBytes {
     /// The label the owner prints instead of its bytes.
     pub fn label(&self) -> &'static str {
         self.label
-    }
-}
-
-impl Drop for SecretBytes {
-    /// The bytes wiped; then a locked buffer of a page or less kept for the next owner of its room,
-    /// any other given back.
-    fn drop(&mut self) {
-        if let Store::Kept(mut secret) = std::mem::replace(&mut self.bytes, Store::Gone) {
-            secret.truncate(0);
-            if secret.is_locked() {
-                let capacity = secret.capacity();
-                pool::give(secret, capacity, capacity);
-            }
-        }
     }
 }
 
@@ -367,6 +313,13 @@ impl SecretText {
     pub fn take(label: &'static str, text: String) -> Self {
         let text = Zeroizing::new(text);
         Self::copy_of(label, &text)
+    }
+
+    /// The NFKD of `text`, written by secret-protection-core straight into a secret buffer, with no
+    /// unwiped working copy; refused where the system does not give the memory.
+    pub(crate) fn nfkd(label: &'static str, text: &str) -> Result<Self, NoMemory> {
+        let written = Nfkd::of(text).write().map_err(|_| NoMemory)?;
+        Self::from_bytes(SecretBytes::kept(label, written)).map_err(|_| NoMemory)
     }
 
     /// The bytes as text, in the same buffer and under the same lock; bytes that are not UTF-8 come
@@ -476,19 +429,6 @@ pub fn redacted(f: &mut fmt::Formatter<'_>, label: &str) -> fmt::Result {
     write!(f, "[{label}: redacted]")
 }
 
-/// Whether `left` and `right` hold the same bytes. Every byte is read, without stopping at the
-/// first difference, so that the time does not tell where secret bytes differ.
-pub fn equal_bytes(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    let different = left
-        .iter()
-        .zip(right)
-        .fold(0_u8, |different, (a, b)| different | (a ^ b));
-    std::hint::black_box(different) == 0
-}
-
 /// Overwrites [`STACK_SCRUB_BYTES`] of the stack below the caller, where the calls it made left
 /// copies that their owners never wiped (the bip39 crate's PBKDF2 pads, HMAC states and returned
 /// arrays), with secret-protection-core's `clear_stack_bytes`, which stops above the stack's end.
@@ -575,14 +515,6 @@ mod tests {
     }
 
     #[test]
-    fn equal_bytes_compares_length_and_content() {
-        assert!(equal_bytes(b"abc", b"abc"));
-        assert!(!equal_bytes(b"abc", b"abd"));
-        assert!(!equal_bytes(b"abc", b"ab"));
-        assert!(equal_bytes(b"", b""));
-    }
-
-    #[test]
     fn zeroed_bytes_have_their_length_and_change_in_place() {
         let mut bytes = SecretBytes::zeroed("Seed", 3);
         bytes[1] = 7;
@@ -603,37 +535,6 @@ mod tests {
         assert_eq!(large.reserved_bytes(), 3 << 20);
         large.wipe();
         assert!(large.is_empty());
-    }
-
-    /// A small owner's buffer, dropped, comes to the next owner of its room wiped: bytes as zeros,
-    /// typed values none, and a room of another size gets a buffer of its own.
-    #[test]
-    fn a_dropped_owner_leaves_its_buffer_wiped_to_the_next() {
-        // Only a locked buffer is kept: where the system locks none, a new one may lie anywhere.
-        let mut seed = SecretBytes::zeroed("a seed", 64);
-        let kept = seed.is_locked();
-        seed.fill(0x5a);
-        let at = seed.as_ptr();
-        drop(seed);
-        let next = SecretBytes::try_zeroed("a seed", 64).unwrap();
-        if kept {
-            assert_eq!(next.as_ptr(), at);
-        }
-        assert!(next.iter().all(|&byte| byte == 0));
-        let words = SecretVec::new(vec![7_u16; 12]);
-        let kept = words.is_locked();
-        let at = words.as_ptr();
-        drop(words);
-        let mut again = SecretVec::<u16>::with_capacity(12);
-        if kept {
-            assert_eq!(again.as_ptr(), at);
-        }
-        assert!(again.is_empty());
-        again.push(1).unwrap();
-        assert_eq!(&*again, [1]);
-        let built = SecretBytes::build("a seed", 64, |filler| filler.extend(b"public"));
-        drop(next);
-        assert_eq!(&*built.unwrap(), b"public");
     }
 
     /// A large buffer written in place starts as zeros of its length in a room of that length.

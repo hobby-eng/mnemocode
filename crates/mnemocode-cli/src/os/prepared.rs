@@ -15,6 +15,8 @@ use std::io::{self, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use secret_protection_core::WritableFolder;
+
 use super::files::{FileError, Identity, identity_of, identity_of_file, may_remain, private_file};
 #[cfg(target_os = "macos")]
 use super::macos::owners_ignored;
@@ -22,53 +24,15 @@ use super::macos::owners_ignored;
 // In a worker what was made is the parent's, which runs each public call here (relay.rs).
 use super::relay::{in_parent, parent};
 
-/// A folder made for the isolation to grant: secret-protection-core's, held open until then.
-#[cfg(unix)]
-pub(super) type Granted = secret_protection_core::WritableFolder;
-/// Windows grants no folder: the folder is made with a low integrity label, which lets the isolated
-/// parent make files in it (make), and nothing is held but whether its drive keeps access lists.
-#[cfg(not(unix))]
-#[derive(Debug)]
-pub(super) struct Granted {
-    keeps_access_lists: bool,
-}
-
-#[cfg(not(unix))]
-impl Granted {
-    /// Whether the folder has the access list of the folder above; on FAT32 and exFAT it has none,
-    /// and every account's programs outside a sandbox may read and change what is saved in it.
-    const fn is_private(&self) -> bool {
-        self.keeps_access_lists
-    }
-}
-
-/// Makes the new folder `path`, private, for the isolation to grant. One left by a refusal after it
-/// was made counts against the bound (AUD-022-SEC004).
-#[cfg(unix)]
-fn make(path: &Path) -> io::Result<Granted> {
-    secret_protection_core::WritableFolder::create(path).inspect_err(|error| {
+/// Makes the new folder `path` for the isolation to grant: private, and on Windows labelled low
+/// integrity, on a local drive and outside the Startup folders. One left by a refusal after it was
+/// made counts against the bound (AUD-022-SEC004).
+fn make(path: &Path) -> io::Result<WritableFolder> {
+    WritableFolder::create(path).inspect_err(|error| {
         if error.kind() != io::ErrorKind::AlreadyExists && path.is_dir() {
             charge_left(path);
         }
     })
-}
-
-/// Makes the new folder `path`, with the access list of the folder above, labelled low integrity
-/// for the isolated parent to make files in (windows.rs); on a drive that keeps no access lists it
-/// has neither. A folder that cannot be labelled is left and named, as no name can prove it the one
-/// made (AUD-020-SEC004).
-#[cfg(windows)]
-fn make(path: &Path) -> io::Result<Granted> {
-    super::files::private_folder(path)?;
-    super::windows::label_low(path)
-        .map(|keeps_access_lists| Granted { keeps_access_lists })
-        .map_err(|error| {
-            charge_left(path);
-            let shown = secret_protection_core::displayable(&path.to_string_lossy()).into_owned();
-            io::Error::other(format!(
-                "{error}; the new folder {shown} is left: delete it."
-            ))
-        })
 }
 
 /// What was made for an output or a task.
@@ -79,10 +43,13 @@ enum Made {
     /// A new folder of an output; for QR images, the PDF they go with.
     Folder {
         beside: Option<PathBuf>,
-        held: Granted,
+        held: WritableFolder,
     },
     /// The new folder of a task's files, made in the folder that was chosen.
-    Task { chosen: PathBuf, held: Granted },
+    Task {
+        chosen: PathBuf,
+        held: WritableFolder,
+    },
 }
 
 /// One thing made, with the identity it was made with and whether a save used it.
@@ -423,9 +390,12 @@ pub(super) fn mark_saved(path: &Path, saved: bool) {
 }
 
 /// What `work` gives with the folders made at `folders`, for the isolation to grant them.
-pub(super) fn with_folders<R>(folders: &[PathBuf], work: impl FnOnce(&[&Granted]) -> R) -> R {
+pub(super) fn with_folders<R>(
+    folders: &[PathBuf],
+    work: impl FnOnce(&[&WritableFolder]) -> R,
+) -> R {
     let list = prepared();
-    let granted: Vec<&Granted> = list
+    let granted: Vec<&WritableFolder> = list
         .iter()
         .filter(|entry| folders.contains(&entry.path))
         .filter_map(|entry| match &entry.made {

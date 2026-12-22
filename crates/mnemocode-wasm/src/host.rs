@@ -165,9 +165,9 @@ impl Refusal for NotText {
 }
 
 // A secret entry takes its text as `JsValue`s, read here inside the call: the glue copies a `&str`
-// argument into the instance's memory before it checks the next argument or the receiver, and a
-// throw there leaves that copy never freed, so never wiped (ARCHITECTURE.md §6). Reading the text
-// here copies it into a Rust `String`, which the zeroing allocator wipes when it is dropped.
+// argument into the instance's memory before it checks the next argument or the receiver, and only
+// since wasm-bindgen 0.2.130 frees that copy when it throws there (ARCHITECTURE.md §6). Reading the
+// text here copies it into a Rust `String`, which the zeroing allocator wipes when it is dropped.
 
 /// The secret text `value`; refused unless it is text.
 pub fn text(value: &JsValue) -> Result<String, JsValue> {

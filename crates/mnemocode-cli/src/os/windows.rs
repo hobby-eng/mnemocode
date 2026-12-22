@@ -1,8 +1,8 @@
-//! What MnemoCode itself does on Windows (protections.md): a low integrity label on each folder
-//! made for the outputs, where alone the isolated parent, lowered to low integrity, may make files;
-//! and the check that a path the worker names lies on a local drive. Crash reports without the
-//! heap, the DLL search, the job's memory limit and the other policies are
-//! secret-protection-core's, at its isolation.
+//! What MnemoCode itself does on Windows (protections.md): the check that a path the worker names
+//! lies on a local drive and outside the Startup folders, and the calls that tell a file made for
+//! the results by its handle and remove it through it. The folders of the results, the low
+//! integrity level, crash reports without the heap, the DLL search, the job's memory limit and the
+//! other policies are secret-protection-core's.
 
 #![allow(
     unsafe_code,
@@ -16,124 +16,16 @@
 
 use std::ffi::OsStr;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, LocalFree};
-use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1, SE_FILE_OBJECT,
-    SetNamedSecurityInfoW,
-};
-use windows_sys::Win32::Security::{
-    ACL, GetSecurityDescriptorSacl, LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-};
-use windows_sys::Win32::Storage::FileSystem::{
-    GetDriveTypeW, GetVolumeInformationByHandleW, GetVolumeInformationW, GetVolumePathNameW,
-};
+use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationByHandleW};
 use windows_sys::Win32::System::WindowsProgramming::{
     DRIVE_CDROM, DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE,
 };
 
-/// Labels the new folder `path` low integrity, inherited by what is made in it (`OICI`), with no
-/// writing up: the isolation lowers the parent to low integrity, which may make files only where
-/// such a label allows, as Landlock grants the new folders on Linux. A low process of the account
-/// may change what lies there. Whether it labelled: a drive that keeps no access lists (FAT32,
-/// exFAT) takes no label, and every account's programs outside a sandbox may read and change what
-/// lies there.
-pub(super) fn label_low(path: &Path) -> io::Result<bool> {
-    if !keeps_labels(path)? {
-        return Ok(false);
-    }
-    let label: Vec<u16> = "S:(ML;OICI;NW;;;LW)".encode_utf16().chain([0]).collect();
-    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: the string is NUL-terminated and lives for the call, which writes a descriptor that
-    // LocalFree frees below.
-    let made = unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            label.as_ptr(),
-            SDDL_REVISION_1,
-            &raw mut descriptor,
-            ptr::null_mut(),
-        )
-    };
-    if made == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let (mut present, mut defaulted) = (0, 0);
-    let mut sacl: *mut ACL = ptr::null_mut();
-    // SAFETY: the descriptor came from the call above; the outputs live for the call.
-    let found = unsafe {
-        GetSecurityDescriptorSacl(
-            descriptor,
-            &raw mut present,
-            &raw mut sacl,
-            &raw mut defaulted,
-        )
-    } != 0
-        && present != 0;
-    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let status = if found {
-        // SAFETY: the name is NUL-terminated; the SACL lies in the descriptor, freed only below.
-        unsafe {
-            SetNamedSecurityInfoW(
-                name.as_ptr(),
-                SE_FILE_OBJECT,
-                LABEL_SECURITY_INFORMATION,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null(),
-                sacl,
-            )
-        }
-    } else {
-        ERROR_INVALID_DATA
-    };
-    // SAFETY: frees the descriptor ConvertStringSecurityDescriptorToSecurityDescriptorW gave, once.
-    unsafe { LocalFree(descriptor) };
-    if status == 0 {
-        Ok(true)
-    } else {
-        Err(io::Error::from_raw_os_error(
-            i32::try_from(status).unwrap_or(i32::MAX),
-        ))
-    }
-}
-
 /// The flag of a volume that keeps access lists and integrity labels (winnt.h).
 const FILE_PERSISTENT_ACLS: u32 = 0x8;
-/// The longest volume path GetVolumePathNameW writes here, its NUL included.
-const VOLUME_PATH_UNITS: u32 = 261;
-
-/// Whether the volume of `path` keeps access lists and labels. NTFS and ReFS do; FAT and exFAT
-/// keep none, and integrity levels do not apply there, so a low process writes as any other.
-fn keeps_labels(path: &Path) -> io::Result<bool> {
-    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let mut root = [0_u16; VOLUME_PATH_UNITS as usize];
-    // SAFETY: the name is NUL-terminated; the buffer holds VOLUME_PATH_UNITS units for the call.
-    if unsafe { GetVolumePathNameW(name.as_ptr(), root.as_mut_ptr(), VOLUME_PATH_UNITS) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut flags = 0_u32;
-    // SAFETY: the call above NUL-terminated the root; only the flags are written, into a live u32.
-    let read = unsafe {
-        GetVolumeInformationW(
-            root.as_ptr(),
-            ptr::null_mut(),
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &raw mut flags,
-            ptr::null_mut(),
-            0,
-        )
-    };
-    if read == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(flags & FILE_PERSISTENT_ACLS != 0)
-}
-
 /// Whether the volume of the open file `handle` keeps access lists, asked of the handle.
 pub(super) fn handle_keeps_labels(
     handle: std::os::windows::io::BorrowedHandle<'_>,
@@ -343,65 +235,9 @@ pub(super) fn remove_on_close(handle: std::os::windows::io::BorrowedHandle<'_>) 
     Ok(())
 }
 
-/// Whether the primary token of this process reads back at low integrity or below; none where it
-/// cannot be read. secret-protection-core confirms low integrity for the whole process only where
-/// it can also read every thread's token, which it cannot always do; this is the process's own
-/// token, which a thread runs with unless it impersonates another, and MnemoCode's threads
-/// impersonate none (AUD-017-SEC003).
-pub(super) fn primary_is_low() -> Option<bool> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::Foundation::HANDLE;
-    use windows_sys::Win32::Security::{
-        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
-        TOKEN_QUERY, TokenIntegrityLevel,
-    };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    /// SECURITY_MANDATORY_LOW_RID.
-    const LOW_RID: u32 = 0x1000;
-    let mut token: HANDLE = ptr::null_mut();
-    // SAFETY: the pseudo handle of this process needs no closing; the call writes one handle.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
-        return None;
-    }
-    // SAFETY: a handle the call opened, owned here and closed once when dropped.
-    let token = unsafe { OwnedHandle::from_raw_handle(token.cast()) };
-    // A TOKEN_MANDATORY_LABEL and the SID it points to, well within 128 bytes, aligned for it.
-    let mut buffer = [0_u64; 16];
-    let size = u32::try_from(size_of_val(&buffer)).ok()?;
-    let mut length = 0_u32;
-    // SAFETY: the call writes at most `size` bytes into the buffer, and the length it needed.
-    let read = unsafe {
-        GetTokenInformation(
-            token.as_raw_handle(),
-            TokenIntegrityLevel,
-            buffer.as_mut_ptr().cast(),
-            size,
-            &raw mut length,
-        )
-    };
-    if read == 0 {
-        return None;
-    }
-    // SAFETY: the call filled a TOKEN_MANDATORY_LABEL at the buffer's start, whose SID lies in
-    // the buffer too; its last sub-authority is the level.
-    let rid = unsafe {
-        let label = &*buffer.as_ptr().cast::<TOKEN_MANDATORY_LABEL>();
-        let sid = label.Label.Sid;
-        let last = u32::from(*GetSidSubAuthorityCount(sid)).checked_sub(1)?;
-        *GetSidSubAuthority(sid, last)
-    };
-    Some(rid <= LOW_RID)
-}
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The process token's level reads back, whatever it is: the secret path holds the process to it
-    /// where secret-protection-core cannot confirm low integrity for every thread (AUD-017-SEC003).
-    #[test]
-    fn the_process_token_level_reads_back() {
-        assert!(primary_is_low().is_some());
-    }
 
     #[test]
     fn a_worker_names_only_paths_on_local_drives() {

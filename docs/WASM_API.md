@@ -355,7 +355,7 @@ The PNG image of `payload`, 720 pixels with the quiet zone of four modules, read
 ### `readQrPng`
 
 ```ts
-function readQrPng(bytes: Uint8Array): string;
+function readQrPng(bytes: Uint8Array | number[]): string;
 ```
 
 The text of the QR code in the PNG file `bytes`, admitted and read as the library reads it.
@@ -371,7 +371,7 @@ A PNG with visible text for ordinary scanners and an exact hidden UTF-8 record.
 ### `readHiddenQrPng`
 
 ```ts
-function readHiddenQrPng(bytes: Uint8Array): string;
+function readHiddenQrPng(bytes: Uint8Array | number[]): string;
 ```
 
 A hidden record from a PNG, refused when its format or check is invalid.
@@ -521,7 +521,7 @@ static create(): SessionIdentity;
 A new key from the browser's randomness, once the gate is open.
 
 ```ts
-decrypt(file: Uint8Array): Uint8Array;
+decrypt(file: Uint8Array | number[]): Uint8Array;
 ```
 
 The candidate list in the age `file`, opened with this key; refused for a file of another lock or shape, one this key does not open, a damaged one, and once the key is wiped.
@@ -555,7 +555,7 @@ phrase(at: number): string;
 The phrase of the candidate at `at`, a whole number from 0; refused past the last.
 
 ```ts
-static read(bytes: Uint8Array): OpenedCandidateList;
+static read(bytes: Uint8Array | number[]): OpenedCandidateList;
 ```
 
 The list in `bytes`; refused as the library refuses a damaged or foreign list.
@@ -575,7 +575,7 @@ Which passphrases it holds: "none", "list" (one for all) or "records" (their own
 ### `decryptWithPassphrase`
 
 ```ts
-function decryptWithPassphrase(file: Uint8Array, passphrase: any): Uint8Array;
+function decryptWithPassphrase(file: Uint8Array | number[], passphrase: any): Uint8Array;
 ```
 
 The candidate list in the age `file`, opened with `passphrase`.
@@ -583,7 +583,7 @@ The candidate list in the age `file`, opened with `passphrase`.
 ### `protectList`
 
 ```ts
-function protectList(list: Uint8Array, kind: any, secret: any): Uint8Array;
+function protectList(list: Uint8Array | number[], kind: any, secret: any): Uint8Array;
 ```
 
 The file of `list` protected as `kind` says: "key" encrypts it to the Scanner's recipient in `secret`, "passphrase" under the passphrase in `secret` (at least 12 characters), and "none", only on the person's explicit request, leaves it in the open (`secret` undefined).
@@ -599,7 +599,7 @@ The candidates part's known answers: the startup cases, or with `full` every cas
 ### `candidateFileLock`
 
 ```ts
-function candidateFileLock(head: Uint8Array): string;
+function candidateFileLock(head: Uint8Array | number[]): string;
 ```
 
 The lock of the candidate file that begins with `head`, its first 64 KiB or more: "X25519" for a Scanner's key, "scrypt" for a passphrase; refused where it is no list.
@@ -891,7 +891,7 @@ The search of the words `phrase` marks; with `missing`, of a word missing at any
 A search that the page steps: it times each part of the public pace sample, asks what `question` says where it must, and calls `step` until it gives false.
 
 ```ts
-begin(seconds: Float64Array): void;
+begin(seconds: Float64Array | number[]): void;
 ```
 
 Reads the shares of a restore and settles its search, from the `seconds` each part of the sample took; nothing for another search.
@@ -909,7 +909,7 @@ paceSample(part: number): void;
 Runs part `part` of the sample, for the page to time.
 
 ```ts
-plan(seconds: Float64Array, limit: number): SearchQuestion | undefined;
+plan(seconds: Float64Array | number[], limit: number): SearchQuestion | undefined;
 ```
 
 What is said before a date or marked-code search, from the `seconds` each part took and the person's `limit` (NaN: twelve hours); none for another search.
@@ -1487,7 +1487,7 @@ legend(): string;
 The legend as a person types it back: each row's symbol number, a colon and its stitches.
 
 ```ts
-constructor(phrase: any, dates: any, picture: Uint8Array, stitches_across: number, mode?: string | null);
+constructor(phrase: any, dates: any, picture: Uint8Array | number[], stitches_across: number, mode?: string | null);
 ```
 
 `phrase`, masked with `dates` (a typed line) by Seedshift, hidden in the legend of a pattern of `picture` (PNG, JPEG or WebP), `stitchesAcross` wide (0: 200).
@@ -1597,7 +1597,7 @@ name(at: number): string | undefined;
 The name of the sheet at `at`, smallest first, as "A4"; none past the last.
 
 ```ts
-constructor(picture: Uint8Array, fabric?: string | null);
+constructor(picture: Uint8Array | number[], fabric?: string | null);
 ```
 
 The sizes of `picture`, a PNG, JPEG or WebP file, on `fabric` ("14" or "linen-28"; 14-count Aida where a page leaves it out).
@@ -1667,7 +1667,7 @@ legend(at: number): string | undefined;
 The legend of the pattern of share `at` (from 0) as a person types it back; none past the last.
 
 ```ts
-constructor(phrase: any, dates: any, picture: Uint8Array, stitches_across: number, mode: string | null | undefined, threshold: number, shares: number);
+constructor(phrase: any, dates: any, picture: Uint8Array | number[], stitches_across: number, mode: string | null | undefined, threshold: number, shares: number);
 ```
 
 `phrase`, masked with `dates` as [`StitchPattern::new`] masks it in `mode`, split into `shares` Shamir shares of which `threshold` restore it, each hidden in a pattern of `picture`, `stitchesAcross` wide (0: 200).
@@ -1773,7 +1773,7 @@ The legend line `line` of a share's pattern read back, typed as a person reads i
 ### `readStitchPdf`
 
 ```ts
-function readStitchPdf(pdf: Uint8Array): StitchLegend | undefined;
+function readStitchPdf(pdf: Uint8Array | number[]): StitchLegend | undefined;
 ```
 
 The legend line that the PDF `pdf` of a pattern keeps, read back as [`read_stitch_legend`] reads a typed one; undefined where the PDF keeps none, as when another program saved it again, and the page asks for the legend typed from the key instead.
@@ -1867,7 +1867,7 @@ The words of the phrase of a backup's codes, record or legend; undefined for car
 The files a person picked, taken in one by one, then listed as the backups and sets of shares they hold ([`BackupFiles::finish`]).
 
 ```ts
-add(bytes: Uint8Array, name: any): string | undefined;
+add(bytes: Uint8Array | number[], name: any): string | undefined;
 ```
 
 Takes in the file of `bytes` named `name`, its path below the folder picked ("cards/a.pdf").
@@ -2005,7 +2005,7 @@ How many files held nothing MnemoCode reads.
 ### `readBackupFile`
 
 ```ts
-function readBackupFile(bytes: Uint8Array): BackupFile;
+function readBackupFile(bytes: Uint8Array | number[]): BackupFile;
 ```
 
 What the file of `bytes` holds.

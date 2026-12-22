@@ -7,7 +7,6 @@ use std::fmt;
 use zeroize::Zeroizing;
 
 use bip39::{Language, Mnemonic};
-use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroize;
 
 use super::sizes::{
@@ -43,6 +42,8 @@ pub enum PhraseError {
     QuestionMark,
     /// A count of word indexes that no phrase has.
     Sizes(super::sizes::SizesError),
+    /// The system did not give the memory of a passphrase's normalized text.
+    NoMemory,
 }
 
 impl fmt::Display for PhraseError {
@@ -68,6 +69,7 @@ impl fmt::Display for PhraseError {
             Self::UnicodeNotWord(place) => write!(f, "The Unicode code at place {place} is not a BIP39 word."),
             Self::QuestionMark => f.write_str("This mode needs the exact old final word: ? stands for no word here."),
             Self::Sizes(error) => error.fmt(f),
+            Self::NoMemory => crate::secret::NoMemory.fmt(f),
         }
     }
 }
@@ -89,6 +91,7 @@ impl Refusal for PhraseError {
             Self::UnicodeNotWord(_) => "core.words.unicode-code-not-bip39-word",
             Self::QuestionMark => "core.words.mode-exact-old-final-word-stands-no-word",
             Self::Sizes(error) => error.code(),
+            Self::NoMemory => "core.words.no-memory",
         }
     }
 }
@@ -101,13 +104,12 @@ impl From<super::sizes::SizesError> for PhraseError {
 
 /// The tokens of `text` as English words: NFKD and lower case, split at white space.
 pub fn english_tokens(text: &str) -> Vec<String> {
-    // The normalized copies of what was typed are wiped once the tokens are taken. The NFKD copy is
-    // made at its room, so that no growth leaves part of it behind; a lower-case form longer than
-    // its text, which no English word has, may still grow once inside the standard library.
-    let room = text.nfkd().map(char::len_utf8).sum();
-    let mut decomposed = zeroize::Zeroizing::new(String::with_capacity(room));
-    decomposed.extend(text.nfkd());
-    let normalized = zeroize::Zeroizing::new(decomposed.to_lowercase());
+    // The copies of what was typed are wiped once the tokens are taken; a lower-case form longer
+    // than its text, which no English word has, may grow once inside the standard library. No memory
+    // for the first ends the process, as it does for any string.
+    let decomposed = SecretText::nfkd("Phrase words", text)
+        .unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::for_value(text)));
+    let normalized = zeroize::Zeroizing::new(decomposed.as_str().to_lowercase());
     tokens(&normalized).map(str::to_owned).collect()
 }
 

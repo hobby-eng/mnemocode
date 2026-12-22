@@ -71,14 +71,16 @@ scrypt.workspace = true
 sha2.workspace = true
 sha3.workspace = true
 sskr = { workspace = true, optional = true }
-unicode-normalization.workspace = true
 x25519-dalek.workspace = true
 zeroize.workspace = true
-secret-protection-core.workspace = true
+# `nfkd`: a passphrase normalized straight into secret pages.
+secret-protection-core = { workspace = true, features = ["nfkd"] }
 reed-solomon-core.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+# The normal form that the seed's tests compare secret-protection-core's with.
+unicode-normalization.workspace = true
 
 [lints]
 workspace = true
