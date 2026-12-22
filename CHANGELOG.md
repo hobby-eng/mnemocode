@@ -4,7 +4,9 @@
 
 ### Protection
 
+- On Windows a second Ctrl+C ends a command whose working process has stopped answering; the terminal comes back and what was made for the results is removed, or named where it stays.
 - On Windows a folder made for the results, and what is saved in it, is open to your account only.
+- The menu no longer misses a request to end the program, such as TERM or a closed window, that comes right after a Ctrl+C.
 
 ### Libraries
 

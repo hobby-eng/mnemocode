@@ -93,3 +93,37 @@ fn a_byte_that_is_no_utf8_is_no_key() {
     session.press("\x1b");
     terminal::exit_menu(session);
 }
+
+/// A worker that no longer answers, here one that is stopped, waits for a first Ctrl+C as one that
+/// works; a second one ends it, and the parent clears the screen and says that it was cancelled
+/// (AUD-011-API002).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_second_signal_ends_a_worker_that_does_not_answer() {
+    // Only where each secret command runs in the tests' worker (MNEMOCODE_TEST_WORKER, as os/env.rs
+    // reads it, in the tests' builds only).
+    let worker = std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1");
+    if !(cfg!(debug_assertions) && worker) {
+        return;
+    }
+    let mut session = terminal::Session::start(PROGRAM, &["decode", "--ask-secrets"]);
+    session.wait_for_answer_keys();
+    let program = session.process().to_string();
+    let worker = session.child_of(&program);
+    terminal::kill("STOP", &worker);
+    // The parent hands the key on and waits for the worker's next call.
+    session.press("a");
+    thread::sleep(Duration::from_millis(200));
+    session.signal("INT");
+    thread::sleep(Duration::from_millis(500));
+    assert!(terminal::alive(&program) && terminal::alive(&worker));
+    session.signal("INT");
+    let (status, written) = session.end();
+    assert_eq!(status, 130, "{written}");
+    assert!(written.contains("Cancelled."), "{written}");
+    assert!(written.contains("\x1b[?1049l"), "{written}");
+    // The isolated parent may signal no other process on Linux: its worker ends as it finds its
+    // channel closed, once it runs again.
+    terminal::kill("CONT", &worker);
+    terminal::wait_gone(&worker);
+}

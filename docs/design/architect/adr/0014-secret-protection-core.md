@@ -38,6 +38,10 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   Since 0.4 (2026-12-07) it also filters what the Windows worker writes to the console
   (`TerminalFilter`), reads the terminal's size, renames without replacing (`rename_new`) and
   keeps the system from going to sleep while a command may hold a secret (`KeepAwake`).
+- **Ctrl+C and the worker.** The first Ctrl+C is the worker's to act on: it looks at the signals
+  between two steps of its work, cleans up and ends. One more, while the parent still waits for the
+  worker's answer, ends that wait and the worker with it; the parent gives the terminal back and
+  removes what was made for the outputs (AUD-011-API002).
 - **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret`, a large
   buffer such as a drawn page included, in pages of its own locked while the budget holds them
   (ADR 0003); where the system gives no such pages, and in WebAssembly, a large buffer stays a

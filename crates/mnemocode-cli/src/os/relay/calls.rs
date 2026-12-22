@@ -207,10 +207,6 @@ calls! { relay;
     21 cancel() -> () {
         signals::cancel();
     }
-    /// A Ctrl+C meant for a command that ended, forgotten.
-    22 forget_cancel() -> () {
-        signals::forget_cancel();
-    }
     /// The cleanup after a signal done.
     23 cleanup_done() -> () {
         signals::cleanup_done();

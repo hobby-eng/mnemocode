@@ -69,7 +69,7 @@ On Linux and macOS files and folders are created with permissions for your accou
 
 Folder publication reserves a new directory, then moves completed children into it. This is not atomic: forced termination or power loss can leave an empty or partial destination. These precautions do not isolate exports from malicious processes running as the same user.
 
-Ctrl+C cleans up temporary export folders. Other termination or power loss can leave a hidden folder beside the output:
+Ctrl+C cleans up temporary export folders. On Windows, if the program does not react, as when the process that does the work has stopped answering, press it again: the wait ends, the terminal comes back, and what was made for the results is removed, or named where it stays. Other termination or power loss can leave a hidden folder beside the output:
 
 - `.mnemocode-export-…`
 - `.mnemocode-images-…`

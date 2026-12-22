@@ -6,12 +6,15 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use secret_protection_core::{self as spc, TerminalFilter, TerminalStream, Worker, WorkerError};
+use secret_protection_core::{
+    self as spc, CallEnd, TerminalFilter, TerminalStream, Worker, WorkerError,
+};
 
 use super::super::console;
 use super::super::files::{self, FileError};
 use super::super::prepared::{self, Left};
 use super::super::protect::{self, Needs, Protection, View};
+use super::super::signals;
 use super::calls::{self, EXIT, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
 use super::wire::{In, Out, malformed};
 
@@ -33,6 +36,12 @@ pub(crate) enum WorkerEnd {
     /// command is removed here too, whatever the worker did, and named.
     Exited {
         status: u8,
+        left: Vec<PathBuf>,
+        unused: Vec<Left>,
+    },
+    /// The person, or the system, asked again for the command's end while the worker had not
+    /// ended it: the worker was ended, and what stayed of what was made for the command.
+    Cancelled {
         left: Vec<PathBuf>,
         unused: Vec<Left>,
     },
@@ -106,6 +115,13 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
             };
         }
         Ok(Served::Written(_)) => malformed().to_string(),
+        Err(error) if error.kind() == io::ErrorKind::Interrupted && again() => {
+            drop(relay);
+            return WorkerEnd::Cancelled {
+                left: files::remove_left(),
+                unused: prepared::remove_unused(),
+            };
+        }
         Err(error) => error.to_string(),
     };
     drop(relay);
@@ -116,12 +132,26 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
     }
 }
 
+/// Whether the command's end was asked for again.
+fn again() -> bool {
+    signals::asked_again().load(std::sync::atomic::Ordering::SeqCst)
+}
+
 impl Relay<'_> {
     /// Sends `answer` and answers the calls that follow, until the worker exits, or, `in_folder`,
-    /// until it ends the writing of a folder.
+    /// until it ends the writing of a folder. A first Ctrl+C is the worker's to act on, which asks
+    /// for it between two steps of its work; a second one ends the wait, and the worker with it,
+    /// with `Interrupted` (AUD-011-API002).
     fn serve(&mut self, mut answer: Out, in_folder: bool) -> io::Result<Served> {
         loop {
-            let call = self.worker.call(&answer.0, MOST_CALL)?;
+            let cancel = signals::asked_again();
+            let call = match self
+                .worker
+                .call_cancellable(&answer.0, MOST_CALL, cancel, None)?
+            {
+                CallEnd::Answered(call) => call,
+                CallEnd::Cancelled => return Err(io::ErrorKind::Interrupted.into()),
+            };
             let mut input = In::new(call.as_bytes());
             let tag: u8 = input.get()?;
             answer = match tag {

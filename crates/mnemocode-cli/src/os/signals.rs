@@ -62,17 +62,79 @@ impl Signal {
     }
 }
 
-/// The first ending signal received, as [`Signal::index`]; 0 for none.
-static PENDING: AtomicU8 = AtomicU8::new(0);
+/// The ending signals received, which a handler records with atomics alone.
+struct Asked {
+    /// The one to act on, as [`Signal::index`]; 0 for none.
+    pending: AtomicU8,
+    /// Whether a signal arrived while an earlier one was pending: the wait for a worker then ends
+    /// (relay/host.rs), whatever it does (AUD-011-API002).
+    again: AtomicBool,
+}
+
+impl Asked {
+    const fn new() -> Self {
+        Self {
+            pending: AtomicU8::new(0),
+            again: AtomicBool::new(false),
+        }
+    }
+
+    /// Puts `to` in the place of `from`; whether `from` was there.
+    fn replace(&self, from: u8, to: u8) -> bool {
+        self.pending
+            .compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    /// Records `signal`, keeping the first; whether it is the first.
+    fn record(&self, signal: Signal) -> bool {
+        self.replace(0, signal.index())
+    }
+
+    /// Records `signal` from the system. The first asks the command to end, which cleans up; one
+    /// more, from a person who waits no longer or a console that closes, also ends the wait for a
+    /// worker. One that ends the program takes the place of a cancel, which the menu forgets.
+    fn receive(&self, signal: Signal) {
+        if self.record(signal) {
+            return;
+        }
+        self.again.store(true, Ordering::SeqCst);
+        if !signal.is_cancel() {
+            for cancel in [Signal::Interrupt, Signal::Quit] {
+                let _replaced = self.replace(cancel.index(), signal.index());
+            }
+        }
+    }
+
+    /// Forgets a cancel; an ending signal stays.
+    fn forget_cancel(&self) {
+        for cancel in [Signal::Interrupt, Signal::Quit] {
+            if self.replace(cancel.index(), 0) {
+                self.again.store(false, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn pending(&self) -> Option<Signal> {
+        Signal::of_index(self.pending.load(Ordering::SeqCst))
+    }
+}
+
+/// The ending signals this process received.
+static ASKED: Asked = Asked::new();
 /// Whether SIGTSTP arrived and the command has not stopped for it yet.
 static SUSPEND: AtomicBool = AtomicBool::new(false);
 /// Whether the main thread finished its cleanup, for Windows's closed console.
 static CLEANED: AtomicBool = AtomicBool::new(false);
 
-/// Records `signal`, keeping the first.
-fn record(signal: Signal) {
-    // A failed exchange means an earlier signal is kept.
-    let _first = PENDING.compare_exchange(0, signal.index(), Ordering::SeqCst, Ordering::SeqCst);
+/// Records `signal` from the system ([`Asked::receive`]).
+fn receive(signal: Signal) {
+    ASKED.receive(signal);
+}
+
+/// Whether a signal arrived again, for the wait for a worker to look at.
+pub(super) const fn asked_again() -> &'static AtomicBool {
+    &ASKED.again
 }
 
 // A worker's signals are its parent's, which owns the console (relay.rs).
@@ -82,22 +144,20 @@ use super::relay::{in_parent, parent, remote};
 /// The ending signal received, if any.
 pub(crate) fn pending_signal() -> Option<Signal> {
     in_parent!(parent::pending_signal());
-    Signal::of_index(PENDING.load(Ordering::SeqCst))
+    ASKED.pending()
 }
 
 /// Records a Ctrl+C read among keys that nothing else will read.
 pub(crate) fn cancel() {
     in_parent!(parent::cancel());
-    record(Signal::Interrupt);
+    let _first = ASKED.record(Signal::Interrupt);
 }
 
 /// Forgets a Ctrl+C that was meant for a command, which has ended: it cancels nothing here. An
-/// ending signal stays.
+/// ending signal stays. The menu's alone, never a worker's, which could so take back what the person
+/// asks of its parent.
 pub(crate) fn forget_cancel() {
-    in_parent!(parent::forget_cancel());
-    if pending_signal().is_some_and(Signal::is_cancel) {
-        PENDING.store(0, Ordering::SeqCst);
-    }
+    ASKED.forget_cancel();
 }
 
 /// The streams whose terminal shows the private screen now, a bit each ([`stream_bit`]): marked by
@@ -185,7 +245,7 @@ pub(crate) fn cleanup_done() {
 
 #[cfg(unix)]
 mod system {
-    use super::{Ordering, PENDING, SUSPEND, Signal, Stream, leave_private_screen_now, record};
+    use super::{ASKED, Ordering, SUSPEND, Signal, Stream, leave_private_screen_now, receive};
     use std::sync::atomic::AtomicI32;
 
     /// The command this process waits for, which its ending signals are passed to; 0 for none.
@@ -200,7 +260,7 @@ mod system {
     pub(super) fn pass_signals_to(command: Option<u32>) {
         let id = command.and_then(|id| libc::pid_t::try_from(id).ok());
         COMMAND.store(id.unwrap_or(0), Ordering::SeqCst);
-        if let Some(signal) = Signal::of_index(PENDING.load(Ordering::SeqCst)) {
+        if let Some(signal) = ASKED.pending() {
             pass_on(number_of(signal));
         }
     }
@@ -302,7 +362,7 @@ mod system {
                 }
                 _ => return,
             };
-            record(ending);
+            receive(ending);
             secret_protection_core::restore_terminal_on_signal();
             let _passed = pass_on(number);
         });
@@ -440,7 +500,7 @@ mod system {
 
 #[cfg(windows)]
 mod system {
-    use super::{CLEANED, Ordering, Signal, Stream, record};
+    use super::{CLEANED, Ordering, Signal, Stream, receive};
     use windows_sys::Win32::System::Console::{
         CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
         SetConsoleCtrlHandler,
@@ -467,11 +527,11 @@ mod system {
     unsafe extern "system" fn on_event(event: u32) -> BOOL {
         match event {
             CTRL_C_EVENT | CTRL_BREAK_EVENT => {
-                record(Signal::Interrupt);
+                receive(Signal::Interrupt);
                 1
             }
             CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT => {
-                record(if event == CTRL_CLOSE_EVENT {
+                receive(if event == CTRL_CLOSE_EVENT {
                     Signal::Hangup
                 } else {
                     Signal::Terminate
@@ -583,6 +643,28 @@ mod tests {
         ] {
             assert_eq!(Signal::of_index(signal.index()), Some(signal));
         }
+    }
+
+    /// A second signal ends the wait for a worker; one that ends the program stays when the menu
+    /// forgets a cancel, also where the cancel came first.
+    #[test]
+    fn a_second_signal_asks_again_and_an_ending_one_outlives_a_cancel() {
+        let asked = Asked::new();
+        asked.receive(Signal::Interrupt);
+        assert!(!asked.again.load(Ordering::SeqCst));
+        asked.receive(Signal::Quit);
+        assert!(asked.again.load(Ordering::SeqCst));
+        assert_eq!(asked.pending(), Some(Signal::Interrupt));
+        asked.forget_cancel();
+        assert_eq!(asked.pending(), None);
+        assert!(!asked.again.load(Ordering::SeqCst));
+
+        asked.receive(Signal::Interrupt);
+        asked.receive(Signal::Terminate);
+        asked.forget_cancel();
+        assert_eq!(asked.pending(), Some(Signal::Terminate));
+        asked.receive(Signal::Hangup);
+        assert_eq!(asked.pending(), Some(Signal::Terminate));
     }
 
     /// Signals a launcher left blocked are unblocked and read back so, on a thread of the test's

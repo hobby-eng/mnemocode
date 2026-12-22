@@ -377,6 +377,14 @@ fn in_worker(protection: &mut Protection) -> u8 {
             report_left(left, unused);
             status
         }
+        os::WorkerEnd::Cancelled { left, unused } => {
+            let signal = os::pending_signal();
+            if signal.is_none_or(os::Signal::is_cancel) {
+                terminal::cancelled();
+            }
+            report_left(left, unused);
+            signal.map_or(130, os::Signal::exit_status)
+        }
         os::WorkerEnd::NotStarted(reason) => {
             terminal::failure(&reason);
             1

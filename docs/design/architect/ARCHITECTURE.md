@@ -324,7 +324,8 @@ then restores the terminal, leaves the private screen, removes the staging folde
 hence the flag. The Windows console handler sets the flag and, for `CTRL_CLOSE_EVENT`, waits for
 the cleanup within 5 s. SIGTSTP stops the command after the key session gave the terminal back,
 and on continue the session takes it again; the private screen stays up, so nothing is drawn again,
-as in TS.
+as in TS. A second ending signal, while the parent still waits for a worker's answer, ends that wait
+and the worker (ADR 0014).
 
 ## 6. Secrets
 
