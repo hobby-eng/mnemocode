@@ -29,16 +29,17 @@ or orders the start otherwise, this section holds:
   also: a hold against sleep, asked for just before the isolation and kept with the process
   (`KeepAwake`, N-SLEEP-INHIBIT; on Linux a Ctrl+C that comes as a signal ends its helper), told in
   the report where the system gives none; and the filter of what the Windows worker writes to the
-  console (`TerminalFilter`).
-- Still the program's own: the fresh process of each menu task (N-FRESH-PROCESS); the controlling
-  terminal given up on macOS at start already, before the menu, read back by /dev/tty no longer
-  opening (M-NO-TERMINAL, `os/macos.rs`), which the sandbox does not cover, the first program of a
-  session running its command in a copy of itself, as it cannot give the terminal up; on Linux the
-  terminal stays, as the filter refuses typing into it and Ctrl+C and Ctrl+Z keep working; and on Windows the whole secret
-  command run in an AppContainer worker that the program answers for console and files
-  (`os/relay.rs`), as a Windows process cannot keep itself off the network and the files; and on
-  macOS the signature read at start, so that a copy without the hardened runtime asks for no secret
-  (`os/macos.rs`).
+  console (`TerminalFilter`). Since 2026-12-22 (secret-protection-core 0.5) also: the signals that
+  end or suspend a command (`StopHandling`, N-SIGNALS), passed on to a command of the menu too; the
+  private screen (`PrivateScreen`, N-PRIVATE-SCREEN); on macOS the controlling terminal given up at
+  start, before the menu, and read back (`give_up_terminal`, M-NO-TERMINAL), and the signature read
+  (`hardened_signature`), so that a copy without the hardened runtime asks for no secret.
+- Still the program's own: the fresh process of each menu task (N-FRESH-PROCESS); on macOS the
+  first program of a session, which cannot give its terminal up, running its command in a copy of
+  itself (`os/macos.rs`); on Linux the terminal stays, as the filter refuses typing into it and
+  Ctrl+C and Ctrl+Z keep working; and on Windows the whole secret command run in an AppContainer
+  worker that the program answers for console and files (`os/relay.rs`), as a Windows process cannot
+  keep itself off the network and the files.
 - Rejected in the record below and in use since: `N-GUARD-PAGES`, `L-WIPEONFORK`,
   `L-INHERITED-FDS`, `L-SECCOMP-EXEC`, `M-SEATBELT-EXEC`, `W-JOB-NO-CHILDREN`, `L-LANDLOCK-SCOPES`
   and `N-SLEEP-INHIBIT` from secret-protection-core, and `W-NETWORK-SANDBOX` as the Windows worker. Linux and Windows
@@ -105,15 +106,14 @@ or orders the start otherwise, this section holds:
    process, not by `pdftocairo`, whose memory after `execve` is dumpable, readable by the same user
    and swappable.
 8. **Ending signals are handled by the main thread; Ctrl+Z suspends, as in TS** (`N-SIGNALS`).
-   SIGINT, SIGTERM, SIGHUP and SIGQUIT set a flag (handlers without `SA_RESTART`; other
-   threads block them), and on Unix put the hidden terminal back at once through
-   secret-protection-core's handler-safe `restore_terminal_on_signal`. The main thread, woken from
+   secret-protection-core's handlers record SIGINT, SIGTERM, SIGHUP and SIGQUIT (without
+   `SA_RESTART`) and on Unix put the hidden terminal back at once. The main thread, woken from
    its key read, which that restore ends, or seeing the flag between search steps and library
    calls, restores the terminal, leaves the private screen,
-   removes the staging folders and exits with 128 + the signal (130 and "Cancelled." for SIGINT,
+   removes what its saves staged and exits with 128 + the signal (130 and "Cancelled." for SIGINT,
    as TS, and for SIGQUIT, as mhfe): removing folders is not async-signal-safe, and a handler that
-   redrew the screen could let the main thread finish a secret line on the main screen. SIGTSTP
-   gives the terminal back from the key session, then stops the process group; on continue the
+   redrew the screen could let the main thread finish a secret line on the main screen. SIGTSTP,
+   taken only while a key session has the terminal switched, gives it back, then stops the process group; on continue the
    session takes it again, and the private screen, which stayed up, needs no drawing. mhfe's SIGTSTP-to-SIGINT would
    end the search that TS suspends (`CAP-CLI-LONG-SEARCH-CONTROL`, RUST-14). Windows: the console
    handler sets the same flag and, for a closed console, waits for the cleanup within the system's

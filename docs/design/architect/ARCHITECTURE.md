@@ -255,22 +255,21 @@ Before that the worker may only make empty files and new folders; after it, it m
 a reserved file or beneath a folder made for the outputs. Debug builds on Unix take the same path
 when `MNEMOCODE_TEST_WORKER=1`, so that the test suite runs through the relay too.
 
-The start installs the handlers of Ctrl+C and of the signals that end the program (SIGINT, SIGQUIT,
-SIGTERM, SIGHUP and SIGABRT; on Windows the console control handler) and reads them back; one the
-system did not take refuses every secret of the run, as an ending signal would then leave the
-private screen, the terminal's settings and the files made behind. A handler a signal cannot reach
-is no use either: on Unix the start unblocks those signals in its mask, which a launcher may have
-left blocked and the threads it starts take, and reads the mask back; on Windows it turns the
-processing of Ctrl+C back on (`SetConsoleCtrlHandler(NULL, FALSE)`), which a launcher that starts
-it in a new process group leaves off. Either not confirmed refuses every secret too. Debug builds
-take the handler that `MNEMOCODE_TEST_REFUSE_HANDLER` names as refused, `delivery` for that step,
-for the test of that refusal. The private
-screen is marked for an abort before it is entered and unmarked only after its leave is written;
-debug builds abort between the two where `MNEMOCODE_TEST_ABORT_AT` says `enter` or `leave`. Both
-switches are checked writes: a refused enter is left at once and ends the command before any
-secret is asked, and a refused leave ends it with that refusal and no summary, the mark kept, so
-that the command's end writes the leave once more. Debug builds take the switch that
-`MNEMOCODE_TEST_REFUSE_SWITCH` names as refused, with `-partial` after half of it is written.
+The start has secret-protection-core's `StopHandling` take Ctrl+C and the signals that end the
+program (SIGINT, SIGQUIT, SIGTERM, SIGHUP and SIGABRT; on Windows the console's events and the end
+of the session), read the handlers back and let the signals reach them where a launcher left them
+off (`unblock_signals`). One the system did not take refuses every secret of the run, as an ending
+signal would then leave the private screen, the terminal's settings and the files made behind;
+debug builds take them as refused where `MNEMOCODE_TEST_REFUSE_HANDLERS=1`, for the test of that
+refusal.
+
+The private screen is that crate's `PrivateScreen` (`os::screen`), one for the process, on a
+descriptor of the terminal opened at the start, as the isolation refuses the open, and named to the
+check of what is open. What is written to standard error while it is up goes through it, so that a
+stop signal ends its writes; an abort leaves it. A worker's screen is its parent's, entered and left
+by a call. A refused enter ends the command before any secret is asked, and a refused leave ends it
+with that refusal and no summary; debug builds take the switch that `MNEMOCODE_TEST_REFUSE_SWITCH`
+names, `enter` or `leave`, as refused.
 
 Landlock grants writes only beneath folders made new before the secret: the menu task's folder
 (`design-files` in the folder chosen, `output::preflight_answered`) and a command line's output
@@ -314,18 +313,19 @@ read ends the command with the reason (`Stop::Unreadable`, told apart where ever
 `Stop`), and no question that asks again after a refusal asks again after it; a pending signal comes
 first.
 
-Signals (N-SIGNALS): the handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT set a flag (no
-`SA_RESTART`; other threads block them), and on Unix put the hidden terminal back at once through
-secret-protection-core's `restore_terminal_on_signal`, which a handler may call. The main thread
-wakes from its key read, which the restore ends with `Interrupted` and which it does not retry, checks the flag before each read of standard input or a file, and between
-`Search::step` calls; `main` checks it once more when the command ends, whatever its result. It
-then restores the terminal, leaves the private screen, removes the staging folders and exits with
-128 + the signal number (130 and "Cancelled." for SIGINT and SIGQUIT). Removing folders is not async-signal-safe,
-hence the flag. The Windows console handler sets the flag and, for `CTRL_CLOSE_EVENT`, waits for
-the cleanup within 5 s. SIGTSTP stops the command after the key session gave the terminal back,
-and on continue the session takes it again; the private screen stays up, so nothing is drawn again,
-as in TS. A second ending signal, while the parent still waits for a worker's answer, ends that wait
-and the worker (ADR 0014).
+Signals (N-SIGNALS): secret-protection-core's handlers record the first ending signal and the next
+(no `SA_RESTART`) and put the hidden terminal back at once. The main thread wakes from its key read,
+which that restore ends with `Interrupted` and which it does not retry, looks at the signal before
+each read of standard input or a file and between `Search::step` calls; `main` looks once more when
+the command ends, whatever its result. It then leaves the private screen, removes what
+its saves staged and exits with 128 + the signal number (130 and "Cancelled." for SIGINT and SIGQUIT).
+Removing folders is not async-signal-safe, hence the record. On Windows the handler of a closing
+console waits for the cleanup within 5 s. SIGTSTP is taken only while a key session has the terminal
+switched (`Suspend::RequestWhileHidden`): the session gives the terminal back, the command stops,
+and on continue the session takes it again; the rest of the time it stops the command at once. The
+private screen stays up, so nothing is drawn again, as in TS. The signals reach a command that the
+menu waits for through `run_passing_stop_signals`. A second ending signal, while the parent still
+waits for a worker's answer, ends that wait and the worker (ADR 0014).
 
 ## 6. Secrets
 

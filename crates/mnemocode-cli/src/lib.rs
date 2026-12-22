@@ -220,8 +220,6 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
 /// Runs the program: the command line of the process, or the menu without one, or the command of
 /// the parent that started this process as its worker; its exit status.
 pub fn main() -> ExitCode {
-    // Where a panic aborts, the private screen is left before its message (os::signals).
-    os::leave_screen_on_panic();
     // A worker that its parent started for a secret command: it runs the parent's command line,
     // every call of the os module made to the parent, and ends with it.
     if os::serve_as_worker(worker_main) {
@@ -267,22 +265,22 @@ pub fn main() -> ExitCode {
 fn in_own_process(argv: &[String]) -> u8 {
     let ended = os::without_echo(os::run_own_command);
     match ended {
-        Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),
+        Ok(end) if !os::stopped_unasked(end) => u8::try_from(end.code()).unwrap_or(1),
         // A signal that ends this process went on to the copy, which cleaned up and ended, or
         // killed it before it set its handlers, which ends it as the signal asked.
-        Ok(end) if !end.killed && os::pending_signal().is_some() => {
-            u8::try_from(end.code).unwrap_or(1)
+        Ok(end) if !end.killed() && os::pending_signal().is_some() => {
+            u8::try_from(end.code()).unwrap_or(1)
         }
-        Ok(end) if end.ending_signal().is_some() => u8::try_from(end.code).unwrap_or(1),
+        Ok(end) if end.stop_signal().is_some() => u8::try_from(end.code()).unwrap_or(1),
         Ok(end) => {
-            if end.killed && reads_secret(argv) && terminal::terminal_available() {
-                terminal::error_raw(terminal::LEAVE_COMMAND_SCREEN);
+            if end.killed() && reads_secret(argv) && terminal::terminal_available() {
+                os::clear_screen_of_command();
             }
             terminal::failure(&format!(
                 "The command stopped unexpectedly ({}).",
-                end.reason()
+                os::end_reason(end)
             ));
-            u8::try_from(end.code).unwrap_or(1)
+            u8::try_from(end.code()).unwrap_or(1)
         }
         Err(error) => {
             terminal::failure(&format!(
@@ -352,11 +350,6 @@ const PANICKED: u8 = 101;
 /// process says only why a worker did not start or stopped, and what stayed.
 fn in_worker(protection: &mut Protection) -> u8 {
     let end = os::run_in_worker(protection);
-    // A private screen the worker left, whose leave the terminal refused, is still marked: tried
-    // once more, before the messages, as run() does; refused again, it is said here: the worker's
-    // own message of the refused leave never reaches the terminal, as the relay passes nothing more
-    // of its after a write the terminal refused (relay/host.rs).
-    let restored = os::leave_private_screen_at_end();
     let mut status = match end {
         // What stayed of what was made is removed and named here too, whatever the worker did.
         os::WorkerEnd::Exited {
@@ -378,7 +371,7 @@ fn in_worker(protection: &mut Protection) -> u8 {
                 terminal::cancelled();
             }
             report_left(left, unused);
-            signal.map_or(130, os::Signal::exit_status)
+            signal.map_or(130, os::exit_status)
         }
         os::WorkerEnd::NotStarted(reason) => {
             terminal::failure(&reason);
@@ -397,7 +390,8 @@ fn in_worker(protection: &mut Protection) -> u8 {
             1
         }
     };
-    if !restored {
+    // The leave of a private screen that a worker which stopped had left up; a worker says its own.
+    if os::screen_not_left() {
         terminal::failure(SCREEN_STILL_PRIVATE);
         if status == 0 {
             status = 1;
@@ -417,10 +411,6 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
         (Err(Stop::Signal(signal)), _) | (_, Some(signal)) => Err(Stop::Signal(signal)),
         (ended, None) => ended,
     };
-    // A private screen whose leave the terminal refused is still marked: tried once more, before
-    // the messages. Refused again, it is said after the command's own message, unless that
-    // message already said it.
-    let restored = os::leave_private_screen_at_end();
     let told = matches!(&ended, Err(Stop::Refused(refusal)) if refusal.code() == SCREEN_NOT_LEFT);
     let left = os::remove_left();
     let unused = os::remove_unused();
@@ -440,7 +430,7 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
             if signal.is_cancel() {
                 terminal::cancelled();
             }
-            signal.exit_status()
+            os::exit_status(signal)
         }
     };
     // A result that standard output did not take ends a command that would have succeeded. A
@@ -451,7 +441,8 @@ fn run(argv: &[String], protection: &mut Protection) -> u8 {
         terminal::failure(&output::OutputError::ResultNotWritten(error.to_string()).to_string());
         status = 1;
     }
-    if !restored {
+    // Said after the command's own message, unless that message already said it.
+    if os::screen_not_left() {
         if !told {
             terminal::failure(SCREEN_STILL_PRIVATE);
         }
