@@ -12,6 +12,7 @@
 - The menu no longer misses a request to end the program, such as TERM or a closed window, that comes right after a Ctrl+C.
 - On Windows, too, every question reads its keys through secret-protection-core's hidden terminal reading.
 - On Windows the program writes to the console as Unicode text and no longer changes the console's code pages.
+- On Windows, too, the program asks for no secret while something else has a connection, a file or shared memory open in it.
 - The names of files and folders are shown byte for byte: a part that is not Unicode text is written as `\x{ff}`.
 - On Windows a link that leads from a local drive to a network share is refused, as the share itself is, and nothing is saved in a Startup folder that was moved elsewhere.
 - A command that several signals ask to end ends with the exit status of the first.

@@ -400,25 +400,17 @@ pub(super) fn with_folders<R>(
     work(&granted)
 }
 
-/// The descriptors of what was made and is held open, which the strict check after the isolation
-/// takes as the program's own: the reserved files and the folders granted.
-#[cfg(unix)]
-pub(super) fn held_descriptors() -> Vec<i32> {
-    use std::os::fd::AsRawFd;
+/// The numbers of what was made and is held open, which the strict check after the isolation takes
+/// as the program's own: the reserved files and the folders granted.
+pub(super) fn held_channels() -> Vec<i32> {
     prepared()
         .iter()
         .filter_map(|entry| match &entry.made {
-            Made::File(held) => held.as_ref().map(AsRawFd::as_raw_fd),
-            Made::Folder { held, .. } => held.as_ref().map(AsRawFd::as_raw_fd),
-            Made::Task { held, .. } => Some(held.as_raw_fd()),
+            Made::File(held) => held.as_ref().and_then(ReservedFile::channel),
+            Made::Folder { held, .. } => held.as_ref().and_then(WritableFolder::channel),
+            Made::Task { held, .. } => held.channel(),
         })
         .collect()
-}
-
-/// Windows lists no descriptors.
-#[cfg(not(unix))]
-pub(super) const fn held_descriptors() -> Vec<i32> {
-    Vec::new()
 }
 
 /// The folders and reserved files made on a drive that keeps no private permissions (on Windows,

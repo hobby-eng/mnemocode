@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use secret_protection_core as spc;
-use spc::{Isolation, Options, Outcome};
+use spc::{Isolation, OpenChannels, Options, Outcome};
 
 // A worker's protection is its parent's, which holds the console and the files (relay.rs).
 use super::relay::{in_parent, parent, remote};
@@ -92,6 +92,10 @@ pub(crate) struct Protection {
     worker: Option<Isolation>,
     /// The descriptors of the channel to that worker, which the strict check expects.
     worker_descriptors: Vec<i32>,
+    /// What was open on Windows at the start of this process or, for a command with a worker, once
+    /// the worker started: Windows opens handles in every process and shares writable memory with
+    /// it, and the start of a worker opens more. Elsewhere nothing is open at the start.
+    at_start: Option<OpenChannels>,
     /// The descriptor of the private screen's terminal, opened before the isolation.
     screen: Option<i32>,
     /// The hold that keeps the system from going to sleep while this process may hold a secret.
@@ -112,6 +116,7 @@ impl Protection {
             refused_as_leader: None,
             worker: None,
             worker_descriptors: Vec::new(),
+            at_start: None,
             screen: None,
             awake: None,
             parent: None,
@@ -141,6 +146,8 @@ impl Protection {
                     .to_owned(),
             );
         }
+        // After the handlers, for which Windows loads user32 and opens its themes.
+        protection.at_start = open_at_start();
         protection
     }
 
@@ -183,11 +190,21 @@ impl Protection {
             .map_or(self.isolation.is_some(), |parent| parent.entered)
     }
 
+    /// On Windows, checks what came since the start of this process before a worker starts, whose
+    /// start opens more: [`Protection::worker_started`] then takes the list anew.
+    pub(super) fn before_worker(&mut self) {
+        if cfg!(windows) && self.refused.is_none() {
+            self.check_channels();
+        }
+    }
+
     /// Records the isolation of the worker that runs this process's command, and the descriptors
     /// of its channel.
     pub(super) fn worker_started(&mut self, isolation: Isolation, descriptors: Vec<i32>) {
         self.worker = Some(isolation);
         self.worker_descriptors = descriptors;
+        // Anew: the start of a worker opened more in this process.
+        self.at_start = open_at_start();
     }
 
     /// What protects this process, for its worker to show.
@@ -237,17 +254,57 @@ impl Protection {
             self.refused = windows_refusal(&isolation);
         }
         if self.refused.is_none() {
-            let mut own = self.worker_descriptors.clone();
-            own.extend(self.screen);
-            own.extend(super::screen::screen_channel());
-            own.extend(super::console::input_channel());
-            own.extend(self.awake.as_ref().and_then(spc::KeepAwake::channel));
-            self.refused = channels_refusal(&own);
+            self.check_channels();
         }
         ISOLATED.store(self.refused.is_none(), Ordering::SeqCst);
         *RULED.lock().unwrap_or_else(PoisonError::into_inner) = Some(folders.to_vec());
         self.granted = !folders.is_empty();
         self.isolation = Some(isolation);
+    }
+
+    /// Refuses the secret when something but the program's own descriptors is open after the
+    /// isolation: a connection or a file opened before it would still carry what is written to it.
+    /// Its own are what was made for the outputs, the channel to its worker, the private screen's
+    /// terminal, what standard input is read through and the hold of sleep. Windows may leave a
+    /// kind untold, as of a pipe another program reads meanwhile: where nothing else is open, the
+    /// report says so and the command goes on.
+    fn check_channels(&mut self) {
+        let open = match spc::open_channels() {
+            Ok(open) => open,
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => return,
+            Err(error) => {
+                self.refused = Some(format!(
+                    "MnemoCode stops before any secret: it could not see what is open ({error})."
+                ));
+                return;
+            }
+        };
+        let mut expected = vec![0, 1, 2];
+        expected.extend(super::prepared::held_channels());
+        expected.extend_from_slice(&self.worker_descriptors);
+        expected.extend(self.screen);
+        expected.extend(super::screen::screen_channel());
+        expected.extend(super::console::input_channel());
+        expected.extend(self.awake.as_ref().and_then(spc::KeepAwake::channel));
+        let checked = match &self.at_start {
+            Some(start) => open.only_since(start, &expected),
+            None => open.only(&expected),
+        };
+        let Err(unexpected) = checked else {
+            return;
+        };
+        let others = unexpected.channels.len() + unexpected.shared_mappings.len();
+        if cfg!(windows) && others == 0 {
+            self.lack("Windows did not tell what kind each open file is");
+        } else if cfg!(windows) || unexpected.complete {
+            self.refused = Some(channels_refusal(others));
+        } else {
+            self.refused = Some(
+                "MnemoCode stops before any secret: the system did not let it see everything that \
+                 is open, which could carry the secret away."
+                    .to_owned(),
+            );
+        }
     }
 
     /// Why no secret may be asked: a step of the start that failed or an isolation that did not
@@ -402,7 +459,10 @@ impl Protection {
 
     /// Records why a protection is not enforced.
     pub(super) fn lack(&mut self, reason: impl Into<String>) {
-        self.reasons.push(reason.into());
+        let reason = reason.into();
+        if !self.reasons.contains(&reason) {
+            self.reasons.push(reason);
+        }
     }
 }
 
@@ -582,50 +642,31 @@ pub(super) fn memory_open(traced: bool) -> &'static str {
     }
 }
 
-/// Why the secret is refused when something but the program's own descriptors is open after the
-/// isolation: a connection or a file opened before it would still carry what is written to it.
-/// `own` are the program's other descriptors: the channel to its worker, the private screen's
-/// terminal, what standard input is read through and the hold of sleep.
-fn channels_refusal(own: &[i32]) -> Option<String> {
-    let mut expected = vec![0, 1, 2];
-    expected.extend(super::prepared::held_descriptors());
-    expected.extend_from_slice(own);
-    match open_channels() {
-        Ok(Some(channels)) => channels.only(&expected).err().map(|unexpected| {
-            let open = unexpected.channels.len() + unexpected.shared_mappings.len();
-            if unexpected.complete {
-                format!(
-                    "MnemoCode stops before any secret: {open} connection, file or shared memory was \
-                     opened before it and stays open, and could carry the secret away. Start \
-                     MnemoCode again from a terminal."
-                )
-            } else {
-                "MnemoCode stops before any secret: the system did not let it see everything that \
-                 is open, which could carry the secret away."
-                    .to_owned()
-            }
-        }),
-        // Windows: not taken yet (open_channels).
-        Ok(None) => None,
-        Err(error) => Some(format!(
-            "MnemoCode stops before any secret: it could not see what is open ({error})."
-        )),
+/// What is open now, on Windows; `None` elsewhere, and where Windows does not list it, which the
+/// check then refuses.
+fn open_at_start() -> Option<OpenChannels> {
+    if cfg!(windows) {
+        spc::open_channels().ok()
+    } else {
+        None
     }
 }
 
-/// What is open, where the system lists it. Not on Windows yet: the parent's own handles, the
-/// console, the worker's pipes, which its relay thread reads and the census then cannot tell, the
-/// reserved files and the folders made for the results, are not named to the check, which would
-/// refuse them.
-fn open_channels() -> io::Result<Option<spc::OpenChannels>> {
+/// Why the secret is refused when `open` connections, files or shared memory of something else are
+/// open after the isolation.
+fn channels_refusal(open: usize) -> String {
     if cfg!(windows) {
-        return Ok(None);
+        return format!(
+            "MnemoCode stops before any secret: something else opened {open} connection, file or \
+             shared memory in its process, which could carry the secret away. Start MnemoCode \
+             again."
+        );
     }
-    match spc::open_channels() {
-        Ok(channels) => Ok(Some(channels)),
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => Ok(None),
-        Err(error) => Err(error),
-    }
+    format!(
+        "MnemoCode stops before any secret: {open} connection, file or shared memory was opened \
+         before it and stays open, and could carry the secret away. Start MnemoCode again from a \
+         terminal."
+    )
 }
 
 /// The memory cap of a command's process in MiB (decision 5), set by the isolation on Linux and

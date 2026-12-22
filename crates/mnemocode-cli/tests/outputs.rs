@@ -191,6 +191,27 @@ fn a_folder_takes_a_name_that_only_looks_like_a_document() {
     );
 }
 
+/// The look for a folder that is not there is the first error of the system in the process, after
+/// which Windows holds a file of its own open: the check of what is open still lets the phrase in.
+#[test]
+fn a_backup_saves_into_folders_that_are_not_there_yet() {
+    let folder = folder("new-parents");
+    let sheet = [
+        "encode",
+        "--mnemonic-file",
+        PHRASE,
+        "--mode",
+        "direct",
+        "--format",
+        "colors",
+        "--pdf",
+        "new/backups/a.pdf",
+    ];
+    saved(&folder, &sheet);
+    let bytes = fs::read(folder.join("new/backups/a.pdf")).expect("the sheet");
+    assert!(bytes.starts_with(b"%PDF-"));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_option_reads_the_file_it_names() {
