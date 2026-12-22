@@ -166,11 +166,8 @@ fn an_abort_leaves_the_private_screen() {
     }
     let (status, written) = session.end();
     assert_ne!(status, 0, "{written}");
-    // An abort drops nothing: its handler clears and leaves the screen and shows the cursor.
-    assert!(
-        written.contains("\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h"),
-        "{written}"
-    );
+    // An abort drops nothing: its handler clears and leaves the screen.
+    assert!(written.contains("\x1b[2J\x1b[H\x1b[?1049l"), "{written}");
 }
 
 #[test]

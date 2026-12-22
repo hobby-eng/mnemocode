@@ -5,6 +5,7 @@
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use secret_protection_core::{
     self as spc, CallEnd, PathPlace, TerminalFilter, TerminalStream, Worker, WorkerError,
@@ -16,7 +17,7 @@ use super::super::console;
 use super::super::files::{self, FileError};
 use super::super::prepared::{self, Left};
 use super::super::protect::{self, Needs, Protection, View};
-use super::super::signals;
+use super::super::{screen, signals};
 use super::calls::{self, EXIT, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
 use super::wire::{In, Out, malformed};
 
@@ -75,16 +76,11 @@ enum Served {
 
 /// Starts the worker and answers its calls until it ends.
 pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
-    let before = descriptors();
     let worker = match Worker::start(protect::options(), &required()) {
         Ok(worker) => worker,
         Err(error) => return WorkerEnd::NotStarted(not_started(&error)),
     };
-    let added = descriptors()
-        .into_iter()
-        .filter(|descriptor| !before.contains(descriptor))
-        .collect();
-    protection.worker_started(worker.isolation(), added);
+    protection.worker_started(worker.isolation(), worker.channels());
     let mut relay = Relay {
         worker,
         protection,
@@ -108,7 +104,7 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
             };
         }
         Ok(Served::Written(_)) => malformed().to_string(),
-        Err(error) if error.kind() == io::ErrorKind::Interrupted && again() => {
+        Err(error) if error.kind() == io::ErrorKind::Interrupted && signals::asked_again() => {
             drop(relay);
             return WorkerEnd::Cancelled {
                 left: files::remove_left(),
@@ -125,11 +121,6 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
     }
 }
 
-/// Whether the command's end was asked for again.
-fn again() -> bool {
-    signals::asked_again().load(std::sync::atomic::Ordering::SeqCst)
-}
-
 impl Relay<'_> {
     /// Sends `answer` and answers the calls that follow, until the worker exits, or, `in_folder`,
     /// until it ends the writing of a folder. A first Ctrl+C is the worker's to act on, which asks
@@ -137,10 +128,11 @@ impl Relay<'_> {
     /// with `Interrupted` (AUD-011-API002).
     fn serve(&mut self, mut answer: Out, in_folder: bool) -> io::Result<Served> {
         loop {
-            let cancel = signals::asked_again();
+            // Ended by a second signal alone.
+            let never = AtomicBool::new(false);
             let call = match self
                 .worker
-                .call_cancellable(&answer.0, MOST_CALL, cancel, None)?
+                .call_cancellable_by_repeat(&answer.0, MOST_CALL, &never, None)?
             {
                 CallEnd::Answered(call) => call,
                 CallEnd::Cancelled => return Err(io::ErrorKind::Interrupted.into()),
@@ -247,36 +239,23 @@ impl Relay<'_> {
             return Err(refused());
         };
         let terminal = console::system::is_terminal(stream);
-        let written = self.screen.show(filtered, terminal, bytes, |text| {
+        self.screen.show(filtered, terminal, bytes, |text| {
             console::write_text(stream, text)
-        });
-        self.mark_screens();
-        written
-    }
-
-    /// Marks each stream whose terminal the worker left on its private screen, so that this process
-    /// leaves it even where it aborts itself (os::signals).
-    fn mark_screens(&self) {
-        let up = self.screen.filter.left_up();
-        for stream in [console::Stream::Output, console::Stream::Error] {
-            let filtered = terminal_stream(stream);
-            crate::os::mark_private_screen(
-                stream,
-                up.iter().any(|(shown, _)| Some(*shown) == filtered),
-            );
-        }
+        })
     }
 
     /// Clears and leaves the private screen where a worker that stopped left it up, before main's
-    /// messages; a worker that ended well left nothing.
+    /// messages, and one that a worker taken over wrote for itself; a worker that ended well left
+    /// nothing.
     fn give_back_screen(&mut self) {
+        // A refusal is said by main.
+        let _left = screen::leave_screen();
         for (stream, bytes) in self.screen.filter.left_up() {
             let text = str::from_utf8(bytes).unwrap_or_default();
             if console::write_text(console_stream(stream), text).is_ok() {
                 self.screen.filter.given_back(stream);
             }
         }
-        self.mark_screens();
     }
 
     /// Whether the worker may make an empty file or a new folder at `path`: anywhere local before
@@ -407,22 +386,6 @@ fn required() -> Vec<spc::Protection> {
     ]
     .concat();
     list
-}
-
-/// The descriptors open now, where the system lists them and the strict check reads them: none on
-/// Windows, whose census that check does not take (os/protect.rs).
-fn descriptors() -> Vec<i32> {
-    if cfg!(windows) {
-        return Vec::new();
-    }
-    spc::open_channels()
-        .map(|open| {
-            open.channels
-                .iter()
-                .map(|channel| channel.descriptor)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Why the worker could not be started, and what helps.

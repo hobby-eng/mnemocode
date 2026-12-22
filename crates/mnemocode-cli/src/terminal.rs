@@ -80,15 +80,6 @@ const MIN_LABEL_WIDTH: usize = 10;
 pub(crate) const CLEAR_SCREEN: &str = "\x1b[2J\x1b[H";
 /// Clears from the cursor to the end of the screen.
 pub(crate) const ERASE_BELOW: &str = "\x1b[J";
-/// Switches to the alternate screen, clears it and moves to its top left.
-pub(crate) const ENTER_ALTERNATE_SCREEN: &str = "\x1b[?1049h\x1b[2J\x1b[H";
-/// Clears the alternate screen, then returns to the main screen; the clear comes first, so that
-/// the words also vanish where there is no alternate screen.
-pub(crate) const LEAVE_ALTERNATE_SCREEN: &str = "\x1b[2J\x1b[H\x1b[?1049l";
-/// What a parent writes after a command that a signal ended: it enters the alternate screen first,
-/// so that the clear lands there whether or not the command left it, and the main screen keeps the
-/// command's last message.
-pub(crate) const LEAVE_COMMAND_SCREEN: &str = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?1049l";
 /// Decodes `data` as key sequences, edits an answer with it and reads it as keys a terminal sends,
 /// for the fuzz target `keys`.
 #[cfg(fuzzing)]
@@ -530,14 +521,8 @@ pub(crate) fn error_line(text: &str) {
 
 /// Writes `text` to standard error as it is.
 pub(crate) fn error_raw(text: &str) {
-    let _ignored = error_raw_checked(text);
-}
-
-/// [`error_raw`], its failure given back: for the switches of the private screen, which must not
-/// be taken for done when the terminal refused them.
-pub(crate) fn error_raw_checked(text: &str) -> std::io::Result<()> {
     page::record_written(text);
-    os::write_error(text)
+    error_raw_unrecorded(text);
 }
 
 /// Writes `text` to standard error, outside the page of the private screen.

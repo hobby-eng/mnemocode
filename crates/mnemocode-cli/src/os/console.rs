@@ -14,11 +14,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use secret_protection_core::{
-    ControlSequences, CtrlC, HiddenInput, PrivateScreen, TerminalState, write_secret,
-    write_secret_to_stderr,
+    ControlSequences, CtrlC, HiddenEcho, HiddenInput, PrivateScreen, write_secret,
 };
 
-use super::signals::{self, suspend_by_default};
+use super::signals;
 
 /// One of the three standard streams.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +45,6 @@ pub(super) mod system {
     use super::{Stream, io};
     use std::io::IsTerminal;
     use std::os::fd::{BorrowedFd, RawFd};
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// The descriptor of `stream`.
     const fn descriptor(stream: Stream) -> RawFd {
@@ -117,49 +115,6 @@ pub(super) mod system {
             count => Ok(count > 0),
         }
     }
-
-    /// The modes of the terminal on standard input; `None` when it is no terminal.
-    fn modes_now() -> Option<libc::termios> {
-        // SAFETY: a zeroed termios is a valid value that tcgetattr overwrites.
-        let mut modes: libc::termios = unsafe { std::mem::zeroed() };
-        // SAFETY: tcgetattr writes the struct, which lives for the call.
-        (unsafe { libc::tcgetattr(0, &raw mut modes) } == 0).then_some(modes)
-    }
-
-    /// Whether the echo that [`take_echo`] turned off is still off, for an abort to give back.
-    static ECHO_TAKEN: AtomicBool = AtomicBool::new(false);
-
-    /// Echo off on standard input's terminal, the rest as it was.
-    pub(crate) fn take_echo() {
-        let Some(mut modes) = modes_now() else {
-            return;
-        };
-        // Marked before the switch, so that an abort just after it gives the echo back.
-        ECHO_TAKEN.store(modes.c_lflag & libc::ECHO != 0, Ordering::SeqCst);
-        modes.c_lflag &= !libc::ECHO;
-        // SAFETY: tcsetattr reads the struct, which lives for the call.
-        if unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) } != 0 {
-            ECHO_TAKEN.store(false, Ordering::SeqCst);
-        }
-    }
-
-    /// The settings from before [`take_echo`] are back, its echo with them.
-    pub(crate) fn echo_is_back() {
-        ECHO_TAKEN.store(false, Ordering::SeqCst);
-    }
-
-    /// Turns back on the echo that [`take_echo`] turned off and nothing gave back, with calls safe
-    /// in a signal handler: the last step of an abort while the menu's command runs.
-    pub(crate) fn give_echo_back_now() {
-        if !ECHO_TAKEN.swap(false, Ordering::SeqCst) {
-            return;
-        }
-        if let Some(mut modes) = modes_now() {
-            modes.c_lflag |= libc::ECHO;
-            // SAFETY: tcsetattr reads the struct, which lives for the call; safe in a handler.
-            unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) };
-        }
-    }
 }
 
 #[cfg(windows)]
@@ -169,7 +124,7 @@ pub(super) mod system {
     use std::os::windows::io::BorrowedHandle;
     use std::ptr;
     use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
+    use windows_sys::Win32::Storage::FileSystem::ReadFile;
     use windows_sys::Win32::System::Console::{
         GetStdHandle, ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE,
         STD_OUTPUT_HANDLE,
@@ -193,28 +148,6 @@ pub(super) mod system {
         !handle.is_null()
             && handle != INVALID_HANDLE_VALUE
             && unsafe { BorrowedHandle::borrow_raw(handle) }.is_terminal()
-    }
-
-    /// Writes all of `bytes`, plain ASCII such as a sequence, to `stream` with the system's call
-    /// alone, for the panic hook: under any lock, and in any code page of the console.
-    pub(crate) fn write_ascii(stream: Stream, mut bytes: &[u8]) -> io::Result<()> {
-        let handle = handle(stream);
-        while !bytes.is_empty() {
-            let chunk = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
-            let mut written = 0;
-            // SAFETY: WriteFile reads at most `chunk` bytes of the slice, which lives for the call.
-            if unsafe { WriteFile(handle, bytes.as_ptr(), chunk, &mut written, ptr::null_mut()) }
-                == 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            let count = usize::try_from(written).unwrap_or(0);
-            if count == 0 {
-                return Err(io::ErrorKind::WriteZero.into());
-            }
-            bytes = bytes.get(count..).unwrap_or_default();
-        }
-        Ok(())
     }
 
     /// Reads what standard input has as UTF-8, up to `buffer`'s length; 0 at its end. A console is
@@ -304,15 +237,6 @@ pub(super) mod system {
     pub(crate) fn input_within(_milliseconds: u32) -> io::Result<bool> {
         Ok(true)
     }
-
-    /// A Windows console shows no key before a program reads it.
-    pub(crate) const fn take_echo() {}
-
-    /// Nothing was taken.
-    pub(crate) const fn echo_is_back() {}
-
-    /// Nothing was taken.
-    pub(crate) const fn give_echo_back_now() {}
 }
 
 // In a worker each of these asks the parent, which owns the console (relay.rs).
@@ -324,7 +248,7 @@ pub(crate) fn write_text(stream: Stream, text: &str) -> io::Result<()> {
     in_parent!(parent::write_text(stream, text.as_bytes().to_vec()));
     match stream {
         Stream::Output => write_secret(text),
-        Stream::Error => write_secret_to_stderr(text),
+        Stream::Error => super::screen::write_error(text),
         Stream::Input => Err(io::ErrorKind::Unsupported.into()),
     }
 }
@@ -401,17 +325,11 @@ pub(crate) fn restore() {
 /// read keys; what was typed and not read is dropped. Without it the terminal would show the keys
 /// typed for the command before its first question. Never in a worker, which starts no command.
 pub(crate) fn without_echo<T>(body: impl FnOnce() -> T) -> T {
-    let saved = system::is_terminal(Stream::Input)
-        .then(TerminalState::save)
-        .and_then(Result::ok);
-    if saved.is_some() {
-        system::take_echo();
-    }
+    // No terminal, no echo to turn off.
+    let hidden = HiddenEcho::hide();
     let result = body();
-    match saved.map(|saved| saved.restore()) {
-        Some(Ok(())) => system::echo_is_back(),
-        Some(Err(_)) => system::give_echo_back_now(),
-        None => {}
+    if let Ok(hidden) = hidden {
+        let _restored = hidden.restore();
     }
     result
 }
@@ -497,14 +415,7 @@ impl KeySession {
         if !system::is_terminal(Stream::Input) {
             return None;
         }
-        // SIGTSTP's handler comes before the switch, and goes again where none was made: a stop
-        // between the two would leave the terminal hidden (AUD-013).
-        suspend_by_default(false);
-        let keys = HiddenInput::open(ctrl_c);
-        if keys.is_err() {
-            suspend_by_default(true);
-        }
-        Some(keys.map(|input| Self {
+        Some(HiddenInput::open(ctrl_c).map(|input| Self {
             input: Some(input),
             ctrl_c,
         }))
@@ -576,12 +487,14 @@ impl KeySession {
 }
 
 impl Drop for KeySession {
-    /// The terminal gets its settings back, then SIGTSTP its default: a stop between the two finds
-    /// nothing hidden (AUD-013).
+    /// The terminal gets its settings back; a stop asked for too late for a read to see is made
+    /// then.
     fn drop(&mut self) {
         in_parent!(parent::close_keys());
         drop(self.input.take());
-        suspend_by_default(true);
+        if signals::suspend_requested() {
+            signals::suspend_now();
+        }
     }
 }
 

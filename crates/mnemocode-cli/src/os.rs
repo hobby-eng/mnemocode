@@ -12,6 +12,7 @@ mod prepared;
 mod protect;
 mod random;
 mod relay;
+mod screen;
 mod signals;
 mod swap;
 
@@ -31,7 +32,9 @@ pub(crate) fn leads_session() -> bool {
     false
 }
 
-pub(crate) use child::{CommandEnd, run_own_command, run_own_process, start_failure};
+pub(crate) use child::{
+    CommandEnd, end_reason, run_own_command, run_own_process, start_failure, stopped_unasked,
+};
 pub(crate) use console::{
     KeySession, Stream, input_within, is_terminal, output_on_screen, prepare, read_input, restore,
     terminal_size, without_echo, write_error, write_output,
@@ -55,9 +58,9 @@ pub(crate) use random::SystemRandom;
 #[cfg(fuzzing)]
 pub(crate) use relay::read_any_relayed;
 pub(crate) use relay::{WorkerEnd, run_in_worker, serve_as_worker, wants_worker};
+pub(crate) use screen::{clear_screen_of_command, enter_screen, leave_screen, screen_not_left};
 pub(crate) use signals::{
-    Signal, abort_in_tests, cancel, cleanup_done, forget_cancel, leave_private_screen_at_end,
-    leave_screen_on_panic, mark_private_screen, pending_signal, suspend_now, suspend_requested,
-    switch_refused_in_tests,
+    Signal, cancel, cleanup_done, exit_status, forget_cancel, pending_signal, suspend_now,
+    suspend_requested,
 };
 pub(crate) use swap::unprotected_swap;

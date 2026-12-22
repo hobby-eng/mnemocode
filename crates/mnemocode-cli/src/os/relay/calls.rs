@@ -13,6 +13,7 @@ use super::super::env::Environment;
 use super::super::files::{self, Entry, FileError, FileLook};
 use super::super::prepared::{self, Left};
 use super::super::protect::{Needs, View};
+use super::super::screen;
 use super::super::signals::{self, Signal};
 use super::host::{MOST_CALL, Relay, file_kind, local, refused_kind};
 use super::wire::{In, Out, malformed};
@@ -163,6 +164,14 @@ calls! { relay;
     /// The console as before [`prepare`]: given back by the parent itself after its last messages
     /// (main.rs), so that a worker cannot turn the sequences off under its last output.
     12 restore() -> () {}
+    /// The private screen entered, which the parent holds.
+    15 enter_screen() -> io::Result<()> {
+        screen::enter_screen()
+    }
+    /// The private screen cleared and left.
+    16 leave_screen() -> io::Result<()> {
+        screen::leave()
+    }
     /// The ending signal received.
     20 pending_signal() -> Option<Signal> {
         signals::pending_signal()

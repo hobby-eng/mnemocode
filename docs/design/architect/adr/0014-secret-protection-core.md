@@ -43,8 +43,11 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   label, and lowers the program itself (`PrimaryLowIntegrity`); keeps wiped pages for the next
   secret; writes the NFKD of a phrase straight into secret memory (`Nfkd`); compares bytes in
   constant time (`equal_bytes`); ends the wait for a worker that answers no more
-  (`call_cancellable`); puts the terminal's settings back around a command the program runs
-  (`TerminalState`); reads the encryption of the page file on Windows and of swap on macOS
+  (`call_cancellable_by_repeat`); takes the signals that end or suspend a command
+  (`StopHandling`), passes them on to a command the program runs (`run_passing_stop_signals`) and
+  hides the terminal's echo around it (`HiddenEcho`); holds the private screen (`PrivateScreen`) and
+  the console's escape sequences (`ControlSequences`); on macOS gives up the controlling terminal
+  (`give_up_terminal`); tells where a path lies (`path_place`); reads the encryption of the page file on Windows and of swap on macOS
   (`unencrypted_swap`); and shows a path byte for byte (`displayable_os`). The arithmetic of SSKR
   shares in the joint repair is reed-solomon-core's `Code` in the field of AES since its 0.5.
 - **Ctrl+C and the worker.** The first Ctrl+C is the worker's to act on: it looks at the signals

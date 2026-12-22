@@ -70,13 +70,13 @@ fn the_menu_keeps_the_last_words_of_a_command_that_aborts() {
     session.wait_for("The command stopped unexpectedly (SIGABRT).");
     let written = session.written();
     // The command left its screen itself; the menu clears only the alternate screen after it.
-    let command = written
-        .rfind("\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h")
-        .expect("the command's leave");
     let menu = written
-        .rfind("\x1b[?1049h\x1b[2J\x1b[H\x1b[?1049l")
+        .rfind("\x1b[?1049h\x1b[2J\x1b[H\x1b[2J\x1b[H\x1b[?1049l")
         .expect("the menu's leave");
-    assert!(command < menu, "{written}");
+    let command = &written[..menu];
+    let entered = command.rfind("\x1b[?1049h");
+    let left = command.rfind("\x1b[2J\x1b[H\x1b[?1049l");
+    assert!(entered.is_some() && left > entered, "{written}");
 }
 
 #[test]

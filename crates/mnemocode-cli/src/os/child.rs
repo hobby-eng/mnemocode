@@ -9,149 +9,44 @@
 )]
 
 use std::io;
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 
-use secret_protection_core::own_program;
+pub(crate) use secret_protection_core::CommandEnd;
+use secret_protection_core::{own_program, run_passing_stop_signals};
 
 /// What a shell reports for a process that a signal stopped: 128 plus the signal's number.
 const SIGNAL_EXIT_BASE: i32 = 128;
 /// The exit code of a cancelled command.
 const CANCELLED: i32 = 130;
 
-/// How a command in its own process ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CommandEnd {
-    /// Its exit code, as a shell would report it.
-    pub(crate) code: i32,
-    /// Whether the system ended it, where it could clean up nothing: its terminal is as it left it.
-    pub(crate) killed: bool,
-}
-
 /// Runs this program again with `arguments`.
 pub(crate) fn run_own_process(arguments: &[String]) -> io::Result<CommandEnd> {
-    let child = Command::new(own_program()?)
-        .args(arguments)
-        .env(super::env::FOR_MENU, "1")
-        .spawn()?;
-    waited(child)
-}
-
-/// The end of `child`, which the signals that end this process reach while it runs.
-fn waited(child: std::process::Child) -> io::Result<CommandEnd> {
-    super::signals::pass_signals_to(Some(child.id()));
-    let ended = wait_for(child);
-    super::signals::pass_signals_to(None);
-    ended.map(command_end)
+    run_passing_stop_signals(
+        Command::new(own_program()?)
+            .args(arguments)
+            .env(super::env::FOR_MENU, "1"),
+    )
 }
 
 /// Runs this program again with its own arguments, as a child of this process: the command of the
 /// first program of a session on macOS, which a child can isolate from the terminal.
 pub(crate) fn run_own_command() -> io::Result<CommandEnd> {
-    let child = Command::new(own_program()?)
-        .args(super::env::arguments())
-        .spawn()?;
-    waited(child)
+    run_passing_stop_signals(Command::new(own_program()?).args(super::env::arguments()))
 }
 
-/// The end of `child`. An isolated command may signal only itself: when it stops for Ctrl+Z, the
-/// menu stops the rest of the job, so that the shell takes the terminal back, and waits again once
-/// continued.
-#[cfg(unix)]
-#[expect(
-    unsafe_code,
-    reason = "waitpid is a system call that std offers only without WUNTRACED (RUST-07: the CLI's \
-              os module only)"
-)]
-fn wait_for(child: std::process::Child) -> io::Result<ExitStatus> {
-    use std::os::unix::process::ExitStatusExt as _;
-    let pid = libc::pid_t::try_from(child.id()).map_err(io::Error::other)?;
-    loop {
-        let mut status = 0;
-        // SAFETY: waitpid writes the status, which lives for the call; the child is this
-        // process's own and not yet waited for.
-        if unsafe { libc::waitpid(pid, &raw mut status, libc::WUNTRACED) } == -1 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        if libc::WIFSTOPPED(status) {
-            super::signals::stop_job();
-            continue;
-        }
-        return Ok(ExitStatus::from_raw(status));
-    }
+/// Whether the command ended in a way that the person did not ask for.
+pub(crate) const fn stopped_unasked(end: CommandEnd) -> bool {
+    end.killed() || (end.code() > SIGNAL_EXIT_BASE && end.code() != CANCELLED)
 }
 
-/// The end of `child`.
-#[cfg(windows)]
-fn wait_for(mut child: std::process::Child) -> io::Result<ExitStatus> {
-    child.wait()
-}
-
-/// How the command of `status` ended.
-#[cfg(unix)]
-fn command_end(status: ExitStatus) -> CommandEnd {
-    use std::os::unix::process::ExitStatusExt as _;
-    status.signal().map_or_else(
-        || CommandEnd {
-            code: status.code().unwrap_or(0),
-            killed: false,
-        },
-        |signal| CommandEnd {
-            code: SIGNAL_EXIT_BASE + signal,
-            killed: true,
-        },
-    )
-}
-
-/// How the command of `status` ended: a crash's status is an NTSTATUS, negative as an `i32`.
-#[cfg(windows)]
-fn command_end(status: ExitStatus) -> CommandEnd {
-    let code = status.code().unwrap_or(SIGNAL_EXIT_BASE + 1);
-    CommandEnd {
-        code,
-        killed: code < 0,
+/// The signal or status that ended the command, by the name a person may look up.
+pub(crate) fn end_reason(end: CommandEnd) -> String {
+    if cfg!(windows) {
+        // A crash's status, as Windows writes it: 0xC0000005.
+        return format!("status {:#010X}", end.code());
     }
-}
-
-impl CommandEnd {
-    /// Whether it ended in a way that the person did not ask for.
-    pub(crate) const fn stopped(self) -> bool {
-        self.killed || (self.code > SIGNAL_EXIT_BASE && self.code != CANCELLED)
-    }
-
-    /// The ending signal that killed it, where one did: its handlers turn these into a clean end,
-    /// so such a command was killed before it set them, as by a signal passed on just after its
-    /// start, and ended as the signal asked.
-    #[cfg(unix)]
-    pub(crate) const fn ending_signal(self) -> Option<super::signals::Signal> {
-        use super::signals::Signal;
-        if !self.killed {
-            return None;
-        }
-        match self.code - SIGNAL_EXIT_BASE {
-            libc::SIGINT => Some(Signal::Interrupt),
-            libc::SIGQUIT => Some(Signal::Quit),
-            libc::SIGTERM => Some(Signal::Terminate),
-            libc::SIGHUP => Some(Signal::Hangup),
-            _ => None,
-        }
-    }
-
-    /// None on Windows: a command killed outright is a crash there.
-    #[cfg(windows)]
-    pub(crate) const fn ending_signal(self) -> Option<super::signals::Signal> {
-        let _ = self;
-        None
-    }
-
-    /// The signal or status that ended it, by the name a person may look up.
-    pub(crate) fn reason(self) -> String {
-        let number = self.code - SIGNAL_EXIT_BASE;
-        name_of_signal(number).map_or_else(|| format!("signal {number}"), str::to_owned)
-    }
+    let number = end.signal().unwrap_or(end.code() - SIGNAL_EXIT_BASE);
+    name_of_signal(number).map_or_else(|| format!("signal {number}"), str::to_owned)
 }
 
 /// The reason in the system's words that a command could not be started, by its code where the
@@ -228,39 +123,38 @@ const fn name_of_signal(_number: i32) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_command_that_cleaned_up_after_a_signal_is_stopped_but_not_killed() {
-        let terminated = CommandEnd {
-            code: 143,
-            killed: false,
-        };
-        assert!(terminated.stopped());
-        let cancelled = CommandEnd {
-            code: 130,
-            killed: false,
-        };
-        assert!(!cancelled.stopped());
-        let done = CommandEnd {
-            code: 1,
-            killed: false,
-        };
-        assert!(!done.stopped());
-    }
-
+    /// One test for every end, as one command at a time takes the signals of this process.
     #[cfg(unix)]
     #[test]
-    fn every_signal_of_a_command_goes_by_its_name() {
-        let named = |number: i32| {
-            CommandEnd {
-                code: SIGNAL_EXIT_BASE + number,
-                killed: true,
+    fn a_command_is_told_by_how_it_ended() {
+        for (script, stopped, reason) in [
+            ("exit 1", false, None),
+            ("exit 130", false, None),
+            ("exit 143", true, Some("SIGTERM")),
+            ("kill -TERM $$", true, Some("SIGTERM")),
+            ("kill -ALRM $$", true, Some("SIGALRM")),
+            ("exit 227", true, Some("signal 99")),
+        ] {
+            let ran = run_passing_stop_signals(Command::new("/bin/sh").args(["-c", script]));
+            let end = ran.unwrap();
+            assert_eq!(stopped_unasked(end), stopped, "{script}");
+            if let Some(reason) = reason {
+                assert_eq!(end_reason(end), reason, "{script}");
             }
-            .reason()
-        };
-        assert_eq!(named(libc::SIGTERM), "SIGTERM");
-        assert_eq!(named(libc::SIGALRM), "SIGALRM");
-        assert_eq!(named(libc::SIGSYS), "SIGSYS");
-        assert_eq!(named(99), "signal 99");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_crash_is_told_by_its_status() {
+        for (code, stopped) in [("1", false), ("130", false), ("-1073741819", true)] {
+            let ran = run_passing_stop_signals(Command::new("cmd").args(["/c", "exit", code]));
+            let end = ran.unwrap();
+            assert_eq!(stopped_unasked(end), stopped, "{code}");
+            if stopped {
+                assert_eq!(end_reason(end), "status 0xC0000005");
+            }
+        }
     }
 
     #[cfg(unix)]

@@ -26,27 +26,15 @@ pub(super) fn test_worker() -> bool {
     std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1")
 }
 
-/// Aborts where the tests ask to at the step `point` of the private screen (signals.rs), to
-/// check the cleanup an abort skips.
-pub(super) fn abort_if_asked(point: &str) {
-    if std::env::var_os("MNEMOCODE_TEST_ABORT_AT").is_some_and(|value| value == point) {
-        std::process::abort();
-    }
-}
-
 /// Whether the tests ask for the private screen's switch at `point` to be taken as refused by the
-/// terminal (signals.rs); they may name several points, joined by commas.
+/// terminal (screen.rs).
 pub(super) fn test_refused_switch(point: &str) -> bool {
-    std::env::var_os("MNEMOCODE_TEST_REFUSE_SWITCH").is_some_and(|value| {
-        value
-            .to_str()
-            .is_some_and(|points| points.split(',').any(|named| named == point))
-    })
+    std::env::var_os("MNEMOCODE_TEST_REFUSE_SWITCH").is_some_and(|value| value == point)
 }
 
-/// Whether the tests ask for the signal handler `name` to be taken as refused (signals.rs).
-pub(super) fn test_refused_handler(name: &str) -> bool {
-    std::env::var_os("MNEMOCODE_TEST_REFUSE_HANDLER").is_some_and(|value| value == name)
+/// Whether the tests ask for the signal handlers to be taken as refused (signals.rs).
+pub(super) fn test_refused_handlers() -> bool {
+    std::env::var_os("MNEMOCODE_TEST_REFUSE_HANDLERS").is_some_and(|value| value == "1")
 }
 
 /// The environment variables the command line reads, read once.

@@ -35,10 +35,10 @@ use crate::gate::Stop;
 use crate::input::MAX_PATTERN_PDF_BYTES;
 use crate::os::{self, Protection};
 use crate::terminal::{
-    self, Channel, Choice, Chosen, Explanation, LEAVE_COMMAND_SCREEN, LineQuestion, ListQuestion,
-    NoticeKind, Shortcut, answer_mark, ask_line, choose, choose_from, error_line, error_raw,
-    heading_line, more_line, notice, paint, printable, readme_link, redraw_answer_record,
-    start_answer_record, style, terminal_available, wait_for_enter_or_escape,
+    self, Channel, Choice, Chosen, Explanation, LineQuestion, ListQuestion, NoticeKind, Shortcut,
+    answer_mark, ask_line, choose, choose_from, error_line, heading_line, more_line, notice, paint,
+    printable, readme_link, redraw_answer_record, start_answer_record, style, terminal_available,
+    wait_for_enter_or_escape,
 };
 use typed_line::{command_display, same_as_label};
 
@@ -728,13 +728,13 @@ fn run_command(run: &[String]) -> Result<Option<i32>, Stop> {
             return Err(Stop::Signal(signal));
         }
         let failure = match run_quietly(run) {
-            Ok(end) if !end.stopped() => return Ok(Some(end.code)),
+            Ok(end) if !os::stopped_unasked(end) => return Ok(Some(end.code())),
             Ok(end) => {
                 // A command that an ending signal killed before it set its handlers ended as the
                 // signal asked: a cancel brings the list back, and a signal the menu got ends it.
-                match end.ending_signal() {
+                match end.stop_signal() {
                     Some(signal) if signal.is_cancel() => {
-                        return Ok(Some(i32::from(signal.exit_status())));
+                        return Ok(Some(i32::from(os::exit_status(signal))));
                     }
                     Some(_) => {
                         if let Some(signal) = os::pending_signal() {
@@ -744,14 +744,17 @@ fn run_command(run: &[String]) -> Result<Option<i32>, Stop> {
                     None => {}
                 }
                 // A signal that ends the menu went on to its command, which cleaned up: both end.
-                if let Some(signal) = os::pending_signal().filter(|_| !end.killed) {
+                if let Some(signal) = os::pending_signal().filter(|_| !end.killed()) {
                     return Err(Stop::Signal(signal));
                 }
                 // A command that a signal let clean up has left the private screen itself.
-                if end.killed && run.first().is_some_and(|name| runs_on_private_screen(name)) {
-                    error_raw(LEAVE_COMMAND_SCREEN);
+                if end.killed() && run.first().is_some_and(|name| runs_on_private_screen(name)) {
+                    os::clear_screen_of_command();
                 }
-                format!("The command stopped unexpectedly ({}).", end.reason())
+                format!(
+                    "The command stopped unexpectedly ({}).",
+                    os::end_reason(end)
+                )
             }
             Err(error) => format!(
                 "The command could not be started ({}).",

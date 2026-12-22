@@ -1,7 +1,6 @@
 //! The private screen: a command that handles a secret runs on the alternate screen, each step
 //! under its title with the warnings that still hold (CORE-39), and leaves only a summary behind.
-//! Ctrl+C and signals leave it first, so that errors show on the main screen; an abort leaves it from
-//! its mark (os::signals).
+//! Ctrl+C and signals leave it first, so that errors show on the main screen (os::screen).
 
 use std::sync::Mutex;
 
@@ -11,9 +10,8 @@ use super::choice::wait_for_enter;
 use super::keys::Interrupted;
 use super::page::{close_page, open_page};
 use super::{
-    CLEAR_SCREEN, Channel, Chosen, ENTER_ALTERNATE_SCREEN, LEAVE_ALTERNATE_SCREEN, NoticeKind,
-    error_line, error_raw, error_raw_checked, heading_line, hint, more_line, notice_lines,
-    terminal_available,
+    CLEAR_SCREEN, Channel, Chosen, NoticeKind, error_line, error_raw, heading_line, hint,
+    more_line, notice_lines, terminal_available,
 };
 
 /// How long a step's context stays: until the next question ends, until the page ends (a result
@@ -310,31 +308,6 @@ pub(crate) const CLOSING_ROWS: usize = 2;
 /// The last line of the summary of a command whose result was read and cleared.
 const CLEARED: &str = "The screen with the result was cleared.";
 
-/// The leave of the private screen alone, no clearing: after an enter the terminal refused, when
-/// nothing was shown there and the main screen should stay as it was.
-const LEAVE_ONLY: &str = "\x1b[?1049l";
-
-/// Writes `text`, the switch of the private screen at `point` ("enter", "leave"); the tests' builds
-/// take it as refused where they ask to (os::signals).
-fn switch(text: &str, point: &str) -> std::io::Result<()> {
-    if os::switch_refused_in_tests(point) {
-        return Err(std::io::Error::other("refused as the tests ask"));
-    }
-    // Half of the sequence taken, as by a terminal that takes part of a write.
-    if os::switch_refused_in_tests(&format!("{point}-partial")) {
-        error_raw_checked(text.get(..text.len() / 2).unwrap_or_default())?;
-        return Err(std::io::Error::other("refused part way as the tests ask"));
-    }
-    // The whole sequence taken, then a short write, as by a terminal that switched and failed.
-    if os::switch_refused_in_tests(&format!("{point}-after")) {
-        error_raw_checked(text)?;
-        return Err(std::io::Error::other(
-            "refused after the switch as the tests ask",
-        ));
-    }
-    error_raw_checked(text)
-}
-
 /// The private screen of one command while this lives: entered where a person answers and reads
 /// at a terminal, left on drop, with the summary on the main screen.
 pub(crate) struct PrivateScreen {
@@ -353,19 +326,7 @@ impl PrivateScreen {
                 cleared: false,
             });
         }
-        // Marked for an abort, which drops nothing and leaves it from the mark (os::signals): before
-        // the screen is entered, so that the mark covers every moment it may be up.
-        os::mark_private_screen(os::Stream::Error, true);
-        os::abort_in_tests("enter");
-        if let Err(error) = switch(ENTER_ALTERNATE_SCREEN, "enter") {
-            // A part of the switch may have been taken: left at once, the main screen as it was,
-            // since nothing was shown on the private one; the mark is kept where that is refused
-            // too, for the command's end to leave it.
-            if switch(LEAVE_ONLY, "leave").is_ok() {
-                os::mark_private_screen(os::Stream::Error, false);
-            }
-            return Err(error);
-        }
+        os::enter_screen()?;
         open_page();
         with_steps(|steps| {
             *steps = Some(Steps {
@@ -407,11 +368,7 @@ impl PrivateScreen {
         self.active = false;
         close_page();
         let steps = with_steps(Option::take);
-        // Unmarked only once the leave is written: an abort in between, or the command's end after
-        // a leave refused, leaves it again, which at worst clears the main screen too.
-        switch(LEAVE_ALTERNATE_SCREEN, "leave")?;
-        os::abort_in_tests("leave");
-        os::mark_private_screen(os::Stream::Error, false);
+        os::leave_screen()?;
         let Some(steps) = steps else {
             return Ok(());
         };
@@ -436,7 +393,7 @@ impl PrivateScreen {
 
 impl Drop for PrivateScreen {
     fn drop(&mut self) {
-        // A leave refused here keeps the mark, for the command's end to leave the screen.
+        // A leave refused here is said at the command's end (os::screen_not_left).
         let _left = self.leave();
     }
 }
