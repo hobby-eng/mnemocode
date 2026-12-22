@@ -215,9 +215,8 @@ pub(crate) fn leave_private_screen_at_end() -> bool {
 }
 
 /// Where a panic aborts, nothing is dropped: a panic hook leaves the private screen before the
-/// message, which then shows on the main screen, and on Windows gives the console back.
-/// secret-protection-core's hook, installed when keys are first read, runs before this one and
-/// gives a Unix terminal its modes back.
+/// message, which then shows on the main screen. secret-protection-core's own hook gives the
+/// terminal and a Windows console their modes back.
 pub(crate) fn leave_screen_on_panic() {
     if !cfg!(panic = "abort") {
         return;
@@ -225,7 +224,6 @@ pub(crate) fn leave_screen_on_panic() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _left = leave_private_screen_now();
-        system::give_back_console();
         previous(info);
     }));
 }
@@ -388,9 +386,6 @@ mod system {
         }
     }
 
-    /// Nothing: secret-protection-core's panic hook gives the terminal its modes back.
-    pub(super) const fn give_back_console() {}
-
     /// One write of `bytes` to `stream`, safe in a signal handler; what it does not take is lost.
     /// Whether it took them whole.
     pub(super) fn write_once(stream: Stream, bytes: &[u8]) -> bool {
@@ -512,12 +507,6 @@ mod system {
     /// took them whole.
     pub(super) fn write_once(stream: Stream, bytes: &[u8]) -> bool {
         crate::os::console::system::write_ascii(stream, bytes).is_ok()
-    }
-
-    /// Gives the console its modes back, from the panic hook: with atomics only, so that a panic
-    /// under any lock reaches it.
-    pub(super) fn give_back_console() {
-        crate::os::console::system::restore();
     }
 
     /// The system's time for a handler of a closed console, in milliseconds, less a margin.
