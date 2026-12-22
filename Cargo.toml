@@ -105,12 +105,13 @@ libm = "=0.2.16"
 # Secrets
 zeroize = { version = "=1.9.2", features = ["zeroize_derive"] }
 # The protections of a process that holds a secret, and its secret memory: isolation, locked and
-# wiped buffers, workers. The program's main protection. From its repository by the tag of its
-# release, the form reed-solomon-core names too: any other would build a second copy of it.
-secret-protection-core = { version = "=0.5.0", git = "https://github.com/hobby-eng/secret-protection-core", tag = "v0.5.0" }
+# wiped buffers, workers. The program's main protection. From its repository by the commit
+# reed-solomon-core names too: any other form would build a second copy of it. Until both have
+# released what the program takes from them, no version of MnemoCode is released with these.
+secret-protection-core = { version = "=0.5.0", git = "https://github.com/hobby-eng/secret-protection-core", rev = "c5e40ec7b57e4345ea271fc229e149706845c9ff" }
 # Reed–Solomon codes: the repair words of an MNC2 record, one word a symbol of GF(2^11), each
 # block of a hidden QR record, and the polynomials of SSKR shares in the joint repair.
-reed-solomon-core = { version = "=0.5.0", git = "https://github.com/hobby-eng/reed-solomon-core", tag = "v0.5.0" }
+reed-solomon-core = { version = "=0.5.0", git = "https://github.com/hobby-eng/reed-solomon-core", rev = "4c33563b7541d1e476ab0ef218a20d061fc0a663" }
 # Host services
 getrandom = "=0.4.4"
 libc = "=0.2.192"

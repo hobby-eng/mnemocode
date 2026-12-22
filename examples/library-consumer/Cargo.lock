@@ -737,7 +737,7 @@ dependencies = [
 [[package]]
 name = "reed-solomon-core"
 version = "0.5.0"
-source = "git+https://github.com/hobby-eng/reed-solomon-core?tag=v0.5.0#db5e9e92e83a7fcc6c6b3fed491929f015fdf1ef"
+source = "git+https://github.com/hobby-eng/reed-solomon-core?rev=4c33563b7541d1e476ab0ef218a20d061fc0a663#4c33563b7541d1e476ab0ef218a20d061fc0a663"
 dependencies = [
  "secret-protection-core",
  "sha2",
@@ -811,7 +811,7 @@ dependencies = [
 [[package]]
 name = "secret-protection-core"
 version = "0.5.0"
-source = "git+https://github.com/hobby-eng/secret-protection-core?tag=v0.5.0#af9e0ff975ef77ed27289a7ed5a8be26241ce498"
+source = "git+https://github.com/hobby-eng/secret-protection-core?rev=c5e40ec7b57e4345ea271fc229e149706845c9ff#c5e40ec7b57e4345ea271fc229e149706845c9ff"
 dependencies = [
  "landlock",
  "libc",
