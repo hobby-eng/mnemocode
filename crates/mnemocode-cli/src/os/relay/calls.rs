@@ -158,7 +158,7 @@ calls! { relay;
     }
     /// The console prepared for escape sequences.
     11 prepare() -> bool {
-        console::system::prepare()
+        console::prepare()
     }
     /// The console as before [`prepare`]: given back by the parent itself after its last messages
     /// (main.rs), so that a worker cannot turn the sequences off under its last output.

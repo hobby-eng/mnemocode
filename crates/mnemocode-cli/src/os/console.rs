@@ -10,10 +10,12 @@
 )]
 
 use std::io;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use secret_protection_core::{
-    CtrlC, HiddenInput, PrivateScreen, TerminalState, write_secret, write_secret_to_stderr,
+    ControlSequences, CtrlC, HiddenInput, PrivateScreen, TerminalState, write_secret,
+    write_secret_to_stderr,
 };
 
 use super::signals::{self, suspend_by_default};
@@ -158,14 +160,6 @@ pub(super) mod system {
             unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw const modes) };
         }
     }
-
-    /// Nothing to prepare on Unix: terminals read UTF-8 and show escape sequences.
-    pub(crate) const fn prepare() -> bool {
-        true
-    }
-
-    /// Nothing to give back on Unix.
-    pub(crate) fn restore() {}
 }
 
 #[cfg(windows)]
@@ -174,13 +168,11 @@ pub(super) mod system {
     use std::io::IsTerminal;
     use std::os::windows::io::BorrowedHandle;
     use std::ptr;
-    use std::sync::atomic::{AtomicU64, Ordering};
     use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
-        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
-        ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-        SetConsoleMode,
+        GetStdHandle, ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE,
+        STD_OUTPUT_HANDLE,
     };
 
     fn handle(stream: Stream) -> HANDLE {
@@ -321,72 +313,6 @@ pub(super) mod system {
 
     /// Nothing was taken.
     pub(crate) const fn give_echo_back_now() {}
-
-    /// The modes of standard output's and standard error's console before this program, each with
-    /// [`KEPT`] once it is kept.
-    static OUTPUT_MODES: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-    /// The mark of a kept mode, above its 32 bits.
-    const KEPT: u64 = 1 << 32;
-
-    /// Gives the console its output modes back; a hidden reading's input mode is
-    /// secret-protection-core's to give back, after an abort too.
-    pub(crate) fn restore() {
-        // SAFETY: the calls take handles and modes only. Each mode is given back once: a second call
-        // finds none kept and changes nothing.
-        unsafe {
-            for (stream, kept) in [Stream::Output, Stream::Error]
-                .into_iter()
-                .zip(&OUTPUT_MODES)
-            {
-                let mode = kept.swap(0, Ordering::SeqCst);
-                if mode & KEPT != 0 {
-                    let mode = u32::try_from(mode & u64::from(u32::MAX)).unwrap_or_default();
-                    SetConsoleMode(handle(stream), mode);
-                }
-            }
-        }
-    }
-
-    /// Escape sequences on the console's output; whether standard error's console, where the private
-    /// screen is, reads back as showing them (one that is no console has no screen to keep). A console that does not is never given the private screen.
-    pub(crate) fn prepare() -> bool {
-        let mut shown = true;
-        // SAFETY: the calls take handles and modes only.
-        unsafe {
-            // The modes found first are kept until restore: a worker's start asks this process to
-            // prepare its console again (os::relay), when it shows sequences already.
-            // Both modes are read before either changes: standard output and standard error may be
-            // one screen buffer, whose first change the second read would keep (AUD-013).
-            let mut found = [None; 2];
-            for ((stream, kept), found) in [Stream::Output, Stream::Error]
-                .into_iter()
-                .zip(&OUTPUT_MODES)
-                .zip(&mut found)
-            {
-                let mut mode = 0;
-                if GetConsoleMode(handle(stream), &mut mode) == 0 {
-                    continue;
-                }
-                let first = KEPT | u64::from(mode);
-                let _first = kept.compare_exchange(0, first, Ordering::SeqCst, Ordering::SeqCst);
-                *found = Some(mode);
-            }
-            for (stream, mode) in [Stream::Output, Stream::Error].into_iter().zip(found) {
-                let Some(mode) = mode else {
-                    continue;
-                };
-                let wanted = mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-                let mut now = 0;
-                let confirmed = SetConsoleMode(handle(stream), wanted) != 0
-                    && GetConsoleMode(handle(stream), &mut now) != 0
-                    && now & wanted == wanted;
-                if stream == Stream::Error && !confirmed {
-                    shown = false;
-                }
-            }
-        }
-        shown
-    }
 }
 
 // In a worker each of these asks the parent, which owns the console (relay.rs).
@@ -442,17 +368,32 @@ pub(crate) fn terminal_size() -> Option<(u16, u16)> {
     secret_protection_core::terminal_size()
 }
 
-/// Prepares the console for escape sequences, on Windows; nothing elsewhere. Whether standard
-/// error's console shows them, which the private screen needs.
+/// The consoles of standard output and standard error while they carry out escape sequences, with
+/// the modes to give back; a panic that aborts gives them back too.
+static SEQUENCES: Mutex<Option<ControlSequences>> = Mutex::new(None);
+
+/// Has the console carry out escape sequences, on Windows; elsewhere every terminal does. Whether
+/// standard error's console does, which the private screen needs; one that is no console has no
+/// screen to keep.
 pub(crate) fn prepare() -> bool {
     in_parent!(parent::prepare());
-    system::prepare()
+    // A worker's start asks its parent again, whose console carries them out already.
+    let mut sequences = SEQUENCES.lock().unwrap_or_else(PoisonError::into_inner);
+    if sequences.is_none() {
+        *sequences = ControlSequences::enable().ok();
+    }
+    cfg!(unix)
+        || !system::is_terminal(Stream::Error)
+        || (sequences.as_ref()).is_some_and(ControlSequences::on_stderr)
 }
 
-/// Gives the console what [`prepare`] changed back.
+/// Gives the console the modes it had before [`prepare`].
 pub(crate) fn restore() {
     in_parent!(parent::restore());
-    system::restore();
+    let mut sequences = SEQUENCES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(sequences) = sequences.take() {
+        let _restored = sequences.restore();
+    }
 }
 
 /// Runs `body`, a command of this program in its own process, with the terminal's echo off, and
