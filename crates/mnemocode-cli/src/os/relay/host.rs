@@ -7,7 +7,8 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use secret_protection_core::{
-    self as spc, CallEnd, TerminalFilter, TerminalStream, Worker, WorkerError,
+    self as spc, CallEnd, PathPlace, TerminalFilter, TerminalStream, Worker, WorkerError,
+    path_place,
 };
 use zeroize::Zeroizing;
 
@@ -318,49 +319,40 @@ impl Relay<'_> {
 
 /// [`Relay::may_make`] where the isolation was `entered` or not.
 fn may_make(entered: bool, path: &Path) -> bool {
-    local(path)
-        && !opened_at_logon(path)
-        && (!entered || (plain(path) && prepared::beneath_prepared(path)))
+    takes_outputs(path) && (!entered || (plain(path) && prepared::beneath_prepared(path)))
 }
 
 /// [`Relay::may_make_task`] where the isolation was `entered` or not.
 fn may_make_task(entered: bool, chosen: &Path, name: &str) -> bool {
     plain_name(name)
-        && local(&chosen.join(name))
-        && !opened_at_logon(chosen)
-        && !opened_at_logon(&chosen.join(name))
+        && takes_outputs(chosen)
+        && takes_outputs(&chosen.join(name))
         && (!entered || prepared::task_folder_in(chosen).is_some())
-}
-
-/// Whether `path` lies where Windows opens each item at the next logon (AUD-013); nowhere elsewhere.
-fn opened_at_logon(path: &Path) -> bool {
-    #[cfg(windows)]
-    return super::super::windows::in_startup_folder(path);
-    #[cfg(not(windows))]
-    {
-        let _ = path;
-        false
-    }
 }
 
 /// [`Relay::may_fill`] where the isolation `held` or not.
 fn may_fill(held: bool, path: &Path) -> bool {
-    held && local(path)
-        && !opened_at_logon(path)
+    held && takes_outputs(path)
         && (prepared::is_reserved(path) || (plain(path) && prepared::beneath_prepared(path)))
 }
 
-/// Whether the parent opens `path` for its worker. On Windows only a path on a local drive: a share,
-/// a device or a drive mapped to a share would let this process's network carry what the worker
-/// names, as a host name or a share's request. Elsewhere any.
+/// Whether the parent opens `path` for its worker. On Windows only a path on a local drive, through
+/// its links: a share, a device or a drive mapped to a share would let this process's network carry
+/// what the worker names, as a host name or a share's request. Elsewhere any.
 pub(super) fn local(path: &Path) -> bool {
-    #[cfg(windows)]
-    return super::super::windows::on_local_drive(path);
-    #[cfg(not(windows))]
-    {
-        let _ = path;
-        true
-    }
+    matches!(
+        path_place(path),
+        PathPlace::LocalDrive | PathPlace::StartupFolder | PathPlace::Unsupported
+    )
+}
+
+/// Whether the parent makes a file or folder at `path` for its worker: where it opens one, and
+/// never where Windows opens each item at the next logon (AUD-013).
+fn takes_outputs(path: &Path) -> bool {
+    matches!(
+        path_place(path),
+        PathPlace::LocalDrive | PathPlace::Unsupported
+    )
 }
 
 /// Whether a file named `path` is of a kind the worker may make ([`FILE_KINDS`]).
@@ -686,6 +678,33 @@ mod tests {
         assert!(!may_fill(true, &elsewhere));
         // The record of what was made is the process's: other tests read it too, so it stays.
         let _gone = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_worker_names_only_paths_on_local_drives() {
+        // The system drive of Windows' runners.
+        assert!(local(Path::new(r"C:\Windows\a.txt")));
+        assert!(local(Path::new("relative.txt")));
+        for remote in [
+            r"\\attacker.example\share\x",
+            r"\\?\UNC\attacker.example\share\x",
+            r"\\.\C:\x",
+            r"\\?\GLOBALROOT\Device\x",
+            r"C:\NUL",
+            r"C:\x\com1.txt",
+            r"C:\x\CONOUT$",
+            "C:\\x\\lpt\u{b9}",
+            r"C:\x\aux .txt",
+            r"\??\UNC\attacker.example\share\x.txt",
+            r"\??\C:\x.txt",
+            "/??/UNC/attacker.example/share/x.txt",
+            r"C:\x\x.cmd:stream.txt",
+            r"C:\x\LPT1:x.txt",
+        ] {
+            assert!(!local(Path::new(remote)), "{remote}");
+            assert!(!may_make(false, Path::new(remote)), "{remote}");
+        }
     }
 
     // NAT-08: before the isolation a worker may have files and folders made anywhere local, but

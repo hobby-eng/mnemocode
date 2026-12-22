@@ -11,6 +11,7 @@
 - On Windows, too, every question reads its keys through secret-protection-core's hidden terminal reading.
 - On Windows the program writes to the console as Unicode text and no longer changes the console's code pages.
 - The names of files and folders are shown byte for byte: a part that is not Unicode text is written as `\x{ff}`.
+- On Windows a link that leads from a local drive to a network share is refused, as the share itself is, and nothing is saved in a Startup folder that was moved elsewhere.
 
 ### Libraries
 
