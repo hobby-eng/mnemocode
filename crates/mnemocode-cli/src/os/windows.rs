@@ -1,28 +1,18 @@
-//! What MnemoCode itself does on Windows (protections.md): the check that a path the worker names
-//! lies on a local drive and outside the Startup folders, and the calls that tell a file made for
-//! the results by its handle and remove it through it. The folders of the results, the low
-//! integrity level, crash reports without the heap, the DLL search, the job's memory limit and the
-//! other policies are secret-protection-core's.
+//! What MnemoCode itself does on Windows (protections.md): the calls that tell a file made for the
+//! results by its handle and remove it through it. The folders of the results, the place a path
+//! names, the low integrity level, crash reports without the heap, the DLL search, the job's memory
+//! limit and the other policies are secret-protection-core's.
 
 #![allow(
     unsafe_code,
     reason = "the kernel32 calls are system calls that Rust offers only through unsafe foreign \
               functions (RUST-07: the CLI's os module only)"
 )]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the os module reads the environment and resolves the paths it checks (CORE-09)"
-)]
 
-use std::ffi::OsStr;
 use std::io;
-use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr;
 
-use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationByHandleW};
-use windows_sys::Win32::System::WindowsProgramming::{
-    DRIVE_CDROM, DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE,
-};
+use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
 
 /// The flag of a volume that keeps access lists and integrity labels (winnt.h).
 const FILE_PERSISTENT_ACLS: u32 = 0x8;
@@ -42,146 +32,6 @@ pub(super) fn handle_keeps_labels(
         return Err(io::Error::last_os_error());
     }
     Ok(flags & FILE_PERSISTENT_ACLS != 0)
-}
-
-/// Whether `path`, made absolute against the current folder, lies on a local drive: never a share,
-/// a device, a drive mapped to a share, or a name that Windows gives to a device.
-pub(super) fn on_local_drive(path: &Path) -> bool {
-    let Ok(full) = std::path::absolute(path) else {
-        return false;
-    };
-    let mut parts = full.components();
-    let letter = match parts.next() {
-        Some(Component::Prefix(prefix)) => match prefix.kind() {
-            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => letter,
-            _ => return false,
-        },
-        _ => return false,
-    };
-    // No Win32 name holds a `?`: `\??\` begins an NT path, which CreateFileW opens as it is,
-    // a share included, while absolute() reads it as a folder of the current drive. A `:` names
-    // a stream of a file, or a device as in `LPT1:x`; MnemoCode writes neither.
-    if parts.any(|part| {
-        matches!(part, Component::Normal(name)
-            if device_name(name) || name.to_string_lossy().contains(['?', '*', ':']))
-    }) {
-        return false;
-    }
-    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
-    // SAFETY: a NUL-terminated root path that lives for the call.
-    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
-    matches!(
-        kind,
-        DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_CDROM | DRIVE_RAMDISK
-    )
-}
-
-/// The Startup folders, whose items the shell opens at each logon: the user's beneath %APPDATA%
-/// and everyone's beneath %ProgramData%, where Windows keeps them unless an administrator moved
-/// them.
-const STARTUP_FOLDERS: [(&str, &str); 2] = [
-    ("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Startup"),
-    (
-        "ProgramData",
-        r"Microsoft\Windows\Start Menu\Programs\StartUp",
-    ),
-];
-
-/// Whether `path` lies in a Startup folder, so that a worker has nothing made where the next logon
-/// opens it (AUD-013). The environment is this process's, which a worker cannot change.
-pub(super) fn in_startup_folder(path: &Path) -> bool {
-    let folders: Vec<PathBuf> = STARTUP_FOLDERS
-        .iter()
-        .filter_map(|(variable, rest)| Some(Path::new(&std::env::var_os(variable)?).join(rest)))
-        .collect();
-    in_any_of(path, &folders)
-}
-
-/// Whether `path` lies in one of `folders`, each where it really is: links and short names
-/// resolved from the nearest folder of each that exists, letters compared without case. A folder
-/// that does not exist yet counts where it would be made.
-fn in_any_of(path: &Path, folders: &[PathBuf]) -> bool {
-    let Some(real) = real_location(path) else {
-        return false;
-    };
-    let real = PathBuf::from(real.to_string_lossy().to_lowercase());
-    // Whole names are compared, so that a separator at the end or a longer name decides nothing.
-    folders
-        .iter()
-        .filter_map(|folder| real_location(folder))
-        .any(|folder| real.starts_with(folder.to_string_lossy().to_lowercase()))
-}
-
-/// Where `path` really lies: its nearest folder that exists, resolved, and the rest of it after.
-fn real_location(path: &Path) -> Option<PathBuf> {
-    let full = win32_names(&std::path::absolute(path).ok()?);
-    full.ancestors().find_map(|folder| {
-        let real = std::fs::canonicalize(folder).ok()?;
-        let rest = full.strip_prefix(folder).ok()?;
-        // Joining an empty rest would end the path with a separator.
-        Some(if rest.as_os_str().is_empty() {
-            real
-        } else {
-            real.join(rest)
-        })
-    })
-}
-
-/// `full` with each name as Windows takes it in a path that is not verbatim: without the periods
-/// and spaces at its end, so that "Startup." and "Startup " name "Startup", even before it exists.
-/// A verbatim path (`\\?\`) keeps its names as written, as Windows does.
-fn win32_names(full: &Path) -> PathBuf {
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use std::path::Component;
-    let verbatim = match full.components().next() {
-        Some(Component::Prefix(prefix)) => prefix.kind().is_verbatim(),
-        _ => false,
-    };
-    if verbatim {
-        return full.to_path_buf();
-    }
-    let mut names = PathBuf::new();
-    for component in full.components() {
-        let Component::Normal(name) = component else {
-            names.push(component);
-            continue;
-        };
-        let mut wide: Vec<u16> = name.encode_wide().collect();
-        while wide
-            .last()
-            .is_some_and(|&unit| unit == u16::from(b'.') || unit == u16::from(b' '))
-        {
-            wide.pop();
-        }
-        // A name of periods and spaces alone is none at all.
-        if !wide.is_empty() {
-            names.push(std::ffi::OsString::from_wide(&wide));
-        }
-    }
-    names
-}
-
-/// Whether `name` is a name Windows gives to a device, with or without an extension: CON, PRN,
-/// AUX, NUL, CONIN$, CONOUT$, COM and LPT with a digit or a superscript one, two or three.
-fn device_name(name: &OsStr) -> bool {
-    let text = name.to_string_lossy().to_uppercase();
-    let stem = text
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches(' ');
-    let numbered = |port: &str| {
-        stem.strip_prefix(port).is_some_and(|rest| {
-            let mut characters = rest.chars();
-            matches!(
-                (characters.next(), characters.next()),
-                (Some('0'..='9' | '¹' | '²' | '³'), None)
-            )
-        })
-    };
-    matches!(stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || numbered("COM")
-        || numbered("LPT")
 }
 
 /// The volume serial number and the 128-bit identifier of what `handle` holds (`FILE_ID_INFO`),
@@ -233,85 +83,4 @@ pub(super) fn remove_on_close(handle: std::os::windows::io::BorrowedHandle<'_>) 
         return Err(io::Error::last_os_error());
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_worker_names_only_paths_on_local_drives() {
-        // The system drive of Windows' runners.
-        assert!(on_local_drive(Path::new(r"C:\Windows\a.txt")));
-        assert!(on_local_drive(Path::new("relative.txt")));
-        for remote in [
-            r"\\attacker.example\share\x",
-            r"\\?\UNC\attacker.example\share\x",
-            r"\\.\C:\x",
-            r"\\?\GLOBALROOT\Device\x",
-            r"C:\NUL",
-            r"C:\x\com1.txt",
-            r"C:\x\CONOUT$",
-            "C:\\x\\lpt\u{b9}",
-            r"C:\x\aux .txt",
-            r"\??\UNC\attacker.example\share\x.txt",
-            r"\??\C:\x.txt",
-            "/??/UNC/attacker.example/share/x.txt",
-            r"C:\x\x.cmd:stream.txt",
-            r"C:\x\LPT1:x.txt",
-        ] {
-            assert!(!on_local_drive(Path::new(remote)), "{remote}");
-        }
-    }
-
-    #[test]
-    fn nothing_is_made_where_a_logon_opens_it() {
-        let root = std::env::temp_dir().join(format!("mnemocode-startup-{}", std::process::id()));
-        let startup = root.join("Startup");
-        std::fs::create_dir_all(&startup).unwrap();
-        std::fs::create_dir_all(root.join("Other")).unwrap();
-        let folders = [startup.clone()];
-        assert!(in_any_of(&startup.join("a.pdf"), &folders));
-        assert!(in_any_of(
-            &root.join("STARTUP").join("x").join("a.pdf"),
-            &folders
-        ));
-        assert!(in_any_of(
-            &root.join("Other").join("..").join("Startup").join("a.pdf"),
-            &folders
-        ));
-        assert!(!in_any_of(&root.join("Other").join("a.pdf"), &folders));
-        assert!(!in_any_of(
-            &root.join("Startup-old").join("a.pdf"),
-            &folders
-        ));
-        // A name with periods or spaces at its end is the name without them (AUD-013-SEC005).
-        for alias in ["Startup.", "Startup ", "Startup. .", "STARTUP.."] {
-            assert!(
-                in_any_of(&root.join(alias).join("a.pdf"), &folders),
-                "{alias}"
-            );
-        }
-        // A Startup folder that does not exist counts where it would be made, under any alias.
-        let missing = root.join("Other").join("Startup");
-        let folders = std::slice::from_ref(&missing);
-        assert!(in_any_of(&missing, folders));
-        assert!(in_any_of(&missing.join("a.pdf"), folders));
-        for alias in ["Startup.", "Startup ", "startup.", "Startup.."] {
-            let other = root.join("Other");
-            assert!(
-                in_any_of(&other.join(alias).join("a.pdf"), folders),
-                "{alias}"
-            );
-            assert!(
-                in_any_of(&other.join("..").join("Other").join(alias), folders),
-                "{alias}"
-            );
-        }
-        assert!(!in_any_of(
-            &root.join("Other").join("Startups").join("a.pdf"),
-            folders
-        ));
-        std::fs::remove_dir_all(&root).unwrap();
-    }
 }

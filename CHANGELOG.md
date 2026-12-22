@@ -12,6 +12,7 @@
 - On Linux with systemd before 257, such as Ubuntu 24.04 and Debian 12, a command that may read a secret now keeps the system from going to sleep; 0.3.0 did so only with a later systemd.
 - On Windows the program writes to the console as Unicode text and no longer changes the console's code pages.
 - The names of files and folders are shown byte for byte: a part that is not Unicode text is written as `\x{ff}`.
+- On Windows a link that leads from a local drive to a network share is refused, as the share itself is, and nothing is saved in a Startup folder that was moved elsewhere.
 
 ### Libraries
 
