@@ -28,7 +28,7 @@ use super::saving::{ResultName, folder_taken, save_output};
 use super::share_output::{report_qr_verified, step_failed};
 use crate::args::{Given, Parsed, assert_text_values, is_on, parse_arguments, value};
 use crate::gate::Stop;
-use crate::os::{self, FileError, Folder, SystemRandom};
+use crate::os::{self, FileError, Filling, Folder, SystemRandom};
 use crate::output::{MAX_COPY_NUMBER, first_free_name, numbered_name, qr_beside, shown_path};
 use crate::terminal::{self, saved};
 
@@ -365,11 +365,6 @@ pub(crate) fn color_cards_fit_of(options: &[String], form: Form) -> Result<(), S
     Ok(())
 }
 
-/// Writes one file of an export at `path`.
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), FileError> {
-    os::write_new_private_file(path, bytes).map_err(FileError::from)
-}
-
 impl From<PdfError> for FileError {
     fn from(error: PdfError) -> Self {
         match error {
@@ -386,26 +381,20 @@ pub(crate) fn saved_page(page: Result<Page, ExportError>) -> Result<Page, FileEr
     page.map_err(step_failed)
 }
 
-/// Writes `pages` at `base`, without an ending: the PDF, or the image of each page, written as it is
-/// drawn and numbered when there are several; how many files it wrote.
+/// Writes `pages` in `folder` as `base`, without an ending: the PDF, or the image of each page,
+/// written as it is drawn and numbered when there are several; how many files it wrote.
 pub(crate) fn write_document(
     drawing: &CardDrawing,
     pages: impl Iterator<Item = Result<Page, ExportError>>,
-    base: &Path,
+    (folder, base): (&Filling<'_>, &str),
     format: Option<ImageFormat>,
 ) -> Result<usize, FileError> {
-    let named = |index: usize, count: usize, extension: &str| {
-        PathBuf::from(page_file_name(
-            &base.to_string_lossy(),
-            index,
-            count,
-            extension,
-        ))
-    };
+    let named =
+        |index: usize, count: usize, extension: &str| page_file_name(base, index, count, extension);
     let mut pages = pages.map(saved_page).peekable();
     let Some(format) = format else {
         let pdf = pdf_of(&drawing.font, pages)?;
-        write_file(&named(0, 1, "pdf"), &pdf)?;
+        folder.file(&named(0, 1, "pdf"), &pdf)?;
         return Ok(1);
     };
     let mut written = 0;
@@ -418,7 +407,7 @@ pub(crate) fn write_document(
         } else {
             written + 2
         };
-        write_file(&named(written, count, format.extension()), &image)?;
+        folder.file(&named(written, count, format.extension()), &image)?;
         written += 1;
     }
     Ok(written)
@@ -445,9 +434,7 @@ pub(crate) fn export_page_images(
     format: ImageFormat,
 ) -> Result<usize, FileError> {
     let folder = claimed(directory, folder_taken("images-dir"))?;
-    folder.publish(".mnemocode-images-", |staging| {
-        write_document(drawing, pages, &staging.join("page"), Some(format))
-    })
+    folder.publish(|folder| write_document(drawing, pages, (folder, "page"), Some(format)))
 }
 
 /// Claims the new folder `directory`, refused with `taken` where something is there.
@@ -463,11 +450,11 @@ fn claimed(directory: &str, taken: &str) -> Result<Folder, FileError> {
 fn write_named(
     drawing: &CardDrawing,
     document: NamedDocument,
-    folder: &Path,
+    folder: &Filling<'_>,
     format: Option<ImageFormat>,
 ) -> Result<usize, FileError> {
     let pages = document.pages.into_iter().map(Ok);
-    write_document(drawing, pages, &folder.join(&document.name), format)
+    write_document(drawing, pages, (folder, &document.name), format)
 }
 
 /// Saves each of `documents`, as it is drawn, in the new folder `directory`; how many files it
@@ -479,11 +466,11 @@ pub(crate) fn export_card_files(
     format: Option<ImageFormat>,
 ) -> Result<usize, FileError> {
     let folder = claimed(directory, folder_taken("cards-dir"))?;
-    folder.publish(".card-collection-", |staging| {
+    folder.publish(|folder| {
         let mut files = 0;
         for document in documents {
             let document = document.map_err(step_failed)?;
-            files += write_named(drawing, document, staging, format)?;
+            files += write_named(drawing, document, folder, format)?;
         }
         Ok(files)
     })
@@ -498,17 +485,12 @@ pub(crate) fn export_share_files(
     set: &ShareCardSet,
 ) -> Result<usize, FileError> {
     let folder = claimed(directory, folder_taken("cards-dir"))?;
-    folder.publish(".sskr-cards-", |staging| {
+    folder.publish(|folder| {
         let mut files = 0;
         for (place, share) in set.shares().enumerate() {
             let inside = match &share.folder {
-                // Private like the staging folder: it holds the cards of one share.
-                Some(name) => {
-                    let path = staging.join(name);
-                    os::make_private_folder(&path)?;
-                    path
-                }
-                None => staging.to_path_buf(),
+                Some(name) => folder.folder(name)?,
+                None => folder.again(),
             };
             for index in 0..share.documents {
                 os::stop_if_signalled()?;

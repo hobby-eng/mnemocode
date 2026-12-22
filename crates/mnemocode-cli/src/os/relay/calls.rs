@@ -24,9 +24,14 @@ const MOST_LISTED: usize = mnemocode_embroidery::found::MOST_FILES;
 
 /// The worker's last call: its exit status.
 pub(super) const EXIT: u8 = 0;
-/// The worker's call that begins a new folder (target, prefix, taken): answered with the folder to
-/// fill, or the failure; the calls that fill it follow, then [`FOLDER_WRITTEN`].
+/// The worker's call that begins a new folder (target, taken), answered with the failure where it
+/// could not be begun; the calls that fill it follow, then [`FOLDER_WRITTEN`].
 pub(super) const PUBLISH_FOLDER: u8 = 45;
+/// The worker's call for a new file in the folder being filled or in one made in it (the folder's
+/// number, the name, the bytes).
+pub(super) const FOLDER_FILE: u8 = 42;
+/// The worker's call for a new folder there (the folder's number, the name): its own number.
+pub(super) const FOLDER_FOLDER: u8 = 43;
 /// The worker's call that ends the writing of that folder, with how it went; answered with the
 /// publication's result.
 pub(super) const FOLDER_WRITTEN: u8 = 46;
@@ -275,24 +280,6 @@ calls! { relay;
     41 remove_left() -> Vec<PathBuf> {
         files::remove_left()
     }
-    /// The new private folder `path`, counted with what is made for the results (AUD-020-SEC005).
-    42 private_folder(path: PathBuf) -> io::Result<()> {
-        if relay.may_make(&path) {
-            prepared::make_above(&path, files::private_folder)
-        } else {
-            Err(refused())
-        }
-    }
-    /// The new private file `path` holding `bytes`.
-    43 new_private_file(path: PathBuf, bytes: Vec<u8>) -> io::Result<()> {
-        if !file_kind(&path) {
-            Err(refused_kind())
-        } else if relay.may_fill(&path) {
-            files::new_private_file(&path, &bytes)
-        } else {
-            Err(refused())
-        }
-    }
     /// `bytes` published as the new private file `path`.
     44 publish_new_file(path: PathBuf, bytes: Vec<u8>) -> Result<(), FileError> {
         if !file_kind(&path) {
@@ -383,7 +370,8 @@ pub(super) fn read_any_message(bytes: &[u8]) {
         let _read = decode(*tag, &mut In::new(bytes));
     }
     let _exit: io::Result<u8> = In::new(bytes).get();
-    let _folder: io::Result<(PathBuf, String, String)> = In::new(bytes).get();
+    let _folder: io::Result<(PathBuf, String)> = In::new(bytes).get();
+    let _in_folder: io::Result<(usize, String, Vec<u8>)> = In::new(bytes).get();
     let _written: io::Result<Result<(), FileError>> = In::new(bytes).get();
     let _listing: io::Result<io::Result<Vec<PathBuf>>> = In::from_parent(bytes).get();
     let _saved: io::Result<Result<(), FileError>> = In::from_parent(bytes).get();
@@ -393,11 +381,18 @@ pub(super) fn read_any_message(bytes: &[u8]) {
 mod tests {
     use super::*;
 
-    /// Every call has a tag of its own, none of the three that the parent reads apart: a call at
-    /// one of those would be read as the other and refused as malformed.
+    /// Every call has a tag of its own, none of those that the parent reads apart: a call at one of
+    /// those would be read as the other and refused as malformed.
     #[test]
     fn every_call_has_a_tag_of_its_own() {
-        let mut seen = std::collections::BTreeSet::from([EXIT, PUBLISH_FOLDER, FOLDER_WRITTEN]);
+        let apart = [
+            EXIT,
+            PUBLISH_FOLDER,
+            FOLDER_FILE,
+            FOLDER_FOLDER,
+            FOLDER_WRITTEN,
+        ];
+        let mut seen = std::collections::BTreeSet::from(apart);
         for tag in TAGS {
             assert!(seen.insert(*tag), "the tag {tag} is taken twice");
         }

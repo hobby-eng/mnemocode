@@ -566,9 +566,9 @@ fn save_folder(
             terminal::environment().current.as_deref(),
             folder_taken(key).to_owned(),
         )?;
-        folder.publish(".mnemocode-pattern-", |staging| {
+        folder.publish(|folder| {
             for (name, bytes) in files {
-                os::write_new_private_file(&staging.join(name), bytes)?;
+                folder.file(name, bytes)?;
             }
             Ok(())
         })

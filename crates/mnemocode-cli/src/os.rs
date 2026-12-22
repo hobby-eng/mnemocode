@@ -20,8 +20,6 @@ mod swap;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(windows)]
-mod windows;
 
 /// Whether this process keeps a controlling terminal it cannot give up, as the first program of a
 /// session on macOS: a command then runs in a copy of it (main.rs).
@@ -41,11 +39,10 @@ pub(crate) use console::{
 };
 pub(crate) use env::{Environment, arguments};
 pub(crate) use files::{
-    Entry, FileError, FileLook, Folder, MOST_ENTRIES, entry_at, file_start, file_starts_with,
-    files_ending, folders_in, in_temporary_folder, look_at_file, make_folders, may_write,
-    new_private_file as write_new_private_file, private_folder as make_private_folder,
-    publish_new_file, publish_written_file, read_bounded, read_large_secret_file, read_public_file,
-    read_secret_file, real_path, remove_left, resolve, stop_if_signalled,
+    Entry, FileError, FileLook, Filling, Folder, MOST_ENTRIES, entry_at, file_start,
+    file_starts_with, files_ending, folders_in, in_temporary_folder, look_at_file, make_folders,
+    may_write, publish_new_file, publish_written_file, read_bounded, read_large_secret_file,
+    read_public_file, read_secret_file, real_path, remove_left, resolve, stop_if_signalled,
 };
 pub(crate) use prepared::{
     Left as LeftPrepared, is_prepared_folder, is_reserved, not_private, prepare_folder,

@@ -177,9 +177,9 @@ fn save_pack(directory: &str) -> Result<(), Stop> {
         terminal::environment().current.as_deref(),
         taken,
     )?;
-    folder.publish("mnemocode-word-lists-", |staging| {
+    folder.publish(|folder| {
         for (name, bytes) in pack::files() {
-            os::write_new_private_file(&staging.join(name), &bytes)?;
+            folder.file(&name, &bytes)?;
         }
         Ok(())
     })?;

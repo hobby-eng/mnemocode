@@ -158,8 +158,8 @@ separate cards (TS `sskr-content.ts:10,97`, `template-catalog.ts:118`).
 `settings`, `printed`, `scene` and `pdf`: the chart is drawn with the cards' scene and PDF writer,
 and `found` reads files of cards beside patterns and QR images (ADR 0010).
 
-`mnemocode-cli`, in order: `os` (protections, signals and exit cleanup, staging folders, system
-readings with the swap reading, sandbox report, the termios and console-mode calls that `terminal`
+`mnemocode-cli`, in order: `os` (protections, signals and exit cleanup, what is made for the
+outputs, system readings with the swap reading, sandbox report, the termios and console-mode calls that `terminal`
 and the N-SIGNALS handler use), `terminal`, `args` (option table and help as data), `input`,
 `output`, `gate` (startup order, secret gate, startup rows, the swap warning's words), `commands`,
 `menu`, `fuzzing` (the entry points of the key reader's and the relay's fuzz targets), `lib`, and
@@ -221,7 +221,7 @@ protections themselves come from secret-protection-core (ADR 0014):
 | Memory cap             | SPC: RLIMIT_DATA, at the isolation, required                                                                 | –                                                                                                                | SPC: job memory limit, at the isolation, required                                          |
 | Swap                   | SPC: /proc/swaps to dm-crypt, zram without backing_dev; hibernation where the cgroup forbids swap            | – (encrypted)                                                                                                    | – (cannot tell)                                                                            |
 | Terminal, signals      | SPC: `HiddenInput` for keys, restored by a signal handler; sigaction; the filter allows terminal ioctls only | SPC: `HiddenInput` for keys, restored by a signal handler; sigaction; the controlling terminal given up at start | console modes, console control handler, in the parent                                      |
-| Files                  | create-new 0600/0700, staging beside, link or rename within one folder                                       | same                                                                                                             | same, by the parent                                                                        |
+| Files                  | SPC: create-new 0600/0700, staged beside the name, link or rename; or filled in place (`os::prepared`)       | same                                                                                                             | SPC: an access list for the user alone, by the parent                                      |
 
 Measures and read-backs: `THREAT-MODEL.md` and `design/platform/protections.json`.
 
@@ -276,11 +276,11 @@ Landlock grants writes only beneath folders made new before the secret: the menu
 folders; a command line's output files are reserved then and written through the descriptors held
 open (`os::prepared`), so no existing folder gets a rule (CORE-55). The
 preflight makes a missing parent, with any missing folders above it, before the secret (owner, 2026-10-27;
-TS makes them at publication, `private-file.ts:271`), so staging beside the destination and the
-final reservation work as TS. Folders made so stay after a cancel: the restricted process cannot
+TS makes them at publication, `private-file.ts:271`). Folders made so stay after a cancel: the restricted process cannot
 remove the folder its rule sits on (Landlock's REMOVE_DIR covers a folder's content only). A command that saves nothing gets no write
 rule, as TS. Landlock's oldest ABI refuses links and renames between folders, so a publication stays within one
-folder: a staged file beside its name, a folder filled in place or renamed beside it. The rules apply on the private screen too
+folder: a file or a folder staged beside its name (`SaveOptions::stage_beside`), an output's folder
+made before the secret filled in place (`WritableFolder::fill`), whose writer names files and folders in it and gets no path (`os::Filling`). The rules apply on the private screen too
 (owner, 2026-10-27): re-encode asks its new backup's outputs before the old phrase (TS asks them after
 it, `src/cli/command-options.ts:185`, `re-encode-command.ts:478-488`), when a second Landlock
 restriction rules their folders (`Protection::rule_writes`), and a failed save's new

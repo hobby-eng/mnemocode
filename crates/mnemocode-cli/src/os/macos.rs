@@ -3,14 +3,7 @@
 //! which the sandbox does not refuse. The first program of a session cannot give it up: there each
 //! command runs in a copy of the program, which can (main.rs). A copy signed without the hardened
 //! runtime asks for no secret. Both are asked of secret-protection-core here, before the first
-//! question, and not at its isolation, which comes once outputs are made. It also tells a volume
-//! that ignores owners, for an output file's warning.
-
-#![allow(
-    unsafe_code,
-    reason = "fstatfs is a system call that Rust offers only through an unsafe foreign function \
-              (RUST-07: the CLI's os module only)"
-)]
+//! question, and not at its isolation, which comes once outputs are made.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -51,19 +44,4 @@ pub(super) fn start(protection: &mut Protection) {
 /// Whether this process leads its session, so that its command runs in a copy of it.
 pub(super) fn leads_session() -> bool {
     LEADS_SESSION.load(Ordering::SeqCst)
-}
-
-/// Whether the volume of the open file `descriptor` is mounted to ignore owners and modes, as macOS
-/// mounts external drives by default: there every account counts as the owner. Unknown counts as
-/// ignored.
-pub(super) fn owners_ignored(descriptor: std::os::fd::BorrowedFd<'_>) -> bool {
-    use std::os::fd::AsRawFd;
-    let mut volume = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: fstatfs takes a borrowed, open descriptor and fills the statfs when it succeeds.
-    if unsafe { libc::fstatfs(descriptor.as_raw_fd(), volume.as_mut_ptr()) } != 0 {
-        return true;
-    }
-    // SAFETY: filled by the call that just succeeded.
-    let volume = unsafe { volume.assume_init() };
-    volume.f_flags & libc::MNT_IGNORE_OWNERSHIP.cast_unsigned() != 0
 }

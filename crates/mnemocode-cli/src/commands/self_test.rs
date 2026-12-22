@@ -90,7 +90,7 @@ fn text_file_input() -> Result<(), CheckFailure> {
     let checked = os::in_temporary_folder("mnemocode-self-test-", |folder| {
         let path = folder.join("public shares.txt");
         let text = format!("{}\n{}\n", OFFICIAL_SHARES[0], OFFICIAL_SHARES[2]);
-        ok(os::write_new_private_file(&path, text.as_bytes()).map_err(os::FileError::from))?;
+        ok(os::publish_new_file(&path, text.as_bytes()))?;
         let quoted = format!("\"{}\"", path.to_string_lossy());
         let read = ok(answered_text(&quoted, TEST_FILE, PATH_LIMIT))?;
         expect_same(read.as_str(), text.as_str(), "All share file lines")?;

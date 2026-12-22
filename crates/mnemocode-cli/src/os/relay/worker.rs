@@ -11,14 +11,14 @@
 )]
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use secret_protection_core::{self as spc, Secret};
 
-use super::super::files::FileError;
-use super::calls::{EXIT, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
+use super::super::files::{FileError, Filling};
+use super::calls::{EXIT, FOLDER_FILE, FOLDER_FOLDER, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
 use super::wire::{In, Out, Wire};
 
 /// The largest request the worker takes from the parent: the largest file it reads, with room.
@@ -136,16 +136,16 @@ pub(super) fn ask<A: Wire, R: Wire>(tag: u8, arguments: &A) -> R {
 }
 
 /// [`super::super::files::publish_new_folder`] in a worker: the parent begins the folder `target`,
-/// `write` fills the folder it names through the parent, and the parent publishes it.
+/// `write` fills it through the parent, and the parent publishes it.
 pub(crate) fn publish_folder<T>(
     target: &Path,
-    prefix: &str,
     taken: &str,
-    write: impl FnOnce(&Path) -> Result<T, FileError>,
+    write: impl FnOnce(&Filling<'_>) -> Result<T, FileError>,
 ) -> Result<T, FileError> {
-    let arguments = (target.to_path_buf(), prefix.to_owned(), taken.to_owned());
-    let to_fill: Result<PathBuf, FileError> = ask(PUBLISH_FOLDER, &arguments);
-    let written = write(&to_fill?);
+    let begun: Result<(), FileError> =
+        ask(PUBLISH_FOLDER, &(target.to_path_buf(), taken.to_owned()));
+    begun?;
+    let written = write(&Filling::Parent(0));
     let (value, outcome) = match written {
         Ok(value) => (Some(value), Ok(())),
         Err(failure) => (None, Err(failure)),
@@ -154,4 +154,14 @@ pub(crate) fn publish_folder<T>(
     published?;
     // A folder published was written: its value is there.
     value.ok_or_else(|| FileError::System(super::wire::malformed()))
+}
+
+/// The new file `name` with `bytes` in the folder that the parent fills under `number`.
+pub(crate) fn file_in_folder(number: usize, name: &str, bytes: &[u8]) -> Result<(), FileError> {
+    ask(FOLDER_FILE, &(number, name.to_owned(), bytes.to_vec()))
+}
+
+/// The new folder `name` in the folder that the parent fills under `number`; its own number.
+pub(crate) fn folder_in_folder(number: usize, name: &str) -> Result<usize, FileError> {
+    ask(FOLDER_FOLDER, &(number, name.to_owned()))
 }

@@ -438,13 +438,13 @@ pub(crate) fn save_shares(
                 terminal::environment().current.as_deref(),
                 taken,
             )?;
-            folder.publish(".qr-codes-", |staging| {
+            folder.publish(|folder| {
                 for written in shown {
                     let text = written.format.write(&written.share);
                     let image =
                         super::hidden_qr::image(&qr_settings, &text).map_err(step_failed)?;
                     let name = format!("share-{}-qr.png", written.number);
-                    os::write_new_private_file(&staging.join(name), &image)?;
+                    folder.file(&name, &image)?;
                 }
                 Ok(())
             })

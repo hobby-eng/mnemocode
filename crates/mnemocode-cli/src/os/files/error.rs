@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use mnemocode::refusal::Refusal;
 use mnemocode::text::limits::InputTooLarge;
-use secret_protection_core::displayable_os;
+use secret_protection_core::{PublishError, displayable_os};
 
 /// Why a file could not be read or a result could not be published.
 #[derive(Debug)]
@@ -57,8 +57,8 @@ pub(crate) enum FileError {
     NotIsolated,
     /// More files and folders made for the results than any command makes.
     TooManyMade,
-    /// What was just made for the results, whose identity the file system does not give: left.
-    Unidentified(PathBuf),
+    /// The name of a result just saved leads to something else now.
+    Replaced(PathBuf),
 }
 
 /// A path for a message: control characters replaced (CAP-CLI-SAFE-DISPLAY-TEXT).
@@ -103,7 +103,7 @@ impl fmt::Display for FileError {
             ),
             Self::Step(error) => error.fmt(f),
             Self::ReservationGone => f.write_str(
-                "The empty file made for it before the seed phrase was read was removed or replaced meanwhile.",
+                "What was made for it, empty, before the seed phrase was read was removed or replaced meanwhile.",
             ),
             Self::NotIsolated => f.write_str(
                 "MnemoCode reads no secret before it has isolated itself, and it had not here: this is a defect of the program. Please report it.",
@@ -111,9 +111,9 @@ impl fmt::Display for FileError {
             Self::TooManyMade => f.write_str(
                 "More files and folders were asked for the results than any command makes: this is a defect of the program. Please report it.",
             ),
-            Self::Unidentified(path) => write!(
+            Self::Replaced(path) => write!(
                 f,
-                "The file system gives no identity for {}, just made for the results, which its cleanup needs; it is left there: delete it if it is empty.",
+                "Another program moved or replaced {} just as it was saved: what was saved may lie in that folder under another name.",
                 shown(path)
             ),
         }
@@ -148,13 +148,57 @@ impl Refusal for FileError {
             Self::ReservationGone => "cli.file-system.reservation-gone",
             Self::NotIsolated => "cli.file-system.not-isolated",
             Self::TooManyMade => "cli.file-system.too-many-made",
-            Self::Unidentified(_) => "cli.file-system.made-without-identity",
+            Self::Replaced(_) => "cli.file-system.replaced",
         }
     }
 }
 
 impl From<io::Error> for FileError {
+    /// The file system's own words, or the failure that a save's writer passed through it.
     fn from(error: io::Error) -> Self {
-        Self::System(error)
+        error.downcast::<Self>().unwrap_or_else(Self::System)
+    }
+}
+
+impl From<FileError> for io::Error {
+    /// The failure of a save's writer, for secret-protection-core to pass through.
+    fn from(error: FileError) -> Self {
+        match error {
+            FileError::System(error) => error,
+            other => Self::other(other),
+        }
+    }
+}
+
+impl From<PublishError> for FileError {
+    fn from(error: PublishError) -> Self {
+        let cause = |cause: Box<PublishError>| Box::new(Self::from(*cause));
+        match error {
+            PublishError::Taken(_) => Self::System(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "a file or folder of that name is there already",
+            )),
+            PublishError::Stopped => Self::System(io::ErrorKind::Interrupted.into()),
+            PublishError::Io(error) => error.into(),
+            PublishError::LeftCopy {
+                staging,
+                cause: why,
+            } => Self::FailedSaveLeftCopy {
+                staging,
+                cause: cause(why),
+            },
+            PublishError::Replaced(path) => Self::Replaced(path),
+            PublishError::LeftStagingLink { saved, staging } => {
+                Self::LeftStagingCopy { saved, staging }
+            }
+            PublishError::LeftReservation {
+                reserved,
+                cause: why,
+            } => Self::FailedSaveLeftReservation {
+                reservation: reserved,
+                cause: cause(why),
+            },
+            other => Self::System(io::Error::other(other.to_string())),
+        }
     }
 }

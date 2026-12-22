@@ -784,6 +784,7 @@ name = "mnemocode-cli"
 version = "0.3.0"
 dependencies = [
  "getrandom 0.4.4",
+ "landlock",
  "libc",
  "mnemocode",
  "mnemocode-cards",
