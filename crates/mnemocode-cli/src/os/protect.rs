@@ -234,10 +234,7 @@ impl Protection {
             }
         };
         if self.refused.is_none() && cfg!(windows) {
-            let private = super::prepared::with_folders(folders, |granted| {
-                !granted.is_empty() && granted.iter().all(|folder| folder.is_private())
-            });
-            self.refused = windows_refusal(&isolation, private);
+            self.refused = windows_refusal(&isolation);
         }
         if self.refused.is_none() {
             let mut own = self.worker_descriptors.clone();
@@ -361,7 +358,6 @@ impl Protection {
             return Vec::new();
         };
         let required = own_required(self.granted);
-        let low = isolation.outcome(spc::Protection::LowIntegrity) == Outcome::Confirmed;
         isolation
             .measures()
             .iter()
@@ -370,10 +366,6 @@ impl Protection {
                 match measure.outcome {
                     Outcome::Confirmed | Outcome::Unsupported => None,
                     Outcome::NotRequested if !required.contains(&measure.protection) => None,
-                    // Where it is needed, its refusal stops the command (windows_refusal); a drive
-                    // without access lists is told with its folder (prepared::not_private). Where
-                    // the integrity level stayed unknown, so did the folders, and both are told.
-                    _ if low && measure.protection == spc::Protection::FolderWrites => None,
                     Outcome::Refused if measure.protection == spc::Protection::NotAdministrator => {
                         Some("it runs as root or administrator".to_owned())
                     }
@@ -537,20 +529,21 @@ pub(super) fn required(folders: bool) -> Vec<spc::Protection> {
 }
 
 /// Why the secret is refused on Windows although this process's own token reads low: another thread
-/// that runs at a higher level, or a private folder of the results that is no longer the one made,
-/// `private` saying that every folder granted is on a drive with access lists. Where the threads
-/// cannot be listed, their level stays unknown and the folders unconfirmed with it: the token is
-/// what MnemoCode's threads run with, as none impersonates another, so the command goes on and the
-/// report says so (AUD-017-SEC003).
-fn windows_refusal(isolation: &Isolation, private: bool) -> Option<String> {
+/// that runs at a higher level, or a folder of the results that is no longer the one made. Where
+/// the threads cannot be listed, their level stays unknown: the token is what MnemoCode's threads
+/// run with, as none impersonates another, so the command goes on and the report says so
+/// (AUD-017-SEC003). A drive without access lists is told with its folder (prepared::not_private).
+fn windows_refusal(isolation: &Isolation) -> Option<String> {
     use spc::Protection as P;
-    match isolation.outcome(P::LowIntegrity) {
-        Outcome::Unknown => None,
-        Outcome::Confirmed if !private => None,
-        Outcome::Confirmed => (isolation.outcome(P::FolderWrites) != Outcome::Confirmed)
-            .then(|| isolation_refusal(&[P::FolderWrites], isolation)),
-        _ => Some(isolation_refusal(&[P::LowIntegrity], isolation)),
-    }
+    let low = isolation.outcome(P::LowIntegrity);
+    let missing = if !matches!(low, Outcome::Confirmed | Outcome::Unknown) {
+        P::LowIntegrity
+    } else if isolation.outcome(P::FolderWrites) == Outcome::Refused {
+        P::FolderWrites
+    } else {
+        return None;
+    };
+    Some(isolation_refusal(&[missing], isolation))
 }
 
 /// Why the secret is refused when the isolation could not confirm `missing`: what that leaves open,
@@ -721,7 +714,7 @@ mod tests {
         assert_eq!(own_required(false).contains(&low), cfg!(windows));
         assert!(!required(false).contains(&low));
         // An empty report reads every outcome as not offered.
-        let refused = windows_refusal(&Isolation::default(), false);
+        let refused = windows_refusal(&Isolation::default());
         assert!(refused.is_some_and(|text| text.contains("low integrity")));
     }
 
