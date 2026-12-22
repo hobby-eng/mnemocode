@@ -210,6 +210,9 @@ impl Protection {
         }
         // Read from /proc and /sys, which the isolation may refuse.
         super::swap::read_before_isolation();
+        if spc::swap_forbidden() {
+            self.hold("no swap");
+        }
         // Before the isolation, which refuses the program that holds it on Linux.
         self.keep_awake();
         let required = own_required(!folders.is_empty());

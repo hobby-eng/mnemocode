@@ -6,6 +6,7 @@
 
 - On Windows a second Ctrl+C ends a command whose working process has stopped answering; the terminal comes back and what was made for the results is removed, or named where it stays.
 - On Windows the program warns of a page file that is not encrypted. It cannot see BitLocker, so most computers get the warning; [Unencrypted swap](README.md#unencrypted-swap) says what to do. On macOS it warns where the system reports its swap unencrypted.
+- On Linux, where swap is not encrypted, the menu and every command that reads a secret start again without swap, so none of their memory reaches it; where that cannot be done they warn as before. [Unencrypted swap](README.md#unencrypted-swap)
 - A file or folder made for the results is open to your account only on Windows too, also a file you name on the command line. On macOS a folder whose access list would let others in is refused.
 - The hidden copies a stopped save can leave are now named `.staging-` and 16 letters and digits.
 - The menu no longer misses a request to end the program, such as TERM or a closed window, that comes right after a Ctrl+C.

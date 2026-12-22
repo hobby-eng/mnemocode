@@ -225,6 +225,11 @@ pub fn main() -> ExitCode {
     if os::serve_as_worker(worker_main) {
         return ExitCode::SUCCESS;
     }
+    // Before anything is held, as the process is replaced; for the menu too, whose commands stay in
+    // the scope it is started in.
+    if may_read_secret() {
+        os::leave_swap();
+    }
     // It installs the signal handlers too, and refuses every secret where one is not taken.
     let mut protection = Protection::start();
     terminal::init(Environment::read());
@@ -330,6 +335,12 @@ fn arguments() -> Result<Vec<String>, String> {
             })
         })
         .collect()
+}
+
+/// Whether this process is the menu or a command that reads a secret; arguments that are no text
+/// are refused before any command runs.
+fn may_read_secret() -> bool {
+    arguments().is_ok_and(|argv| argv.is_empty() || reads_secret(&argv))
 }
 
 /// Whether `argv` runs a command that reads a secret, not its help.
