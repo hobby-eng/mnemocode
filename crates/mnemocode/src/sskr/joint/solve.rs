@@ -4,15 +4,16 @@
 //! whose open bits the 32-bit digest decides.
 
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use hmac::{Hmac, KeyInit, Mac};
+use reed_solomon_core::{Code, CodeError, Field, Sources};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
 use super::super::gf2::{
     Bits, PivotBasis, Solved, bit_fields, combination, linearize, solve, unit_vectors,
 };
-use super::super::gf256::{DIGEST_X, SECRET_X, lagrange_coefficients, multiply};
 use super::super::repair::reading::ReadingSpace;
 use super::super::restore::{MarkedElement, RestoreError, SetShare, restore_complete};
 use super::super::set::MIN_DIGEST_THRESHOLD;
@@ -25,6 +26,10 @@ use crate::secret::SecretBytes;
 
 /// The digest bits that bc-shamir compares.
 pub(crate) const DIGEST_BITS: usize = 32;
+/// The x at which bc-shamir keeps the secret.
+const SECRET_X: u16 = 255;
+/// The x at which bc-shamir keeps the digest share.
+const DIGEST_X: u16 = 254;
 const DIGEST_BYTES: usize = DIGEST_BITS / 8;
 /// Unsettled bits of the thresholds and member numbers, which [`MAX_BRANCHES`] follows from.
 const MAX_LABEL_BITS: usize = 12;
@@ -121,6 +126,43 @@ fn labels_of(payloads: &[SecretBytes]) -> Bits {
     bit_fields(&fields)
 }
 
+/// The field of bc-shamir's shares, GF(2^8) with the polynomial of AES: a share is one polynomial
+/// a byte at its member number.
+static SHARE_FIELD: LazyLock<Field> = LazyLock::new(|| {
+    #[expect(
+        clippy::expect_used,
+        reason = "0x11B is an irreducible polynomial of degree 8"
+    )]
+    Field::binary(8, Some(0x11B)).expect("the field of AES")
+});
+
+/// Gives `read` the shares of `base` as reed-solomon-core's sources with their secret bytes, for
+/// the bytes of their polynomials at any other point; a point of a base share gives that share's.
+fn from_base<T>(
+    payloads: &[SecretBytes],
+    members: &[u8],
+    base: &[usize],
+    secret_bytes: usize,
+    read: impl FnOnce(&Sources<'_>, &[&[u8]]) -> Result<T, CodeError>,
+) -> T {
+    let points: Vec<u16> = base
+        .iter()
+        .map(|&share| u16::from(members[share]))
+        .collect();
+    let stripes: Vec<&[u8]> = base
+        .iter()
+        .map(|&share| &payloads[share][SHARE_METADATA_BYTES..SHARE_METADATA_BYTES + secret_bytes])
+        .collect();
+    let mut weights = vec![0; points.len()];
+    #[expect(
+        clippy::expect_used,
+        reason = "base_of picks distinct members, at most 16, and every payload has the bytes read"
+    )]
+    Code::new(*SHARE_FIELD, points.len())
+        .and_then(|code| read(&code.sources(&points, &mut weights)?, &stripes))
+        .expect("distinct members of one length")
+}
+
 /// Every share beyond the base is a copy of a base share or lies on the base's polynomial.
 fn polynomial_residual(
     payloads: &[SecretBytes],
@@ -128,34 +170,21 @@ fn polynomial_residual(
     base: &[usize],
     secret_bytes: usize,
 ) -> Bits {
-    let xs: Vec<u8> = base.iter().map(|&share| members[share]).collect();
     // The secret's bytes on the way, at their full room and wiped once read (AUD-020-SEC001).
     let mut fields = Vec::with_capacity(payloads.len().saturating_sub(base.len()) * secret_bytes);
-    for (share, payload) in payloads.iter().enumerate() {
-        if base.contains(&share) {
-            continue;
-        }
-        let copy_of = base
-            .iter()
-            .copied()
-            .find(|&other| members[other] == members[share]);
-        let lambdas = match copy_of {
-            Some(_) => Vec::new(),
-            None => lagrange_coefficients(&xs, members[share]),
-        };
-        for k in SHARE_METADATA_BYTES..SHARE_METADATA_BYTES + secret_bytes {
-            let mut value = payload[k];
-            match copy_of {
-                Some(other) => value ^= payloads[other][k],
-                None => {
-                    for (i, &other) in base.iter().enumerate() {
-                        value ^= multiply(lambdas[i], payloads[other][k]);
-                    }
-                }
+    let mut expected = SecretBytes::zeroed("a share's bytes", secret_bytes);
+    from_base(payloads, members, base, secret_bytes, |sources, stripes| {
+        for (share, payload) in payloads.iter().enumerate() {
+            if base.contains(&share) {
+                continue;
             }
-            fields.push((u64::from(value), 8));
+            sources.build(u16::from(members[share]), stripes, &mut expected)?;
+            for (made, held) in expected.iter().zip(&payload[SHARE_METADATA_BYTES..]) {
+                fields.push((u64::from(made ^ held), 8));
+            }
         }
-    }
+        Ok(())
+    });
     let residual = bit_fields(&fields);
     fields.iter_mut().for_each(|(value, _)| value.zeroize());
     residual
@@ -168,17 +197,12 @@ fn secret_and_digest(
     base: &[usize],
     secret_bytes: usize,
 ) -> SecretBytes {
-    let xs: Vec<u8> = base.iter().map(|&share| members[share]).collect();
-    let to_secret = lagrange_coefficients(&xs, SECRET_X);
-    let to_digest = lagrange_coefficients(&xs, DIGEST_X);
     let mut out = SecretBytes::zeroed("a secret and its digest", 2 * secret_bytes);
-    for k in 0..secret_bytes {
-        for (i, &share) in base.iter().enumerate() {
-            let y = payloads[share][SHARE_METADATA_BYTES + k];
-            out[k] ^= multiply(to_secret[i], y);
-            out[secret_bytes + k] ^= multiply(to_digest[i], y);
-        }
-    }
+    let (secret, digest) = out.split_at_mut(secret_bytes);
+    from_base(payloads, members, base, secret_bytes, |sources, stripes| {
+        sources.build(SECRET_X, stripes, secret)?;
+        sources.build(DIGEST_X, stripes, digest)
+    });
     out
 }
 
@@ -300,7 +324,8 @@ fn split_by_digest(
 }
 
 /// The work a [`LabelWalk`] may still do for the choices of thresholds and member numbers: payload
-/// evaluations, about a microsecond each.
+/// evaluations, some 20 microseconds each, as reed-solomon-core 0.5.0 clears its stack after every
+/// one.
 #[derive(Debug)]
 pub(crate) struct WorkBudget {
     /// The evaluations still allowed.

@@ -9,7 +9,6 @@ pub mod engine;
 pub mod export;
 pub mod forms;
 pub(crate) mod gf2;
-pub(crate) mod gf256;
 pub mod joint;
 pub mod keeping;
 pub mod marks;
