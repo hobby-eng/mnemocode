@@ -4,7 +4,7 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -355,13 +355,15 @@ pub(crate) fn kill(signal: &str, process: &str) {
     assert!(sent.success(), "{signal}");
 }
 
-/// Whether the process `process` is there: running, or ended and not yet waited for.
+/// Whether the process `process` runs: one that ended does not, also while its number stays taken
+/// until its parent, or the system in the place of a parent that is gone, waits for it.
 pub(crate) fn alive(process: &str) -> bool {
-    Command::new("kill")
-        .args(["-0", process])
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    let listed = Command::new("ps")
+        .args(["-o", "stat=", "-p", process])
+        .output()
+        .expect("ps runs");
+    let state = String::from_utf8_lossy(&listed.stdout);
+    !matches!(state.trim().chars().next(), None | Some('Z'))
 }
 
 /// Waits until the process `process` is gone.
