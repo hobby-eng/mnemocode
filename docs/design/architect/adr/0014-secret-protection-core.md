@@ -25,7 +25,10 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   protection the system can give (`require_process_wide` on Linux) and
   `open_channels().only(expected)`. Anything missing stops the command before the secret, with a
   message that names the cause: a tracer, a sandbox or container, a copy without the hardened
-  runtime on macOS.
+  runtime on macOS. Windows opens objects of its own in every process, so there
+  the check is against a list taken at the start (`only_since`): after the handlers of the signals,
+  which load user32 and with it the themes, and anew once a worker started, before which the
+  first list is checked.
 - **MnemoCode's own steps:** the console: its private screen, its questions and their editing. The
   keys come through that crate's `HiddenInput`, which a signal handler restores, on Unix since
   2026-12-01 and since 2026-12-22 on Windows too, in the parent, which holds them for its worker. On

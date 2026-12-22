@@ -76,6 +76,7 @@ enum Served {
 
 /// Starts the worker and answers its calls until it ends.
 pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
+    protection.before_worker();
     let worker = match Worker::start(protect::options(), &required()) {
         Ok(worker) => worker,
         Err(error) => return WorkerEnd::NotStarted(not_started(&error)),

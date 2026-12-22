@@ -18,6 +18,17 @@ use common::{SHARES, folder};
 /// cases compare: a release build compares the answer in two halves of 16 bytes, kept apart.
 const ENGINE_ANSWER: &[u8] = b"7daa851251002874";
 
+/// It has no worker there, and its isolation holds in its own process. On Linux and macOS
+/// tests/protections.rs runs it.
+#[cfg(windows)]
+#[test]
+fn the_self_test_ends_well_with_its_isolation() {
+    let output = common::run(&folder("self-test"), &["self-test"]);
+    let written = String::from_utf8_lossy(&output.stdout);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{written}\n{errors}");
+}
+
 #[test]
 fn a_changed_answer_of_the_share_engine_stops_a_share_command_before_it_reads_a_share() {
     let folder = folder("changed-engine-answer");
