@@ -120,6 +120,8 @@ wasm-bindgen = "=0.2.130"
 # Tests only: the recorded TS answers are JSON (vectors/ts-0.1.0/).
 serde_json = "=1.0.157"
 portable-pty = "=0.9.0"
+# Linux: a thread under the rules of an older kernel, as secret-protection-core's own tests make it.
+landlock = "=0.4.8"
 
 # RUST-12, as mhfe.
 [profile.release]

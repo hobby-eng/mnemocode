@@ -14,11 +14,11 @@ use secret_protection_core::{
 use zeroize::Zeroizing;
 
 use super::super::console;
-use super::super::files::{self, FileError};
+use super::super::files::{self, FileError, Filling};
 use super::super::prepared::{self, Left};
 use super::super::protect::{self, Needs, Protection, View};
 use super::super::{screen, signals};
-use super::calls::{self, EXIT, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
+use super::calls::{self, EXIT, FOLDER_FILE, FOLDER_FOLDER, FOLDER_WRITTEN, PUBLISH_FOLDER, Start};
 use super::wire::{In, Out, malformed};
 
 /// The largest call the parent takes from its worker: the largest file it saves, with room.
@@ -88,7 +88,7 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
         // One private screen where both streams reach the same terminal, else one each.
         screen: Shown::new(console::output_on_screen()),
     };
-    let ended = relay.serve(Out::default().put(start), false);
+    let ended = relay.serve(Out::default().put(start), None);
     // The terminal as it was, where a worker that stopped left its keys hidden.
     relay.keys = None;
     relay.give_back_screen();
@@ -122,11 +122,15 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
 }
 
 impl Relay<'_> {
-    /// Sends `answer` and answers the calls that follow, until the worker exits, or, `in_folder`,
-    /// until it ends the writing of a folder. A first Ctrl+C is the worker's to act on, which asks
-    /// for it between two steps of its work; a second one ends the wait, and the worker with it,
-    /// with `Interrupted` (AUD-011-API002).
-    fn serve(&mut self, mut answer: Out, in_folder: bool) -> io::Result<Served> {
+    /// Sends `answer` and answers the calls that follow, until the worker exits, or, where it fills
+    /// `folders`, until it ends the writing of the first of them. A first Ctrl+C is the worker's to
+    /// act on, which asks for it between two steps of its work; a second one ends the wait, and the
+    /// worker with it, with `Interrupted` (AUD-011-API002).
+    fn serve(
+        &mut self,
+        mut answer: Out,
+        mut folders: Option<&mut Vec<Filling<'_>>>,
+    ) -> io::Result<Served> {
         loop {
             // Ended by a second signal alone.
             let never = AtomicBool::new(false);
@@ -139,21 +143,33 @@ impl Relay<'_> {
             };
             let mut input = In::new(call.as_bytes());
             let tag: u8 = input.get()?;
-            answer = match tag {
-                EXIT if !in_folder => {
+            answer = match (tag, folders.as_deref_mut()) {
+                (EXIT, None) => {
                     let status = input.get()?;
                     input.end()?;
                     return Ok(Served::Exit(status));
                 }
-                FOLDER_WRITTEN if in_folder => {
+                (FOLDER_WRITTEN, Some(_)) => {
                     let written = input.get()?;
                     input.end()?;
                     return Ok(Served::Written(written));
                 }
+                (FOLDER_FILE, Some(folders)) => {
+                    let (number, name, bytes): (usize, String, Vec<u8>) = input.get()?;
+                    input.end()?;
+                    Out::default().put(&file_in(folders, number, &name, &bytes))
+                }
+                (FOLDER_FOLDER, Some(folders)) => {
+                    let (number, name): (usize, String) = input.get()?;
+                    input.end()?;
+                    Out::default().put(&folder_in(folders, number, &name))
+                }
                 // A folder is published whole: none begins inside another.
-                PUBLISH_FOLDER if !in_folder => self.publish_folder(&mut input)?,
-                EXIT | FOLDER_WRITTEN | PUBLISH_FOLDER => return Err(malformed()),
-                tag => calls::run(tag, &mut input, self)?,
+                (PUBLISH_FOLDER, None) => self.publish_folder(&mut input)?,
+                (EXIT | FOLDER_WRITTEN | FOLDER_FILE | FOLDER_FOLDER | PUBLISH_FOLDER, _) => {
+                    return Err(malformed());
+                }
+                (tag, _) => calls::run(tag, &mut input, self)?,
             };
             // A terminal that took part of a write and refused the rest is given back as it is,
             // by the common path, and the worker is stopped (`Shown`).
@@ -165,23 +181,21 @@ impl Relay<'_> {
         }
     }
 
-    /// Publishes the new folder the worker names: it answers with the folder to fill, takes the
-    /// calls that fill it, and answers their end with the publication's result; a folder that
-    /// cannot be begun is answered with its failure at once.
+    /// Publishes the new folder the worker names: it takes the calls that fill it, and answers
+    /// their end with the publication's result; a folder that cannot be begun is answered with its
+    /// failure at once.
     fn publish_folder(&mut self, input: &mut In<'_>) -> io::Result<Out> {
-        let (target, prefix, taken): (PathBuf, String, String) = input.get()?;
+        let (target, taken): (PathBuf, String) = input.get()?;
         input.end()?;
-        // The staging folder is made beside the target, named from the prefix: one plain name.
-        if !self.may_fill(&target) || !plain_name(&prefix) {
-            let refused: Result<PathBuf, FileError> = Err(FileError::System(refused()));
+        if !self.may_fill(&target) {
+            let refused: Result<(), FileError> = Err(FileError::System(refused()));
             return Ok(Out::default().put(&refused));
         }
-        let mut begun = false;
         let mut broken = None;
-        let published = files::publish_new_folder(&target, &prefix, &taken, |staging| {
-            begun = true;
-            let to_fill: Result<PathBuf, FileError> = Ok(staging.to_path_buf());
-            match self.serve(Out::default().put(&to_fill), true) {
+        let published = files::publish_new_folder(&target, &taken, |folder| {
+            let begun: Result<(), FileError> = Ok(());
+            let mut folders = vec![folder.again()];
+            match self.serve(Out::default().put(&begun), Some(&mut folders)) {
                 Ok(Served::Written(written)) => written,
                 Ok(Served::Exit(_)) => Err(FileError::System(malformed())),
                 Err(error) => {
@@ -195,11 +209,7 @@ impl Relay<'_> {
         if let Some(error) = broken {
             return Err(error);
         }
-        if begun {
-            return Ok(Out::default().put(&published));
-        }
-        let not_begun: Result<PathBuf, FileError> = published.map(|()| PathBuf::new());
-        Ok(Out::default().put(&not_begun))
+        Ok(Out::default().put(&published))
     }
 
     /// Hides the terminal's keys for the worker, as [`console::KeySession::open`]; refused while they
@@ -294,6 +304,34 @@ impl Relay<'_> {
         self.protection.rule_writes(folders);
         self.view()
     }
+}
+
+/// The new file `name` with `bytes` in the folder `number` of those the worker fills, of a kind it
+/// may make.
+fn file_in(
+    folders: &[Filling<'_>],
+    number: usize,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), FileError> {
+    if !file_kind(Path::new(name)) {
+        return Err(FileError::System(refused_kind()));
+    }
+    let folder = folders.get(number).ok_or_else(refused)?;
+    folder.file(name, bytes)
+}
+
+/// The new folder `name` in the folder `number` of those the worker fills, counted with what is
+/// made for the results (AUD-020-SEC005); its own number.
+fn folder_in(
+    folders: &mut Vec<Filling<'_>>,
+    number: usize,
+    name: &str,
+) -> Result<usize, FileError> {
+    let folder = folders.get(number).ok_or_else(refused)?;
+    let made = prepared::make_above(&[Path::new(name)], || Ok(vec![folder.folder(name)?]))?;
+    folders.extend(made);
+    Ok(folders.len() - 1)
 }
 
 /// [`Relay::may_make`] where the isolation was `entered` or not.
@@ -609,10 +647,8 @@ mod tests {
     }
 
     #[test]
-    fn a_staging_prefix_and_a_task_name_are_one_plain_name() {
-        for name in [".mnemocode-images-", "design-files"] {
-            assert!(plain_name(name), "{name}");
-        }
+    fn a_task_name_is_one_plain_name() {
+        assert!(plain_name("design-files"));
         for name in ["", ".", "..", "a/b", r"a\b", "/abs", "C:x", "../up"] {
             assert!(!plain_name(name), "{name}");
         }

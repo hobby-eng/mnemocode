@@ -13,7 +13,7 @@ mod worker;
 
 pub(crate) use calls::remote as parent;
 pub(crate) use host::WorkerEnd;
-pub(crate) use worker::publish_folder;
+pub(crate) use worker::{file_in_folder, folder_in_folder, publish_folder};
 
 use super::env::{self, Environment};
 use super::protect::Protection;

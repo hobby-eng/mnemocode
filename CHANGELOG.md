@@ -5,8 +5,9 @@
 ### Protection
 
 - On Windows a second Ctrl+C ends a command whose working process has stopped answering; the terminal comes back and what was made for the results is removed, or named where it stays.
-- On Windows a folder made for the results, and what is saved in it, is open to your account only.
 - On Windows the program warns of a page file that is not encrypted. It cannot see BitLocker, so most computers get the warning; [Unencrypted swap](README.md#unencrypted-swap) says what to do. On macOS it warns where the system reports its swap unencrypted.
+- A file or folder made for the results is open to your account only on Windows too, also a file you name on the command line. On macOS a folder whose access list would let others in is refused.
+- The hidden copies a stopped save can leave are now named `.staging-` and 16 letters and digits.
 - The menu no longer misses a request to end the program, such as TERM or a closed window, that comes right after a Ctrl+C.
 - On Windows, too, every question reads its keys through secret-protection-core's hidden terminal reading.
 - On Windows the program writes to the console as Unicode text and no longer changes the console's code pages.
