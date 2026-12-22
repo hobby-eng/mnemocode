@@ -1,17 +1,30 @@
-//! Whether swap may write this program's memory to a disk unencrypted (`L-SWAP-CHECK`), as
-//! secret-protection-core reads /proc/swaps: an area is safe on dm-crypt, also below LVM or RAID,
-//! on zram without a backing device, or as a swap file on such a device. A table that cannot be
-//! read warns too: a warning too many is safe, a missing one is not. Where the process's control
-//! group lets it use no swap, swap takes none of its memory, but hibernation still writes all of
-//! it to such an area, so the warning speaks of hibernation instead.
+//! Whether swap may write this program's memory to a disk unencrypted, as secret-protection-core
+//! reads it: on Linux from /proc/swaps (`L-SWAP-CHECK`), where dm-crypt, also below LVM or RAID,
+//! and zram without a backing device are safe; on macOS from what it reports of its swap
+//! (`M-SWAP`); on Windows from the setting that encrypts the page file (`W-PAGEFILE`). What cannot
+//! be read warns too: a warning too many is safe, a missing one is not. Where a Linux control group
+//! lets the process use no swap, the warning speaks of hibernation, which still writes all of it.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use secret_protection_core::{SwapError, displayable, swap_forbidden, unencrypted_swap};
+use secret_protection_core::{SwapError, displayable_os, swap_forbidden, unencrypted_swap};
 
-/// The start of the warning, for areas that are not encrypted or not known to be.
-const SWAP_RISK: &str = "Swap may write this memory to the disk unencrypted";
+/// The start of the warning, for areas that are not encrypted or not known to be. Windows is asked
+/// for its own setting only, so BitLocker, which encrypts the page file with its drive, is named.
+const SWAP_RISK: &str = if cfg!(windows) {
+    "The page file may keep this memory on the disk unencrypted, unless BitLocker encrypts the drive"
+} else {
+    "Swap may write this memory to the disk unencrypted"
+};
+/// Why the warning comes where nothing could be read.
+const UNREADABLE: &str = if cfg!(windows) {
+    "MnemoCode cannot read the setting that encrypts it"
+} else if cfg!(target_os = "macos") {
+    "MnemoCode cannot read what macOS says of its swap"
+} else {
+    "MnemoCode cannot read /proc/swaps to tell"
+};
 /// The start of the warning where the process may not use swap.
 const HIBERNATION_RISK: &str = "Hibernation may write this memory to the disk unencrypted";
 
@@ -27,8 +40,8 @@ pub(crate) fn unprotected_swap() -> Option<String> {
     READ.get_or_init(read).clone()
 }
 
-/// Reads the swap areas and the control group now, as secret-protection-core asks: from /proc
-/// and /sys, which the isolation may refuse (os/protect.rs calls this before entering it).
+/// Reads the swap areas and the control group now, as secret-protection-core asks: the isolation
+/// may refuse what they are read from (os/protect.rs calls this before entering it).
 pub(super) fn read_before_isolation() {
     let _read = READ.get_or_init(read);
 }
@@ -47,12 +60,12 @@ fn warning(found: Result<Vec<PathBuf>, SwapError>, forbidden: bool) -> Option<St
     };
     match found {
         Err(SwapError::Unsupported) => None,
-        Err(_) => Some(format!("{risk}: MnemoCode cannot read /proc/swaps to tell")),
+        Err(_) => Some(format!("{risk}: {UNREADABLE}")),
         Ok(risky) if risky.is_empty() => None,
         Ok(risky) => {
             let names: Vec<String> = risky
                 .iter()
-                .map(|area| displayable(&area.to_string_lossy()).into_owned())
+                .map(|area| displayable_os(area.as_os_str()).into_owned())
                 .collect();
             Some(format!("{risk}: {}", names.join(", ")))
         }
@@ -73,9 +86,7 @@ mod tests {
     fn an_unreadable_table_warns() {
         assert_eq!(
             warning(Err(SwapError::Unreadable), false).as_deref(),
-            Some(
-                "Swap may write this memory to the disk unencrypted: MnemoCode cannot read /proc/swaps to tell"
-            )
+            Some(format!("{SWAP_RISK}: {UNREADABLE}").as_str())
         );
     }
 
@@ -87,9 +98,7 @@ mod tests {
         ];
         assert_eq!(
             warning(Ok(areas), false).as_deref(),
-            Some(
-                "Swap may write this memory to the disk unencrypted: /swapfile, /dev/sda3\\u{1b}[2J"
-            )
+            Some(format!("{SWAP_RISK}: /swapfile, /dev/sda3\\u{{1b}}[2J").as_str())
         );
     }
 

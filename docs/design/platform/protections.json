@@ -292,7 +292,7 @@
       "readBack": "mlock returns 0.",
       "onRefusal": "warn once, go on",
       "verdict": "optional",
-      "reason": "macOS always encrypts swap (M-SWAP), so nothing nameable leaks without it; kept because it is the Linux code.",
+      "reason": "macOS encrypts swap (M-SWAP), so nothing nameable leaks without it; kept because it is the Linux code.",
       "sources": [
         "https://support.apple.com/guide/mac-help/mh11852/mac",
         "mhfe/src/engine/ffi.rs:321-327"
@@ -301,7 +301,7 @@
     {
       "id": "W-VIRTUALLOCK",
       "platform": "windows",
-      "threat": "A secret's page in the page file, which Windows encrypts only under BitLocker or EncryptPagingFile, neither readable without an administrator.",
+      "threat": "A secret's page in the page file, which Windows encrypts only under BitLocker, whose state takes an administrator to read, or EncryptPagingFile (W-PAGEFILE).",
       "mechanism": "As L-MLOCK, with VirtualLock: every secret owner has pages of its own from secret-protection-core, locked before it is filled; an owner Windows does not lock is recorded (ADR 0003). Each buffer raises the minimum and maximum working set by its whole pages (SetProcessWorkingSetSizeEx) and gives them back on drop, since a process can lock only its minimum working set (default 50 pages) less an overhead.",
       "privileges": "SE_INC_WORKING_SET_NAME to raise the working set, which all users generally have",
       "readBack": "VirtualLock returns nonzero (locked pages are guaranteed out of the page file); the startup check as on Linux.",
@@ -401,24 +401,24 @@
       "id": "M-SWAP",
       "platform": "macos",
       "threat": "Unencrypted swap.",
-      "mechanism": "A swap check.",
-      "privileges": "-",
-      "readBack": "-",
-      "onRefusal": "-",
-      "verdict": "rejected",
-      "reason": "macOS always encrypts what it pages out (secure virtual memory); the report says so without a check.",
+      "mechanism": "vm.swapusage read before the isolation: swap reported unencrypted is named by its files' prefix (secret-protection-core's unencrypted_swap).",
+      "privileges": "none",
+      "readBack": "The reading; one that fails gives 'cannot tell'.",
+      "onRefusal": "warn, go on",
+      "verdict": "required",
+      "reason": "macOS has encrypted what it pages out since OS X 10.7, so the check is silent on every Mac in use; it costs one reading and tells a system that says otherwise.",
       "sources": ["https://support.apple.com/guide/mac-help/mh11852/mac"]
     },
     {
       "id": "W-PAGEFILE",
       "platform": "windows",
-      "threat": "An unencrypted page file or hibernation file.",
-      "mechanism": "Detecting BitLocker on the system volume or EncryptPagingFile.",
-      "privileges": "administrator",
-      "readBack": "-",
-      "onRefusal": "-",
-      "verdict": "rejected",
-      "reason": "Both readings need an administrator; a partial answer would mislead. The report says Windows cannot tell and advises BitLocker.",
+      "threat": "An unencrypted page file.",
+      "mechanism": "The page files in use and the setting that encrypts them (NtfsEncryptPagingFile, also from Group Policy) read from the registry before the isolation (secret-protection-core's unencrypted_swap).",
+      "privileges": "none",
+      "readBack": "The reading; one that fails gives 'cannot tell', and a setting changed since the start counts as off, as it takes effect at the next one.",
+      "onRefusal": "warn, go on",
+      "verdict": "required",
+      "reason": "The setting needs no administrator to read, unlike BitLocker's state, so the warning says 'unless BitLocker encrypts the drive'. hiberfil.sys is not read.",
       "sources": [
         "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior",
         "https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume"
@@ -433,7 +433,7 @@
       "readBack": "-",
       "onRefusal": "-",
       "verdict": "rejected",
-      "reason": "They stop idle sleep only, not a closed lid or a power button; logind is reached over a D-Bus socket, which seccomp refuses. Linux's image device is covered by L-SWAP-CHECK; on Windows the hibernation file falls under W-PAGEFILE's report.",
+      "reason": "They stop idle sleep only, not a closed lid or a power button; logind is reached over a D-Bus socket, which seccomp refuses. Linux's image device is covered by L-SWAP-CHECK; Windows's hibernation file is not checked (SECURITY.md).",
       "sources": [
         "https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate",
         "https://www.freedesktop.org/wiki/Software/systemd/inhibit/"

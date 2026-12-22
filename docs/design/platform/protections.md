@@ -136,10 +136,12 @@ or orders the start otherwise, this section holds:
 | macOS     | `M-CORE-LIMIT` setrlimit(RLIMIT_CORE, 0)                                                                                                                                                       | getrlimit · refuse secrets                                 |
 | macOS     | `M-DENY-ATTACH` ptrace(PT_DENY_ATTACH)                                                                                                                                                         | none exists; a traced process exits · report "requested"   |
 | macOS     | `M-SEATBELT-NETWORK` sandbox_init `(deny network*)`                                                                                                                                            | probe: UDP connect refused · report                        |
+| macOS     | `M-SWAP` vm.swapusage: swap that macOS reports unencrypted                                                                                                                                     | the reading, "cannot tell" when unreadable · warn          |
 | Windows   | `W-WER-NOHEAP` WerSetFlags(NOHEAP); LocalDumps named, not read                                                                                                                                 | WerGetFlags · report                                       |
 | Windows   | `W-DLL-SEARCH` the GNU target's imports gated to KnownDLLs; SetDefaultDllDirectories                                                                                                           | release gate, call result · gate fails                     |
 | Windows   | `W-VIRTUALLOCK` secret-protection-core's pages, the working set raised by each buffer's pages, VirtualLock                                                                                     | call results · warn                                        |
 | Windows   | `W-JOB-MEMORY` job with ProcessMemoryLimit                                                                                                                                                     | IsProcessInJob, QueryInformationJobObject · refuse secrets |
+| Windows   | `W-PAGEFILE` the page files and the setting that encrypts them; BitLocker cannot be read                                                                                                       | the reading, "cannot tell" when unreadable · warn          |
 | All three | `N-MEMORY-PRECHECK`, `N-FRESH-PROCESS`, `N-NO-ECHO`, `N-PRIVATE-SCREEN`, `N-SIGNALS`, `N-NO-CLIPBOARD`, `N-NO-ARGV-ENV`, `N-PRIVATE-FILES`, `N-CLOUD-FOLDERS`, `N-NO-SECRET-CHILD`, `N-REPORT` | see the JSON                                               |
 | Browser   | `B-WIPE`, `B-CSP-OFFLINE`, `B-VAULT-FRAME`, `B-NO-STORAGE`, `B-EGRESS-TRIPWIRE`                                                                                                                | see below                                                  |
 
@@ -156,16 +158,16 @@ injection need same-user code), `W-MITIGATIONS` (AppInit needs an administrator,
 `L-LANDLOCK-NET` (inherited sockets come from the trusted parent), `M-SEATBELT-WRITES` (untested
 against terminal output), `B-WORKER`, `B-WASM-MAX-MEMORY`.
 
-Rejected: `L-CRASH-HANDLER`, `L-DONTDUMP-SECRETS` and `L-DONTDUMP-WORK` (no dump once
-dumpable reads 0), `M-REPORTCRASH` and `B-NO-MLOCK` (no API), `L-YAMA` (dumpable already covers it),
+Rejected: `L-CRASH-HANDLER`, `L-DONTDUMP-SECRETS` and `L-DONTDUMP-WORK` (no dump once dumpable reads
+0), `M-REPORTCRASH` and `B-NO-MLOCK` (no API), `L-YAMA` (dumpable already covers it),
 `L-SECCOMP-EXTRA`, `N-GUARD-PAGES`, `L-WIPEONFORK` and `L-INHERITED-FDS` (guard the program's own
 code or a trusted parent, CORE-54), `L-MLOCKALL` (fails past the lock limit), `L-RLIMIT-AS` (counts
-reservations), `M-MEMORY-LIMIT` (not enforced), `M-SWAP` (always encrypted), `W-PAGEFILE` (needs an
-administrator to tell), `N-SLEEP-INHIBIT` (idle sleep only), `L-SECCOMP-EXEC`, `M-SEATBELT-EXEC` and
-`W-JOB-NO-CHILDREN` (a child gains nothing the process lacks; owner, 2026-10-27), `L-NETNS` (no path left
-open by the socket filter on the release targets; owner, 2026-10-27), `W-MEMORY-READERS` (the owner keeps
-WRITE_DAC; PPL needs Microsoft signing), `W-NETWORK-SANDBOX` (AppContainer needs a broker, a profile
-and brokered files), `L-LANDLOCK-SCOPES`, `N-UMASK`, `B-COOP-COEP`.
+reservations), `M-MEMORY-LIMIT` (not enforced), `N-SLEEP-INHIBIT` (idle sleep only),
+`L-SECCOMP-EXEC`, `M-SEATBELT-EXEC` and `W-JOB-NO-CHILDREN` (a child gains nothing the process
+lacks; owner, 2026-10-27), `L-NETNS` (no path left open by the socket filter on the release targets;
+owner, 2026-10-27), `W-MEMORY-READERS` (the owner keeps WRITE_DAC; PPL needs Microsoft signing),
+`W-NETWORK-SANDBOX` (AppContainer needs a broker, a profile and brokered files),
+`L-LANDLOCK-SCOPES`, `N-UMASK`, `B-COOP-COEP`.
 
 ## What exists today
 

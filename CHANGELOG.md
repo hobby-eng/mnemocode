@@ -6,6 +6,7 @@
 
 - On Windows a second Ctrl+C ends a command whose working process has stopped answering; the terminal comes back and what was made for the results is removed, or named where it stays.
 - On Windows a folder made for the results, and what is saved in it, is open to your account only.
+- On Windows the program warns of a page file that is not encrypted. It cannot see BitLocker, so most computers get the warning; [Unencrypted swap](README.md#unencrypted-swap) says what to do. On macOS it warns where the system reports its swap unencrypted.
 - The menu no longer misses a request to end the program, such as TERM or a closed window, that comes right after a Ctrl+C.
 - The names of files and folders are shown byte for byte: a part that is not Unicode text is written as `\x{ff}`.
 
