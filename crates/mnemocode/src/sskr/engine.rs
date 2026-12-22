@@ -13,7 +13,7 @@ use zeroize::Zeroize;
 
 use crate::random::{Random, RandomError};
 use crate::refusal::Refusal;
-use crate::secret::{SecretBytes, scrub_stack};
+use crate::secret::{SecretBytes, with_scrubbed_stack};
 
 /// The bytes of a split's seed: as many as ChaCha20 takes.
 pub const SEED_BYTES: usize = 32;
@@ -126,13 +126,10 @@ pub(crate) fn split_seeded(
     groups: &[Group],
     seed: &[u8],
 ) -> Result<Vec<SecretBytes>, EngineError> {
-    let shares = split_unscrubbed(secret, group_threshold, groups, seed);
-    scrub_stack();
-    shares
+    with_scrubbed_stack(|| split_unscrubbed(secret, group_threshold, groups, seed))
 }
 
-/// The split itself, never inlined, so that the stack it leaves lies below its caller's scrub.
-#[inline(never)]
+/// The split itself, whose stack its caller scrubs.
 fn split_unscrubbed(
     secret: &[u8],
     group_threshold: usize,
@@ -172,12 +169,10 @@ fn split_unscrubbed(
 /// The secret that `shares` restore, in a locked buffer; refused for no share, and as the library
 /// refuses the shares.
 pub fn combine(shares: &[&[u8]]) -> Result<SecretBytes, EngineError> {
-    let secret = combine_unscrubbed(shares);
-    scrub_stack();
-    secret
+    with_scrubbed_stack(|| combine_unscrubbed(shares))
 }
 
-#[inline(never)]
+/// The restoring itself, whose stack its caller scrubs.
 fn combine_unscrubbed(shares: &[&[u8]]) -> Result<SecretBytes, EngineError> {
     if shares.is_empty() {
         return Err(EngineError::NoShares);

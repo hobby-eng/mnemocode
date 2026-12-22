@@ -1209,7 +1209,7 @@
       "crate": "mnemocode",
       "module": "sskr::engine",
       "status": "redesign",
-      "reason": "Owners wipe; the zeroing allocator wipes every freed block, wasm-bindgen's copies and reallocated string buffers included, so no glue rewrite; a secret entry takes its other arguments as numbers, booleans or JsValue converted in Rust (AUD-012-SEC001); the binding runs the stack scrub (secret::scrub_stack), sized from the deepest measured secret entry, after every secret call."
+      "reason": "Owners wipe; the zeroing allocator wipes every freed block, wasm-bindgen's copies and reallocated string buffers included, so no glue rewrite; a secret entry takes its other arguments as numbers, booleans or JsValue converted in Rust (AUD-012-SEC001); the binding runs every secret call under the stack scrub (secret::with_scrubbed_stack), sized from the deepest measured secret entry."
     },
     {
       "id": "CAP-SSKR-ENGINE-REPRODUCIBLE-BUILD",

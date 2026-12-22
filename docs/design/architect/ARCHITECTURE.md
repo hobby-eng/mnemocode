@@ -166,7 +166,7 @@ and the N-SIGNALS handler use), `terminal`, `args` (option table and help as dat
 the executable's `main`.
 
 `mnemocode-wasm`: `host` (secrets in and out, refusals, the `Random` adapter, the allocator's
-registration, `secret::scrub_stack` after each secret call), then one module per library part,
+registration, `secret::with_scrubbed_stack` around each secret call), then one module per library part,
 each behind its feature: `phrase` with `words`, `wallet`, `sskr`, `recovery`, `candidates`, `qr`,
 `cards`, `embroidery`, `files`. Each
 module exports its own `selfCheck` (mhfe's pattern, `mhfe/src/wasm_api.rs:20-24`). A refusal leaves
@@ -398,7 +398,9 @@ instance after a `WebAssembly.RuntimeError`. Large secret-bearing result aggrega
 heap owners across exported class returns and destruction: inactive enum payload and padding can
 carry earlier stack bytes even when the logical fields are only protected owners. `EncodedBackup`
 therefore boxes its `Encoding` inside the scrubbed work frame. A secret result leaves as one JS
-string on request; the binding calls `secret::scrub_stack` after each secret call (secret-protection-core's `clear_stack_bytes` on native systems; zeroize's `zeroize_stack` on WebAssembly, one array of zeros, where that crate's clearing would leave the bookkeeping of its own frames at its bottom)
+string on request; the binding runs each secret call in `secret::with_scrubbed_stack`
+(secret-protection-core's `with_cleared_stack_steps`, which works in WebAssembly since its 0.5.0;
+what the work takes and gives goes through the heap, as the clearing leaves its own frame uncleared)
 (CAP-SSKR-ENGINE-MEMORY-WIPE, generalised). Its size is one named constant set from the deepest
 stack measured over every secret entry, with the measurement and the margin written beside it, as TS
 did for the engine alone (16 KiB, more than five times the 2,936 bytes measured,
@@ -406,7 +408,7 @@ did for the engine alone (16 KiB, more than five times the 2,936 bytes measured,
 self-check, the known answers of each part's secret work on public data (the bip39 crate's seed,
 k256, scrypt, the QR reader, and with their increments the searches and card drawing), run in the
 test profile on a painted stack, and a row that leaves data as deep as the scrub reaches is
-refused. On 2026-12-07, with reed-solomon-core 0.4.0, the deepest row went 72,808 bytes down,
+refused. On 2026-12-22, with reed-solomon-core 0.5.0, the deepest row went 72,776 bytes down,
 against 256 KiB; with 0.3.0 the hidden QR reader went deepest, some 149 KiB, where that crate's
 clearing of 128 KiB below its own frame ended, its bookkeeping left at the bottom. Zeros are
 no data: the share engine scrubs by itself, so that its own depth does not show, and whatever it

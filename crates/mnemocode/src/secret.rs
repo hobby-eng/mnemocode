@@ -22,11 +22,15 @@ pub use storage::SecretVec;
 pub use pages::any_lock_refused;
 pub use secret_protection_core::{ZeroingAllocator, equal_bytes};
 
+use secret_protection_core::{
+    CLEARING_CUSHION_BYTES, STACK_END_MARGIN_BYTES, Step4K, with_cleared_stack_steps,
+};
+
 use crate::refusal::Refusal;
 
-/// The bytes of the stack that [`scrub_stack`] overwrites. The `wasm` gate measures every
+/// The bytes of the stack that [`with_scrubbed_stack`] overwrites. The `wasm` gate measures every
 /// self-check row on each build and refuses one that reaches this size (ARCHITECTURE.md §6): on
-/// 2026-12-07, with reed-solomon-core 0.4.0, the deepest went 72,808 bytes down; with 0.3.0 the
+/// 2026-12-22, with reed-solomon-core 0.5.0, the deepest went 72,776 bytes down; with 0.3.0 the
 /// hidden QR reader went some 149 KiB down, where its clearing of 128 KiB below its frame ended.
 pub const STACK_SCRUB_BYTES: usize = 256 * 1024;
 
@@ -429,18 +433,20 @@ pub fn redacted(f: &mut fmt::Formatter<'_>, label: &str) -> fmt::Result {
     write!(f, "[{label}: redacted]")
 }
 
-/// Overwrites [`STACK_SCRUB_BYTES`] of the stack below the caller, where the calls it made left
-/// copies that their owners never wiped (the bip39 crate's PBKDF2 pads, HMAC states and returned
-/// arrays), with secret-protection-core's `clear_stack_bytes`, which stops above the stack's end.
-/// Only what lies below the caller is reached: the work must run in a function that is never
-/// inlined into it, as the binding's `after_secret` runs it (ARCHITECTURE.md §6). On WebAssembly
-/// zeroize's `zeroize_stack` writes one array of zeros instead: that crate's clearing leaves the
-/// bookkeeping of its own frames at its bottom, which the `wasm` gate would find past the scrub.
-pub fn scrub_stack() {
-    #[cfg(not(target_arch = "wasm32"))]
-    secret_protection_core::clear_stack_bytes(STACK_SCRUB_BYTES);
-    #[cfg(target_arch = "wasm32")]
-    zeroize::zeroize_stack::<STACK_SCRUB_BYTES>();
+/// Runs `work` in a frame of its own, then overwrites [`STACK_SCRUB_BYTES`] of the stack below the
+/// caller, where the calls `work` made left copies that their owners never wiped (the bip39
+/// crate's PBKDF2 pads, HMAC states and returned arrays), with secret-protection-core's
+/// `with_cleared_stack_steps`, which stops above the stack's end. `T` must not hold a secret by
+/// value: a secret result is an owner that keeps its bytes on the heap (ARCHITECTURE.md §6).
+pub fn with_scrubbed_stack<T>(work: impl FnOnce() -> T) -> T {
+    // Both ways through the heap: the clearing leaves its own frame as it is, where a copy of what
+    // the work takes and gives, with whatever its unused bytes picked up, would stay.
+    let work = Box::new(work);
+    *with_cleared_stack_steps::<Step4K, CLEARING_CUSHION_BYTES, _>(
+        STACK_SCRUB_BYTES,
+        STACK_END_MARGIN_BYTES,
+        || Box::new(work()),
+    )
 }
 
 #[cfg(test)]

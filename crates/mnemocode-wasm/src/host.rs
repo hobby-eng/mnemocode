@@ -6,7 +6,7 @@
 use std::fmt;
 
 use mnemocode::refusal::{Refusal, RefusalKind};
-use mnemocode::secret::scrub_stack;
+use mnemocode::secret::with_scrubbed_stack;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -66,17 +66,14 @@ pub fn refused(refusal: &impl Refusal) -> JsValue {
 }
 
 /// What `call` gives, with the stack below the entry scrubbed once it returns, since the libraries
-/// leave copies on the stack that no owner wipes. `call` runs in its own frame, never inlined, so
-/// its locals lie below the scrubbing frame (as zeroize's `zeroize_stack` requires). `T` must not
-/// hold a secret by value; a secret result is an owner that keeps its bytes on the heap.
+/// leave copies on the stack that no owner wipes. `T` must not hold a secret by value; a secret
+/// result is an owner that keeps its bytes on the heap.
 #[cfg_attr(feature = "browser-probe", track_caller)]
 pub fn after_secret<T>(call: impl FnOnce() -> T) -> T {
     // The probe's file lists each entry that reached here, for the gate's inventory.
     #[cfg(feature = "browser-probe")]
     reached(std::panic::Location::caller());
-    let result = run_apart(call);
-    scrub_stack();
-    result
+    with_scrubbed_stack(call)
 }
 
 /// The place of each call of `after_secret` that ran, once: the secret entries reached.
@@ -102,12 +99,6 @@ pub(crate) fn reached_sites() -> Vec<(&'static str, u32)> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
-}
-
-/// Runs `call` in a frame of its own.
-#[inline(never)]
-fn run_apart<T>(call: impl FnOnce() -> T) -> T {
-    call()
 }
 
 /// The browser's cryptographically secure randomness (`crypto.getRandomValues`, through
