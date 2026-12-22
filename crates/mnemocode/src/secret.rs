@@ -439,13 +439,10 @@ pub fn redacted(f: &mut fmt::Formatter<'_>, label: &str) -> fmt::Result {
 /// `with_cleared_stack_steps`, which stops above the stack's end. `T` must not hold a secret by
 /// value: a secret result is an owner that keeps its bytes on the heap (ARCHITECTURE.md §6).
 pub fn with_scrubbed_stack<T>(work: impl FnOnce() -> T) -> T {
-    // Both ways through the heap: the clearing leaves its own frame as it is, where a copy of what
-    // the work takes and gives, with whatever its unused bytes picked up, would stay.
-    let work = Box::new(work);
-    *with_cleared_stack_steps::<Step4K, CLEARING_CUSHION_BYTES, _>(
+    with_cleared_stack_steps::<Step4K, CLEARING_CUSHION_BYTES, _>(
         STACK_SCRUB_BYTES,
         STACK_END_MARGIN_BYTES,
-        || Box::new(work()),
+        work,
     )
 }
 

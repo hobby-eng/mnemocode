@@ -399,8 +399,8 @@ heap owners across exported class returns and destruction: inactive enum payload
 carry earlier stack bytes even when the logical fields are only protected owners. `EncodedBackup`
 therefore boxes its `Encoding` inside the scrubbed work frame. A secret result leaves as one JS
 string on request; the binding runs each secret call in `secret::with_scrubbed_stack`
-(secret-protection-core's `with_cleared_stack_steps`, which works in WebAssembly since its 0.5.0;
-what the work takes and gives goes through the heap, as the clearing leaves its own frame uncleared)
+(secret-protection-core's `with_cleared_stack_steps`, which works in WebAssembly since its 0.5.0 and
+passes what the work takes and gives through slots it wipes)
 (CAP-SSKR-ENGINE-MEMORY-WIPE, generalised). Its size is one named constant set from the deepest
 stack measured over every secret entry, with the measurement and the margin written beside it, as TS
 did for the engine alone (16 KiB, more than five times the 2,936 bytes measured,
