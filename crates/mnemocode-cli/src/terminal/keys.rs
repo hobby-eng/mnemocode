@@ -64,13 +64,13 @@ pub(crate) enum Interrupted {
     Failed(io::Error),
 }
 
-/// A session of keys on standard input, hidden where it is a terminal (`os::KeySession`): the keys
+/// A session of keys on standard input's terminal, hidden (`os::KeySession`): the keys
 /// read, those read but not yet used, and the bytes to read again first. Every byte is wiped once
 /// used and when the session ends.
 pub(crate) struct Keys {
     raw: Option<KeySession>,
-    /// Why a terminal on standard input could not be switched: every read fails with it, so that
-    /// no key is read with the terminal showing it.
+    /// Why standard input gives no keys, as a terminal that could not be switched: every read fails
+    /// with it, so that no key is read with the terminal showing it.
     refused: Option<(io::ErrorKind, String)>,
     /// Bytes from memory in place of the terminal: the fuzz target `keys` and the tests.
     #[cfg(any(test, fuzzing))]
@@ -84,7 +84,7 @@ pub(crate) struct Keys {
 }
 
 impl Keys {
-    /// The keys of standard input, hidden where it is a terminal, dropping what was typed ahead.
+    /// The keys of standard input's terminal, hidden, dropping what was typed ahead.
     pub(crate) fn open() -> Self {
         let (raw, refused) = match KeySession::open() {
             Some(Ok(session)) => (Some(session), None),
@@ -93,7 +93,11 @@ impl Keys {
                 debug_assert_ne!(error.kind(), io::ErrorKind::ResourceBusy, "keys read twice");
                 (None, Some((error.kind(), error.to_string())))
             }
-            None => (None, None),
+            // Every question asks for a terminal first (input.rs, assert_terminal).
+            None => {
+                let reason = "standard input is no terminal".to_owned();
+                (None, Some((io::ErrorKind::NotFound, reason)))
+            }
         };
         Self::reading(raw, refused)
     }
@@ -138,7 +142,7 @@ impl Keys {
         self.only_escape = true;
     }
 
-    /// Whether raw mode is on: standard input is a terminal.
+    /// Whether raw mode is on: standard input is a terminal that was switched.
     pub(crate) fn is_raw(&self) -> bool {
         self.raw.is_some()
     }
@@ -242,7 +246,7 @@ impl Keys {
         self.arrives_within(milliseconds)
     }
 
-    /// Reads into the chunk what the terminal, standard input or memory holds.
+    /// Reads into the chunk what the terminal or memory holds.
     fn read_chunk(&mut self) -> io::Result<usize> {
         #[cfg(any(test, fuzzing))]
         if let Some(memory) = &mut self.memory {
@@ -250,11 +254,12 @@ impl Keys {
         }
         match &mut self.raw {
             Some(session) => session.read(&mut self.chunk),
-            None => os::read_input(&mut self.chunk),
+            None => Err(io::ErrorKind::Unsupported.into()),
         }
     }
 
-    /// Whether the terminal, standard input or memory has a byte within `milliseconds`.
+    /// Whether the terminal or memory has a byte within `milliseconds`; without a session at once, as
+    /// the read then says why there is none.
     fn arrives_within(&mut self, milliseconds: u32) -> bool {
         #[cfg(any(test, fuzzing))]
         if let Some(memory) = &self.memory {
@@ -262,7 +267,7 @@ impl Keys {
         }
         match &mut self.raw {
             Some(session) => session.within(milliseconds),
-            None => os::input_within(milliseconds).unwrap_or(false),
+            None => true,
         }
     }
 

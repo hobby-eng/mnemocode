@@ -6,7 +6,7 @@
 #![allow(
     unsafe_code,
     reason = "close_inherited is unsafe: it closes descriptors that nothing may own yet (RUST-07: \
-              the CLI's os module only)"
+              the CLI's one unsafe call)"
 )]
 
 use secret_protection_core::{InheritedError, Keep, close_inherited};

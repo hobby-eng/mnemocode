@@ -1,20 +1,19 @@
-//! The standard streams, read here and written through secret-protection-core without std's static
+//! The standard streams, read and written through secret-protection-core without std's static
 //! buffers (never freed, so never wiped), the keys of a terminal, which its `HiddenInput` reads and
 //! which drops what was typed ahead, so that a key pressed before a question is never taken as its
 //! answer, and the terminal around a command that this program runs.
 
-#![allow(
-    unsafe_code,
-    reason = "the descriptors and the terminal's modes are reached through system calls that Rust \
-              offers only through unsafe foreign functions (RUST-07: the CLI's os module only)"
+#![expect(
+    clippy::disallowed_methods,
+    reason = "is_terminal asks std what a stream is; nothing passes through its buffers"
 )]
 
-use std::io;
+use std::io::{self, IsTerminal, Read};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use secret_protection_core::{
-    ControlSequences, CtrlC, HiddenEcho, HiddenInput, PrivateScreen, write_secret,
+    ControlSequences, CtrlC, HiddenEcho, HiddenInput, PrivateScreen, StandardInput, write_secret,
 };
 
 use super::signals;
@@ -40,205 +39,6 @@ pub(crate) fn write_error(text: &str) -> io::Result<()> {
     write_text(Stream::Error, text)
 }
 
-#[cfg(unix)]
-pub(super) mod system {
-    use super::{Stream, io};
-    use std::io::IsTerminal;
-    use std::os::fd::{BorrowedFd, RawFd};
-
-    /// The descriptor of `stream`.
-    const fn descriptor(stream: Stream) -> RawFd {
-        match stream {
-            Stream::Input => 0,
-            Stream::Output => 1,
-            Stream::Error => 2,
-        }
-    }
-
-    /// Whether `stream` is a terminal.
-    pub(crate) fn is_terminal(stream: Stream) -> bool {
-        // SAFETY: the standard descriptors stay open for the life of the process.
-        unsafe { BorrowedFd::borrow_raw(descriptor(stream)) }.is_terminal()
-    }
-
-    /// Reads what standard input has, up to `buffer`'s length; 0 at its end. A signal interrupts
-    /// the read (`ErrorKind::Interrupted`), which is not tried again: the caller looks at the signal
-    /// (ARCHITECTURE.md §5).
-    pub(crate) fn read_input(buffer: &mut [u8]) -> io::Result<usize> {
-        // SAFETY: read writes at most `buffer.len()` bytes into the slice, which lives for the call.
-        let read = unsafe { libc::read(0, buffer.as_mut_ptr().cast(), buffer.len()) };
-        usize::try_from(read).map_err(|_| io::Error::last_os_error())
-    }
-
-    /// Whether a read of standard input waits for input: not where it is set not to wait
-    /// (O_NONBLOCK), whose read fails at once, nor where its settings cannot be read.
-    pub(crate) fn input_waits() -> bool {
-        // SAFETY: fcntl with F_GETFL reads the flags of a descriptor and changes nothing.
-        let flags = unsafe { libc::fcntl(0, libc::F_GETFL) };
-        flags >= 0 && flags & libc::O_NONBLOCK == 0
-    }
-
-    /// Whether a byte arrives on standard input within `milliseconds`. select, not poll: macOS's
-    /// poll does not support terminals (mhfe, hidden_input.rs).
-    pub(crate) fn input_within(milliseconds: u32) -> io::Result<bool> {
-        // suseconds_t is i64 on Linux and i32 on macOS; the microseconds, below a million, fit both.
-        let micros = i32::try_from(milliseconds % 1000 * 1000).unwrap_or(0);
-        let tv_usec = libc::suseconds_t::from(micros);
-        // SAFETY: an fd_set and a timeval on the stack that select may change, for standard
-        // input only; all zero bytes are a valid fd_set.
-        let ready = unsafe {
-            let mut readable = std::mem::MaybeUninit::<libc::fd_set>::zeroed().assume_init();
-            libc::FD_ZERO(&raw mut readable);
-            libc::FD_SET(0, &raw mut readable);
-            let mut timeout = libc::timeval {
-                tv_sec: libc::time_t::from(milliseconds / 1000),
-                tv_usec,
-            };
-            libc::select(
-                1,
-                &raw mut readable,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                &raw mut timeout,
-            )
-        };
-        match ready {
-            -1 => {
-                // A signal ends the wait without a byte; the caller reads its flags.
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::Interrupted {
-                    Ok(false)
-                } else {
-                    Err(error)
-                }
-            }
-            count => Ok(count > 0),
-        }
-    }
-}
-
-#[cfg(windows)]
-pub(super) mod system {
-    use super::{Stream, io};
-    use std::io::IsTerminal;
-    use std::os::windows::io::BorrowedHandle;
-    use std::ptr;
-    use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::ReadFile;
-    use windows_sys::Win32::System::Console::{
-        GetStdHandle, ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE,
-        STD_OUTPUT_HANDLE,
-    };
-
-    fn handle(stream: Stream) -> HANDLE {
-        let which: STD_HANDLE = match stream {
-            Stream::Input => STD_INPUT_HANDLE,
-            Stream::Output => STD_OUTPUT_HANDLE,
-            Stream::Error => STD_ERROR_HANDLE,
-        };
-        // SAFETY: GetStdHandle takes a constant and returns the process's own handle.
-        unsafe { GetStdHandle(which) }
-    }
-
-    /// Whether `stream` is a console.
-    pub(crate) fn is_terminal(stream: Stream) -> bool {
-        let handle = handle(stream);
-        // SAFETY: a standard handle that GetStdHandle gives, neither null (none) nor
-        // INVALID_HANDLE_VALUE (its failure), stays open for the life of the process.
-        !handle.is_null()
-            && handle != INVALID_HANDLE_VALUE
-            && unsafe { BorrowedHandle::borrow_raw(handle) }.is_terminal()
-    }
-
-    /// Reads what standard input has as UTF-8, up to `buffer`'s length; 0 at its end. A console is
-    /// read in UTF-16 (ReadConsoleW) and converted, a surrogate pair always whole.
-    pub(crate) fn read_input(buffer: &mut [u8]) -> io::Result<usize> {
-        let input = handle(Stream::Input);
-        if !is_terminal(Stream::Input) {
-            let mut read = 0;
-            let length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
-            // SAFETY: ReadFile writes at most `length` bytes into the slice, which lives for the call.
-            if unsafe {
-                ReadFile(
-                    input,
-                    buffer.as_mut_ptr(),
-                    length,
-                    &mut read,
-                    ptr::null_mut(),
-                )
-            } == 0
-            {
-                let error = io::Error::last_os_error();
-                // The writer of a pipe closed it: the end of the input.
-                if error.raw_os_error() == i32::try_from(ERROR_BROKEN_PIPE).ok() {
-                    return Ok(0);
-                }
-                return Err(error);
-            }
-            return Ok(usize::try_from(read).unwrap_or(0));
-        }
-        // Each UTF-16 unit takes at most three bytes; one more unit completes a pair. The units
-        // are typed keys, wiped on every way out (RUST-13).
-        let mut units = zeroize::Zeroizing::new([0_u16; 64]);
-        let wanted = (buffer.len() / 3).clamp(2, units.len() - 1);
-        let mut read = 0;
-        // SAFETY: ReadConsoleW writes at most `wanted` units into the array, which lives for the
-        // call.
-        if unsafe {
-            ReadConsoleW(
-                input,
-                units.as_mut_ptr().cast(),
-                u32::try_from(wanted).unwrap_or(2),
-                &mut read,
-                ptr::null(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        let mut count = usize::try_from(read).unwrap_or(0);
-        if count > 0
-            && units
-                .get(count - 1)
-                .is_some_and(|unit| (0xD800..0xDC00).contains(unit))
-            && count < units.len()
-        {
-            let mut more = 0;
-            // SAFETY: one more unit, written into the array past the units read.
-            if unsafe {
-                ReadConsoleW(
-                    input,
-                    units.as_mut_ptr().add(count).cast(),
-                    1,
-                    &mut more,
-                    ptr::null(),
-                )
-            } != 0
-            {
-                count += usize::try_from(more).unwrap_or(0);
-            }
-        }
-        let mut written = 0;
-        for character in char::decode_utf16(units.iter().take(count).copied()) {
-            let character = character.unwrap_or(char::REPLACEMENT_CHARACTER);
-            let mut encoded = zeroize::Zeroizing::new([0; 4]);
-            let bytes = character.encode_utf8(&mut *encoded).as_bytes();
-            let Some(target) = buffer.get_mut(written..written + bytes.len()) else {
-                break;
-            };
-            target.copy_from_slice(bytes);
-            written += bytes.len();
-        }
-        Ok(written)
-    }
-
-    /// Whether standard input has something to read: a pipe or a file, whose read is waited for. A
-    /// console's keys are secret-protection-core's to look at ([`super::KeySession`]).
-    pub(crate) fn input_within(_milliseconds: u32) -> io::Result<bool> {
-        Ok(true)
-    }
-}
-
 // In a worker each of these asks the parent, which owns the console (relay.rs).
 use super::relay::{in_parent, parent, remote};
 
@@ -260,24 +60,45 @@ fn taken(read: &[u8], buffer: &mut [u8]) -> usize {
     length
 }
 
-/// Reads what standard input has, up to `buffer`'s length; 0 at its end.
+/// Standard input as secret-protection-core reads it, with no buffer; opened at the first read.
+static INPUT: Mutex<Option<StandardInput>> = Mutex::new(None);
+
+/// What standard input is read through, a descriptor of its own, for the check of what is open.
+pub(super) fn input_channel() -> Option<i32> {
+    let input = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    input.as_ref().and_then(StandardInput::channel)
+}
+
+/// Reads what standard input has, up to `buffer`'s length; 0 at its end. An ending signal ends the
+/// read with `Interrupted`; after a stop asked for meanwhile (SIGTSTP) it goes on.
 pub(crate) fn read_input(buffer: &mut [u8]) -> io::Result<usize> {
     if remote() {
         return Ok(taken(&parent::read_input(buffer.len())?, buffer));
     }
-    system::read_input(buffer)
-}
-
-/// Whether standard input has something to read within `milliseconds`.
-pub(crate) fn input_within(milliseconds: u32) -> io::Result<bool> {
-    in_parent!(parent::input_within(milliseconds));
-    system::input_within(milliseconds)
+    let mut input = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    let input = match &mut *input {
+        Some(input) => input,
+        none => none.insert(StandardInput::open()?),
+    };
+    loop {
+        match input.read(buffer) {
+            Err(_) if signals::pending_signal().is_some() => {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Err(_) if signals::suspend_requested() => signals::suspend_now(),
+            read => return read,
+        }
+    }
 }
 
 /// Whether `stream` is a terminal.
 pub(crate) fn is_terminal(stream: Stream) -> bool {
     in_parent!(parent::is_terminal(stream));
-    system::is_terminal(stream)
+    match stream {
+        Stream::Input => io::stdin().is_terminal(),
+        Stream::Output => io::stdout().is_terminal(),
+        Stream::Error => io::stderr().is_terminal(),
+    }
 }
 
 /// Whether standard output shows on standard error's terminal, where the private screen is.
@@ -307,7 +128,7 @@ pub(crate) fn prepare() -> bool {
         *sequences = ControlSequences::enable().ok();
     }
     cfg!(unix)
-        || !system::is_terminal(Stream::Error)
+        || !is_terminal(Stream::Error)
         || (sequences.as_ref()).is_some_and(ControlSequences::on_stderr)
 }
 
@@ -332,46 +153,6 @@ pub(crate) fn without_echo<T>(body: impl FnOnce() -> T) -> T {
         let _restored = hidden.restore();
     }
     result
-}
-
-/// How long a read of the input waits at a time before it looks at the signals.
-const SIGNAL_LOOK_MS: u32 = 100;
-
-/// Waits until `within` says input waits, in steps of [`SIGNAL_LOOK_MS`], and ends with
-/// `Interrupted` once `signalled`, an ending signal or a stop: one that came after the caller
-/// looked at the signals, and before this read, would otherwise wait for the next key. Looked at
-/// again once input waits, which narrows the window before the read to the calls between.
-fn until_input_or_signal(
-    mut within: impl FnMut(u32) -> io::Result<bool>,
-    signalled: impl Fn() -> bool,
-) -> io::Result<()> {
-    loop {
-        if signalled() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        if within(SIGNAL_LOOK_MS)? {
-            return if signalled() {
-                Err(io::ErrorKind::Interrupted.into())
-            } else {
-                Ok(())
-            };
-        }
-    }
-}
-
-/// Whether an ending signal or a stop (SIGTSTP) is recorded, which the caller of a read answers.
-fn signalled() -> bool {
-    signals::pending_signal().is_some() || signals::suspend_requested()
-}
-
-/// Waits for standard input to have something to read, or for a signal; input set not to wait is
-/// read at once, which then fails in the system's words. Windows waits in the read itself.
-pub(super) fn wait_for_input() -> io::Result<()> {
-    #[cfg(unix)]
-    if system::input_waits() {
-        return until_input_or_signal(system::input_within, signalled);
-    }
-    Ok(())
 }
 
 /// The keys typed on the terminal of standard input while this lives, shown nowhere:
@@ -412,7 +193,7 @@ impl KeySession {
     }
 
     fn open_with(ctrl_c: CtrlC) -> Option<io::Result<Self>> {
-        if !system::is_terminal(Stream::Input) {
+        if !is_terminal(Stream::Input) {
             return None;
         }
         Some(HiddenInput::open(ctrl_c).map(|input| Self {
@@ -422,8 +203,8 @@ impl KeySession {
     }
 
     /// Reads what was typed into `buffer`, of at least 4 bytes, as UTF-8: one character here, in a
-    /// worker what the parent has; 0 at the end of the input. A signal ends the wait with
-    /// `Interrupted`.
+    /// worker what the parent has; 0 at the end of the input. An ending signal and Ctrl+Z from
+    /// outside end the wait with `Interrupted`, also one that came before it.
     pub(crate) fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if remote() {
             return Ok(taken(&parent::read_keys(buffer.len())?, buffer));
@@ -432,10 +213,6 @@ impl KeySession {
             .input
             .as_mut()
             .ok_or_else(|| io::Error::other("the terminal could not be taken again"))?;
-        until_input_or_signal(
-            |milliseconds| input.key_within(Duration::from_millis(milliseconds.into())),
-            signalled,
-        )?;
         let character = match input.next_char() {
             Ok(Some(character)) => character,
             Ok(None) => return Ok(0),
@@ -495,49 +272,5 @@ impl Drop for KeySession {
         if signals::suspend_requested() {
             signals::suspend_now();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A signal recorded after the caller looked at the signals, while the read waits for its input,
-    /// ends the wait at the next step instead of waiting for a key; input ends it at once.
-    #[test]
-    fn a_signal_between_the_look_and_the_read_ends_the_wait() {
-        let steps = std::cell::Cell::new(0);
-        let waited = until_input_or_signal(
-            |milliseconds| {
-                assert_eq!(milliseconds, SIGNAL_LOOK_MS);
-                steps.set(steps.get() + 1);
-                Ok(false)
-            },
-            || steps.get() == 2,
-        );
-        assert_eq!(
-            waited.map_err(|error| error.kind()),
-            Err(io::ErrorKind::Interrupted)
-        );
-        assert_eq!(steps.get(), 2);
-        assert!(until_input_or_signal(|_| Ok(true), || false).is_ok());
-        // A signal that comes as input arrives is answered before the read.
-        let looks = std::cell::Cell::new(0);
-        let late = until_input_or_signal(
-            |_| Ok(true),
-            || {
-                looks.set(looks.get() + 1);
-                looks.get() == 2
-            },
-        );
-        assert_eq!(
-            late.map_err(|error| error.kind()),
-            Err(io::ErrorKind::Interrupted)
-        );
-        let broken = until_input_or_signal(|_| Err(io::ErrorKind::BrokenPipe.into()), || false);
-        assert_eq!(
-            broken.map_err(|error| error.kind()),
-            Err(io::ErrorKind::BrokenPipe)
-        );
     }
 }

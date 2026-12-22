@@ -1,7 +1,8 @@
 //! The operating system as the command line meets it: the process protections
 //! (docs/design/platform/protections.md, ARCHITECTURE.md §5), the standard descriptors and the
 //! terminal's modes, the signals, the files, the environment and the system's random source. Every
-//! unsafe call and every std item that clippy.toml keeps out of the other modules lives here.
+//! std item that clippy.toml keeps out of the other modules lives here, and the program's one
+//! unsafe call (os/inherited.rs).
 
 mod child;
 mod console;
@@ -34,8 +35,8 @@ pub(crate) use child::{
     CommandEnd, end_reason, run_own_command, run_own_process, start_failure, stopped_unasked,
 };
 pub(crate) use console::{
-    KeySession, Stream, input_within, is_terminal, output_on_screen, prepare, read_input, restore,
-    terminal_size, without_echo, write_error, write_output,
+    KeySession, Stream, is_terminal, output_on_screen, prepare, read_input, restore, terminal_size,
+    without_echo, write_error, write_output,
 };
 pub(crate) use env::{Environment, arguments};
 pub(crate) use files::{

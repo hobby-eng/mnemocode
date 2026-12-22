@@ -744,7 +744,6 @@ dependencies = [
  "mnemocode-cards",
  "mnemocode-embroidery",
  "secret-protection-core",
- "windows-sys",
  "zeroize",
 ]
 

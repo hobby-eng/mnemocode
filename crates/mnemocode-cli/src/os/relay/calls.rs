@@ -103,27 +103,16 @@ calls! { relay;
     }
     /// Up to `capacity` bytes of standard input.
     2 read_input(capacity: usize) -> io::Result<Vec<u8>> {
-        // The interruption is the read's answer: the worker sees the signal, the relay goes on. A
-        // read of nothing waits for nothing.
-        let waited = if capacity == 0 { Ok(()) } else { console::wait_for_input() };
-        waited.and_then(|()| {
-            let mut buffer = vec![0; capacity.min(64 * 1024)];
-            if buffer.is_empty() {
-                return Ok(buffer);
-            }
-            console::system::read_input(&mut buffer).map(|read| {
-                buffer.truncate(read);
-                buffer
-            })
+        // The interruption is the read's answer: the worker sees the signal, the relay goes on.
+        let mut buffer = vec![0; capacity.min(64 * 1024)];
+        console::read_input(&mut buffer).map(|read| {
+            buffer.truncate(read);
+            buffer
         })
-    }
-    /// Whether input comes within `milliseconds`, a second at most.
-    3 input_within(milliseconds: u32) -> io::Result<bool> {
-        console::system::input_within(milliseconds.min(LONGEST_LOOK_MS))
     }
     /// Whether `stream` is a terminal.
     4 is_terminal(stream: Stream) -> bool {
-        console::system::is_terminal(stream)
+        console::is_terminal(stream)
     }
     /// Whether standard output shows on standard error's terminal.
     5 output_on_screen() -> bool {

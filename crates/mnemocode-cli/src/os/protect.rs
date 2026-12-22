@@ -243,6 +243,7 @@ impl Protection {
             let mut own = self.worker_descriptors.clone();
             own.extend(self.screen);
             own.extend(super::screen::screen_channel());
+            own.extend(super::console::input_channel());
             own.extend(self.awake.as_ref().and_then(spc::KeepAwake::channel));
             self.refused = channels_refusal(&own);
         }
@@ -591,7 +592,7 @@ pub(super) fn memory_open(traced: bool) -> &'static str {
 /// Why the secret is refused when something but the program's own descriptors is open after the
 /// isolation: a connection or a file opened before it would still carry what is written to it.
 /// `own` are the program's other descriptors: the channel to its worker, the private screen's
-/// terminal and the hold of sleep.
+/// terminal, what standard input is read through and the hold of sleep.
 fn channels_refusal(own: &[i32]) -> Option<String> {
     let mut expected = vec![0, 1, 2];
     expected.extend(super::prepared::held_descriptors());

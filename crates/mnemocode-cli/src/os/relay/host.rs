@@ -248,7 +248,7 @@ impl Relay<'_> {
         let Some(filtered) = terminal_stream(stream) else {
             return Err(refused());
         };
-        let terminal = console::system::is_terminal(stream);
+        let terminal = console::is_terminal(stream);
         self.screen.show(filtered, terminal, bytes, |text| {
             console::write_text(stream, text)
         })

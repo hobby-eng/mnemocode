@@ -233,8 +233,7 @@
       "unsafe": {
         "level": "deny",
         "allowedIn": [
-          "src/os.rs",
-          "src/os/"
+          "src/os/inherited.rs"
         ]
       },
       "dependencies": {
@@ -248,9 +247,6 @@
         ],
         "cfg(unix)": [
           "libc"
-        ],
-        "cfg(windows)": [
-          "windows-sys"
         ]
       },
       "library": "*",
