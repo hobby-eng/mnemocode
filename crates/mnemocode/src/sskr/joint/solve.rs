@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use hmac::{Hmac, KeyInit, Mac};
-use reed_solomon_core::{Code, CodeError, Field, Sources};
+use reed_solomon_core::{Code, CodeError, Field, Sources, clear_stack_once};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -324,8 +324,7 @@ fn split_by_digest(
 }
 
 /// The work a [`LabelWalk`] may still do for the choices of thresholds and member numbers: payload
-/// evaluations, some 20 microseconds each, as reed-solomon-core 0.5.0 clears its stack after every
-/// one.
+/// evaluations, about a microsecond each.
 #[derive(Debug)]
 pub(crate) struct WorkBudget {
     /// The evaluations still allowed.
@@ -408,8 +407,13 @@ impl LabelWalk {
         }
     }
 
-    /// Solves the next choice; whether any is left.
+    /// Solves the next choice; whether any is left. Its evaluations leave reed-solomon-core's
+    /// clearing of the stack to the end of the step: after each, it took most of the time.
     pub(crate) fn step(&mut self) -> bool {
+        clear_stack_once(|| self.solve_next())
+    }
+
+    fn solve_next(&mut self) -> bool {
         let Some(labels) = &mut self.labels else {
             return false;
         };
