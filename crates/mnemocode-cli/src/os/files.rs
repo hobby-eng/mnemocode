@@ -8,14 +8,14 @@
     reason = "files are opened, read, written and removed here, in the os module, and nowhere else"
 )]
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use mnemocode::random::Random;
 use mnemocode::secret::SecretBytes;
 use mnemocode::text::limits::InputTooLarge;
-use secret_protection_core::{self as spc, PublishError, SaveOptions, StagedFolder};
+use secret_protection_core::{self as spc, OpenFileError, PublishError, SaveOptions, StagedFolder};
 
 use super::random::SystemRandom;
 
@@ -267,25 +267,12 @@ pub(crate) fn read_secret_file(
         what.to_owned(),
         regular_only
     ));
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    if regular_only {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    let mut file = options
-        .open(path)
-        .map_err(|_| FileError::Unreadable(what))?;
-    let metadata = file.metadata().map_err(|_| FileError::Unreadable(what))?;
-    if regular_only && !metadata.is_file() {
-        return Err(FileError::NotRegular(what));
-    }
-    let capacity = usize::try_from(metadata.len())
-        .unwrap_or(limit)
-        .min(limit)
-        .saturating_add(1);
-    read_bounded(&mut file, capacity, limit, what)
+    let file = if regular_only {
+        open_regular(path, what, FileError::NotRegular)?
+    } else {
+        File::open(path).map_err(|_| FileError::Unreadable(what))?
+    };
+    read_bounded(file, limit, what)
 }
 
 /// The regular file at `path`, which holds no secret, such as the picture of a pattern, read whole:
@@ -301,7 +288,7 @@ pub(crate) fn read_public_file(
         limit,
         what.to_owned()
     ));
-    let file = open_regular(path, what)?;
+    let file = open_regular(path, what, FileError::NotAFile)?;
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1)
         .read_to_end(&mut bytes)
@@ -329,7 +316,7 @@ pub(crate) fn read_large_secret_file(
         limit,
         what.to_owned()
     ));
-    let file = open_regular(path, what)?;
+    let file = open_regular(path, what, FileError::NotAFile)?;
     let size = file
         .metadata()
         .map_err(|_| FileError::Unreadable(what))?
@@ -338,36 +325,20 @@ pub(crate) fn read_large_secret_file(
         .ok()
         .filter(|n| *n <= limit)
         .ok_or_else(|| FileError::TooLarge(InputTooLarge::new(what, limit)))?;
-    read_fixed_large(file, size, what)
+    read_whole(file, size, what)
 }
 
-fn read_fixed_large(
-    mut reader: impl Read,
+/// The `size` bytes of `reader` in one buffer made for them; one that changed meanwhile is refused.
+fn read_whole(
+    reader: impl Read,
     size: usize,
     what: &'static str,
 ) -> Result<SecretBytes, FileError> {
-    // A changing file must not double the admitted allocation before the next
-    // budget check. Read only into this fixed owner, then probe EOF on the stack.
-    let mut held = SecretBytes::large_zeroed(what, size);
-    reader.read_exact(&mut held).map_err(|error| {
-        if error.kind() == io::ErrorKind::UnexpectedEof {
-            FileError::Changed(what)
-        } else {
-            FileError::Unreadable(what)
-        }
-    })?;
-    let mut extra = zeroize::Zeroizing::new([0_u8; 1]);
-    let count = loop {
-        match reader.read(&mut *extra) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            result => break result.map_err(|_| FileError::Unreadable(what))?,
-        }
-    };
-    // Even the sentinel may be a secret byte when a file grows.
-    if count != 0 {
-        return Err(FileError::Changed(what));
-    }
-    Ok(held)
+    let read = SecretBytes::read_exact_from(what, UntilSignal(reader), size);
+    read.map_err(|error| match error.kind() {
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::FileTooLarge => FileError::Changed(what),
+        _ => FileError::Unreadable(what),
+    })
 }
 
 /// Whether the regular file at `path` begins with `prefix`; reads no more than `prefix`'s length.
@@ -376,7 +347,7 @@ pub(crate) fn file_starts_with(path: &Path, prefix: &[u8]) -> bool {
         path.to_path_buf(),
         prefix.to_vec()
     ));
-    let Ok(file) = open_regular(path, "The file") else {
+    let Ok(file) = open_regular(path, "The file", FileError::NotAFile) else {
         return false;
     };
     let mut start = Vec::with_capacity(prefix.len());
@@ -389,7 +360,7 @@ pub(crate) fn file_starts_with(path: &Path, prefix: &[u8]) -> bool {
 /// cannot be opened or read, told apart from a file that starts otherwise (AUD-026-FUN001).
 pub(crate) fn file_start(path: &Path, most: usize) -> Result<Vec<u8>, FileError> {
     in_parent!(parent::file_start(path.to_path_buf(), most));
-    let file = open_regular(path, "The file")?;
+    let file = open_regular(path, "The file", FileError::NotAFile)?;
     let mut start = Vec::with_capacity(most);
     file.take(most as u64)
         .read_to_end(&mut start)
@@ -397,74 +368,46 @@ pub(crate) fn file_start(path: &Path, most: usize) -> Result<Vec<u8>, FileError>
     Ok(start)
 }
 
-/// The regular file at `path`, opened to read without waiting on a pipe; `what` names it in a
-/// refusal of something else at the path.
-fn open_regular(path: &Path, what: &'static str) -> Result<File, FileError> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    // Windows opens no folder: what lies at the path then names the refusal, as Unix's open does.
-    let file = options.open(path).map_err(|_| match fs::metadata(path) {
-        Ok(metadata) if !metadata.is_file() => FileError::NotAFile(what),
+/// The regular file at `path`, opened to read without waiting on a pipe; `other` makes the refusal
+/// of something else at the path, which `what` names.
+fn open_regular(
+    path: &Path,
+    what: &'static str,
+    other: fn(&'static str) -> FileError,
+) -> Result<File, FileError> {
+    spc::open_regular_file(path).map_err(|error| match error {
+        OpenFileError::NotAFile => other(what),
         _ => FileError::Unreadable(what),
-    })?;
-    let metadata = file.metadata().map_err(|_| FileError::Unreadable(what))?;
-    if !metadata.is_file() {
-        return Err(FileError::NotAFile(what));
-    }
-    Ok(file)
+    })
 }
 
-/// What `reader` gives to its end, into a locked buffer of `capacity` bytes that grows to at most
-/// `limit` + 1 by copying into a larger locked one: one byte past `limit` is refused as too large.
+/// What `reader` gives to its end, into a locked buffer, never more than `limit` bytes: one more is
+/// refused as too large. An ending signal stops the read, and the command ends with it (main).
 pub(crate) fn read_bounded(
-    reader: &mut impl Read,
-    capacity: usize,
+    reader: impl Read,
     limit: usize,
     what: &'static str,
 ) -> Result<SecretBytes, FileError> {
-    let mut held = SecretBytes::zeroed(what, capacity.clamp(1, limit.saturating_add(1)));
-    let mut length = 0;
-    loop {
-        // An ending signal stops the read, and the command ends with it (main): seen before each
-        // read, so also one that came between reads or before the first.
+    SecretBytes::read_from(what, UntilSignal(reader), limit).map_err(|error| {
+        if error.kind() == io::ErrorKind::FileTooLarge {
+            FileError::TooLarge(InputTooLarge::new(what, limit))
+        } else {
+            FileError::Unreadable(what)
+        }
+    })
+}
+
+/// A reader that fails once an ending signal has come, seen before each read, so also one that came
+/// between reads or before the first.
+struct UntilSignal<R>(R);
+
+impl<R: Read> Read for UntilSignal<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if super::signals::pending_signal().is_some() {
-            return Err(FileError::Unreadable(what));
+            return Err(io::Error::other("an ending signal has come"));
         }
-        if length == held.len() {
-            if length > limit {
-                return Err(FileError::TooLarge(InputTooLarge::new(what, limit)));
-            }
-            let larger_length = length.saturating_mul(2).clamp(1, limit.saturating_add(1));
-            let mut larger = SecretBytes::zeroed(what, larger_length);
-            if let (Some(target), Some(source)) = (larger.get_mut(..length), held.get(..length)) {
-                target.copy_from_slice(source);
-            }
-            held = larger;
-        }
-        let Some(space) = held.get_mut(length..) else {
-            break;
-        };
-        match reader.read(space) {
-            Ok(0) => break,
-            Ok(count) => length += count,
-            // An ending signal is seen before the next read.
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return Err(FileError::Unreadable(what)),
-        }
-        if length > limit {
-            return Err(FileError::TooLarge(InputTooLarge::new(what, limit)));
-        }
+        self.0.read(buffer)
     }
-    let mut exact = SecretBytes::zeroed(what, length);
-    if let Some(source) = held.get(..length) {
-        exact.copy_from_slice(source);
-    }
-    Ok(exact)
 }
 
 /// The system's temporary folder.
@@ -795,27 +738,24 @@ mod tests {
 
     #[test]
     fn a_read_never_takes_more_than_its_limit() {
-        let mut short = &b"abc"[..];
-        let read = read_bounded(&mut short, 1, 8, "The file");
+        let read = read_bounded(&b"abc"[..], 8, "The file");
         assert!(read.is_ok_and(|bytes| bytes.as_ref() == b"abc"));
-        let mut long = &b"abcdefghij"[..];
-        let refused = read_bounded(&mut long, 2, 8, "The file");
+        let refused = read_bounded(&b"abcdefghij"[..], 8, "The file");
         assert!(matches!(refused, Err(FileError::TooLarge(_))));
-        let mut exact = &b"abcdefgh"[..];
-        assert!(read_bounded(&mut exact, 8, 8, "The file").is_ok_and(|bytes| bytes.len() == 8));
     }
 
     #[test]
     fn large_file_reads_never_grow_the_admitted_buffer() {
-        let stable = read_fixed_large(&b"abc"[..], 3, "The public file").unwrap();
+        let stable = read_whole(&b"abc"[..], 3, "The public file").unwrap();
         assert_eq!(&*stable, b"abc");
-        assert_eq!(stable.reserved_bytes(), 3);
+        // And the byte more that tells a file that grew.
+        assert_eq!(stable.reserved_bytes(), 4);
         assert!(matches!(
-            read_fixed_large(&b"abcd"[..], 3, "The public file"),
+            read_whole(&b"abcd"[..], 3, "The public file"),
             Err(FileError::Changed(_))
         ));
         assert!(matches!(
-            read_fixed_large(&b"ab"[..], 3, "The public file"),
+            read_whole(&b"ab"[..], 3, "The public file"),
             Err(FileError::Changed(_))
         ));
     }

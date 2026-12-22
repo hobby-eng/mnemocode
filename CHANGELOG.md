@@ -21,6 +21,7 @@
 
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.
 - `PhraseError::NoMemory` (`core.words.no-memory`): the system gave no memory for a passphrase's normal form.
+- `secret::SecretBytes::read_from(label, reader, most)` reads a secret of at most `most` bytes to its end, straight into locked buffers; `read_exact_from(label, reader, bytes)` reads one of a known size into a single buffer.
 - `secret::with_scrubbed_stack(work)` runs `work` and then clears the stack it used, on every target. It replaces `secret::scrub_stack`.
 - secret-protection-core and reed-solomon-core 0.5.0, taken from their repositories by the tags of their releases. They replace the library's own store of wiped pages, its normal form of phrases and its arithmetic of SSKR shares.
 - wasm-bindgen 0.2.130, pdf-writer 0.16.0, zune-jpeg 0.5.17 and libc 0.2.192.
