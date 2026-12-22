@@ -304,15 +304,15 @@ N-PRIVATE-SCREEN, as mhfe's AUD-007-SEC001 for the terminal case). The lines of 
 writes to standard error go to standard output where standard error is a terminal with no private
 screen.
 
-Keys (Unix): every question and every search that reads keys holds a key session, on a terminal
+Keys: every question and every search that reads keys holds a key session, on a terminal
 secret-protection-core's `HiddenInput` with Ctrl+C a key: echo, line editing and the signal keys
-off, read back, what was typed before dropped, the keys read through checked copies of the
-standard streams; one such reading at a time in a process, so pages shown under a line that waits
-for Enter read that line's session. Windows keeps its own raw mode of the console, in the parent,
-and so does the worker that the tests' builds run on Unix (`MNEMOCODE_TEST_WORKER`, above), as
-it takes Windows's way. A terminal whose keys cannot be read ends the command with the reason
-(`Stop::Unreadable`, told apart where every refusal becomes a `Stop`), and no question that asks
-again after a refusal asks again after it; a pending signal comes first.
+off, read back, what was typed before dropped, the keys read through checked copies of the standard
+streams; one such reading at a time in a process, so pages shown under a line that waits for Enter
+read that line's session. A worker's keys are its parent's session, on Windows and in the worker
+that the tests' builds run on Unix (`MNEMOCODE_TEST_WORKER`, above). A terminal whose keys cannot be
+read ends the command with the reason (`Stop::Unreadable`, told apart where every refusal becomes a
+`Stop`), and no question that asks again after a refusal asks again after it; a pending signal comes
+first.
 
 Signals (N-SIGNALS): the handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT set a flag (no
 `SA_RESTART`; other threads block them), and on Unix put the hidden terminal back at once through

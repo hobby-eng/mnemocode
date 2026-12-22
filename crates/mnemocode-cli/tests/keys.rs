@@ -73,12 +73,7 @@ fn a_terminal_that_cannot_be_read_ends_the_command_with_why() {
         };
         thread::sleep(Duration::from_millis(200));
         assert_eq!(status.code(), Some(1), "{command}: {}", written());
-        // The tests' worker (MNEMOCODE_TEST_WORKER, as os/env.rs reads it, in the tests' builds
-        // only) reads through its parent's raw mode, as on Windows: the read itself fails there.
-        let worker = cfg!(debug_assertions)
-            && std::env::var_os("MNEMOCODE_TEST_WORKER").is_some_and(|value| value == "1");
-        let reason = if worker { "os error 11" } else { "O_NONBLOCK" };
-        assert!(written().contains(reason), "{command}: {}", written());
+        assert!(written().contains("O_NONBLOCK"), "{command}: {}", written());
     }
 }
 
@@ -106,24 +101,34 @@ fn a_second_signal_ends_a_worker_that_does_not_answer() {
     if !(cfg!(debug_assertions) && worker) {
         return;
     }
-    let mut session = terminal::Session::start(PROGRAM, &["decode", "--ask-secrets"]);
-    session.wait_for_answer_keys();
-    let program = session.process().to_string();
-    let worker = session.child_of(&program);
-    terminal::kill("STOP", &worker);
-    // The parent hands the key on and waits for the worker's next call.
-    session.press("a");
-    thread::sleep(Duration::from_millis(200));
-    session.signal("INT");
-    thread::sleep(Duration::from_millis(500));
-    assert!(terminal::alive(&program) && terminal::alive(&worker));
-    session.signal("INT");
-    let (status, written) = session.end();
-    assert_eq!(status, 130, "{written}");
-    assert!(written.contains("Cancelled."), "{written}");
-    assert!(written.contains("\x1b[?1049l"), "{written}");
-    // The isolated parent may signal no other process on Linux: its worker ends as it finds its
-    // channel closed, once it runs again.
-    terminal::kill("CONT", &worker);
-    terminal::wait_gone(&worker);
+    for typed in [false, true] {
+        let mut session = terminal::Session::start(PROGRAM, &["decode", "--ask-secrets"]);
+        session.wait_for_answer_keys();
+        let program = session.process().to_string();
+        let worker = session.child_of(&program);
+        terminal::kill("STOP", &worker);
+        // The parent hands the key on and waits for the worker's next call.
+        session.press("a");
+        thread::sleep(Duration::from_millis(200));
+        // From outside, or typed while the parent holds the keys.
+        let mut cancel = || {
+            if typed {
+                session.press("\x03");
+            } else {
+                session.signal("INT");
+            }
+        };
+        cancel();
+        thread::sleep(Duration::from_millis(500));
+        assert!(terminal::alive(&program) && terminal::alive(&worker));
+        cancel();
+        let (status, written) = session.end();
+        assert_eq!(status, 130, "{written}");
+        assert!(written.contains("Cancelled."), "{written}");
+        assert!(written.contains("\x1b[?1049l"), "{written}");
+        // The isolated parent may signal no other process on Linux: its worker ends as it finds its
+        // channel closed, once it runs again.
+        terminal::kill("CONT", &worker);
+        terminal::wait_gone(&worker);
+    }
 }

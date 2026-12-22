@@ -712,14 +712,10 @@ fn runs_on_private_screen(name: &str) -> bool {
 /// what was typed or pasted with the last answer goes to no process, and what was typed while it
 /// ran but not read by it answers no question of the menu.
 fn run_quietly(run: &[String]) -> std::io::Result<os::CommandEnd> {
-    os::without_echo(|| {
-        os::drop_typed_ahead();
-        let ended = os::run_own_process(run);
-        os::drop_typed_ahead();
-        // A Ctrl+C meant for the command, which has ended, cancels nothing here.
-        os::forget_cancel();
-        ended
-    })
+    let ended = os::without_echo(|| os::run_own_process(run));
+    // A Ctrl+C meant for the command, which has ended, cancels nothing here.
+    os::forget_cancel();
+    ended
 }
 
 /// Runs `run` and returns its exit code, or none when the person went back to the menu instead. A

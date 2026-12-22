@@ -26,22 +26,32 @@ SPC is the program's protection; MnemoCode keeps only what SPC has no step for.
   `open_channels().only(expected)`. Anything missing stops the command before the secret, with a
   message that names the cause: a tracer, a sandbox or container, a copy without the hardened
   runtime on macOS.
-- **MnemoCode's own steps:** the console: its private screen, its questions and their editing,
-  and on Windows the raw mode of the console in the parent; on Unix the keys come through that
-  crate's `HiddenInput`, which a signal handler restores (2026-12-01). On macOS the program gives up its controlling terminal
-  at start, as the sandbox does not refuse TIOCSTI; the first program of a session cannot, and runs
-  its command in a copy of itself, which can, as the menu runs each of its commands. Since
-  secret-protection-core 0.3 (2026-12-01) that crate does what these steps did beside: the memory
-  cap (`limit_memory`, required), closing the descriptors a launcher left open (`close_inherited`),
-  the zeroing allocator, typed secret vectors (`SecretVec`), the swap warning (`unencrypted_swap`,
-  `swap_forbidden`), and on macOS the check that the terminal was given up (`leave_terminal`).
-  Since 0.4 (2026-12-07) it also filters what the Windows worker writes to the console
-  (`TerminalFilter`), reads the terminal's size, renames without replacing (`rename_new`) and
-  keeps the system from going to sleep while a command may hold a secret (`KeepAwake`).
+- **MnemoCode's own steps:** the console: its private screen, its questions and their editing. The
+  keys come through that crate's `HiddenInput`, which a signal handler restores, on Unix since
+  2026-12-01 and since 2026-12-22 on Windows too, in the parent, which holds them for its worker. On
+  macOS the program gives up its controlling terminal at start, as the sandbox does not refuse
+  TIOCSTI; the first program of a session cannot, and runs its command in a copy of itself, which
+  can, as the menu runs each of its commands. Since secret-protection-core 0.3 (2026-12-01) that
+  crate does what these steps did beside: the memory cap (`limit_memory`, required), closing the
+  descriptors a launcher left open (`close_inherited`), the zeroing allocator, typed secret vectors
+  (`SecretVec`), the swap warning (`unencrypted_swap`, `swap_forbidden`), and on macOS the check
+  that the terminal was given up (`leave_terminal`). Since 0.4 (2026-12-07) it also filters what the
+  Windows worker writes to the console (`TerminalFilter`), reads the terminal's size, renames
+  without replacing (`rename_new`) and keeps the system from going to sleep while a command may hold
+  a secret (`KeepAwake`). Since 0.5 (2026-12-22) it also makes the new folders of the outputs on
+  Windows (`WritableFolder`), with an access list for this account alone and the low integrity
+  label, and lowers the program itself (`PrimaryLowIntegrity`); keeps wiped pages for the next
+  secret; writes the NFKD of a phrase straight into secret memory (`Nfkd`); compares bytes in
+  constant time (`equal_bytes`); ends the wait for a worker that answers no more
+  (`call_cancellable`); puts the terminal's settings back around a command the program runs
+  (`TerminalState`); reads the encryption of the page file on Windows and of swap on macOS
+  (`unencrypted_swap`); and shows a path byte for byte (`displayable_os`). The arithmetic of SSKR
+  shares in the joint repair is reed-solomon-core's `Code` in the field of AES since its 0.5.
 - **Ctrl+C and the worker.** The first Ctrl+C is the worker's to act on: it looks at the signals
   between two steps of its work, cleans up and ends. One more, while the parent still waits for the
   worker's answer, ends that wait and the worker with it; the parent gives the terminal back and
-  removes what was made for the outputs (AUD-011-API002).
+  removes what was made for the outputs (AUD-011-API002). The parent holds the keys for the worker
+  with Ctrl+C left a signal (`CtrlC::Signal`), as nobody reads a key while the worker is busy.
 - **Secret memory:** `SecretBytes` and `SecretText` hold their bytes in SPC's `Secret`, a large
   buffer such as a drawn page included, in pages of its own locked while the budget holds them
   (ADR 0003); where the system gives no such pages, and in WebAssembly, a large buffer stays a

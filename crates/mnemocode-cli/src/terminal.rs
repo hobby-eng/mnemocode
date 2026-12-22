@@ -153,7 +153,7 @@ pub(crate) fn init(environment: Environment) {
         input: os::is_terminal(Stream::Input),
         output: os::is_terminal(Stream::Output),
         error: os::is_terminal(Stream::Error),
-        output_private: os::same_terminal(Stream::Output, Stream::Error),
+        output_private: os::output_on_screen(),
         sequences,
     });
 }

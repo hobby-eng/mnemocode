@@ -265,12 +265,7 @@ pub fn main() -> ExitCode {
 /// commands, the terminal's modes come back after the copy, and a copy that a signal ended leaves
 /// no private screen behind.
 fn in_own_process(argv: &[String]) -> u8 {
-    let ended = os::without_echo(|| {
-        os::drop_typed_ahead();
-        let ended = os::run_own_command();
-        os::drop_typed_ahead();
-        ended
-    });
+    let ended = os::without_echo(os::run_own_command);
     match ended {
         Ok(end) if !end.stopped() => u8::try_from(end.code).unwrap_or(1),
         // A signal that ends this process went on to the copy, which cleaned up and ended, or

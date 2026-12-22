@@ -740,7 +740,7 @@
       "id": "N-NO-ECHO",
       "platform": "native",
       "threat": "A typed secret is echoed to the main screen and its scrollback, or the terminal's line mode acts on its keys.",
-      "mechanism": "Raw input: termios ECHO, ICANON and IEXTEN off (Unix); ENABLE_ECHO_INPUT and ENABLE_LINE_INPUT off (Windows); the program draws what is typed itself, on the private screen only.",
+      "mechanism": "Raw input, set and read back by secret-protection-core's HiddenInput: termios ECHO, ICANON, IEXTEN and ISIG off (Unix); ENABLE_ECHO_INPUT and ENABLE_LINE_INPUT off (Windows); the program draws what is typed itself, on the private screen only.",
       "privileges": "none",
       "readBack": "tcgetattr or GetConsoleMode after the change (mhfe).",
       "onRefusal": "refuse to ask that secret at the terminal; a file or standard input remain",

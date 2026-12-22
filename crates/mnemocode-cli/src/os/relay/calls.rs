@@ -81,46 +81,14 @@ macro_rules! calls {
     };
 }
 
-/// How long the parent waits for the worker's input at a time before it looks at the signals.
-const SIGNAL_LOOK_MS: u32 = 100;
-
-/// Waits until `within` says input waits, in steps of [`SIGNAL_LOOK_MS`], and ends with
-/// `Interrupted` once `signalled`, an ending signal or a stop: the worker looked at the signals
-/// before it asked for this read, so that one which came between would otherwise wait for the
-/// next key. Looked at again once input waits, which narrows the window before the read to the
-/// calls between; Unix only (the read below).
-#[cfg_attr(
-    all(not(unix), not(test)),
-    expect(dead_code, reason = "Windows reads as before")
-)]
-fn until_input_or_signal(
-    mut within: impl FnMut(u32) -> io::Result<bool>,
-    signalled: impl Fn() -> bool,
-) -> io::Result<()> {
-    loop {
-        if signalled() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        if within(SIGNAL_LOOK_MS)? {
-            return if signalled() {
-                Err(io::ErrorKind::Interrupted.into())
-            } else {
-                Ok(())
-            };
-        }
-    }
-}
-
-/// Whether an ending signal or a stop (SIGTSTP) is recorded, which the worker answers.
-#[cfg(unix)]
-fn signalled() -> bool {
-    signals::pending_signal().is_some() || signals::suspend_requested()
-}
-
 /// The refusal of a write that the rules do not allow, as the system's own.
 fn refused() -> io::Error {
     io::Error::from(io::ErrorKind::PermissionDenied)
 }
+
+/// The longest a worker has the parent look for a key, far above what a command asks for: the parent
+/// looks at the signals between two calls.
+const LONGEST_LOOK_MS: u32 = 1_000;
 
 calls! { relay;
     /// Writes `bytes` to `stream`.
@@ -129,18 +97,9 @@ calls! { relay;
     }
     /// Up to `capacity` bytes of standard input.
     2 read_input(capacity: usize) -> io::Result<Vec<u8>> {
-        // The interruption is the read's answer: the worker sees the signal, the relay goes on.
-        // On Windows the read itself passes over the events that are no key, which a look at
-        // the queue would stop at: it reads as before. A read of nothing waits for nothing, and
-        // input set not to wait is read at once, which then fails in the system's words.
-        #[cfg(unix)]
-        let waited = if capacity == 0 || !console::system::input_waits() {
-            Ok(())
-        } else {
-            until_input_or_signal(console::system::input_within, signalled)
-        };
-        #[cfg(not(unix))]
-        let waited = io::Result::Ok(());
+        // The interruption is the read's answer: the worker sees the signal, the relay goes on. A
+        // read of nothing waits for nothing.
+        let waited = if capacity == 0 { Ok(()) } else { console::wait_for_input() };
         waited.and_then(|()| {
             let mut buffer = vec![0; capacity.min(64 * 1024)];
             if buffer.is_empty() {
@@ -152,41 +111,50 @@ calls! { relay;
             })
         })
     }
-    /// Whether input comes within `milliseconds`.
+    /// Whether input comes within `milliseconds`, a second at most.
     3 input_within(milliseconds: u32) -> io::Result<bool> {
-        console::system::input_within(milliseconds)
+        console::system::input_within(milliseconds.min(LONGEST_LOOK_MS))
     }
     /// Whether `stream` is a terminal.
     4 is_terminal(stream: Stream) -> bool {
         console::system::is_terminal(stream)
     }
-    /// Whether both streams are the same terminal.
-    5 same_terminal(first: Stream, second: Stream) -> bool {
-        console::system::same_terminal(first, second)
+    /// Whether standard output shows on standard error's terminal.
+    5 output_on_screen() -> bool {
+        console::output_on_screen()
     }
     /// The terminal's columns and rows.
     6 terminal_size() -> Option<(u16, u16)> {
         secret_protection_core::terminal_size()
     }
-    /// Raw mode; the number of the modes saved, which the parent holds.
-    7 enter_raw() -> Option<u32> {
-        console::system::enter_raw().and_then(|saved| relay.hold_mode(saved))
+    /// The keys of standard input's terminal, which the parent holds, one session at a time.
+    7 open_keys() -> Option<io::Result<()>> {
+        relay.open_keys()
     }
-    /// Echo off; the number of the modes saved.
-    8 enter_no_echo() -> Option<u32> {
-        console::system::enter_no_echo().and_then(|saved| relay.hold_mode(saved))
+    /// What was typed there, up to `capacity` bytes.
+    8 read_keys(capacity: usize) -> io::Result<Vec<u8>> {
+        relay.read_keys(capacity)
     }
-    /// The modes saved under `number` back; `forget` gives them up after.
-    9 leave_raw(number: u32, forget: bool) -> () {
-        relay.leave_mode(number, forget);
+    /// Whether a key comes within `milliseconds`, a second at most.
+    9 keys_within(milliseconds: u32) -> bool {
+        let wait = milliseconds.min(LONGEST_LOOK_MS);
+        relay.keys.as_mut().is_some_and(|keys| keys.within(wait))
     }
-    /// Raw mode again after a pause; the modes saved first stay the ones restored.
-    14 resume_raw() -> () {
-        let _now = console::system::enter_raw();
+    /// The terminal given back for a suspension.
+    10 pause_keys() -> () {
+        if let Some(keys) = &mut relay.keys {
+            keys.pause();
+        }
     }
-    /// Drops what was typed ahead.
-    10 drop_typed_ahead() -> () {
-        console::system::drop_typed_ahead();
+    /// The terminal taken again after it.
+    13 resume_keys() -> () {
+        if let Some(keys) = &mut relay.keys {
+            keys.resume();
+        }
+    }
+    /// The terminal given back for good.
+    14 close_keys() -> () {
+        relay.keys = None;
     }
     /// The console prepared for UTF-8 and escape sequences.
     11 prepare() -> bool {
@@ -195,10 +163,6 @@ calls! { relay;
     /// The console as before [`prepare`]: given back by the parent itself after its last messages
     /// (main.rs), so that a worker cannot change the code page under the output filter (`TerminalFilter`).
     12 restore() -> () {}
-    /// SIGTSTP's default, or the handler while raw mode is on.
-    13 suspend_by_default(default: bool) -> () {
-        signals::suspend_by_default(default);
-    }
     /// The ending signal received.
     20 pending_signal() -> Option<Signal> {
         signals::pending_signal()
@@ -428,45 +392,6 @@ mod tests {
         for tag in TAGS {
             assert!(seen.insert(*tag), "the tag {tag} is taken twice");
         }
-    }
-
-    /// A signal recorded after the worker looked at the signals, while the parent waits for its
-    /// input, ends the wait at the next step instead of waiting for a key; input ends it at once.
-    #[test]
-    fn a_signal_between_the_look_and_the_read_ends_the_wait() {
-        let steps = std::cell::Cell::new(0);
-        let waited = until_input_or_signal(
-            |milliseconds| {
-                assert_eq!(milliseconds, SIGNAL_LOOK_MS);
-                steps.set(steps.get() + 1);
-                Ok(false)
-            },
-            || steps.get() == 2,
-        );
-        assert_eq!(
-            waited.map_err(|error| error.kind()),
-            Err(io::ErrorKind::Interrupted)
-        );
-        assert_eq!(steps.get(), 2);
-        assert!(until_input_or_signal(|_| Ok(true), || false).is_ok());
-        // A signal that comes as input arrives is answered before the read.
-        let looks = std::cell::Cell::new(0);
-        let late = until_input_or_signal(
-            |_| Ok(true),
-            || {
-                looks.set(looks.get() + 1);
-                looks.get() == 2
-            },
-        );
-        assert_eq!(
-            late.map_err(|error| error.kind()),
-            Err(io::ErrorKind::Interrupted)
-        );
-        let broken = until_input_or_signal(|_| Err(io::ErrorKind::BrokenPipe.into()), || false);
-        assert_eq!(
-            broken.map_err(|error| error.kind()),
-            Err(io::ErrorKind::BrokenPipe)
-        );
     }
 
     /// A fixed run of pseudo-random numbers (xorshift), the same on every run.

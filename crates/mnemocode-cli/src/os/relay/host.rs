@@ -21,9 +21,6 @@ use super::wire::{In, Out, malformed};
 /// The largest call the parent takes from its worker: the largest file it saves, with room.
 pub(super) const MOST_CALL: usize = 128 * 1024 * 1024;
 
-/// The most terminal modes the parent holds for its worker at once; the program nests two.
-const MOST_MODES: usize = 64;
-
 /// The kinds of file a worker may make: those MnemoCode writes, each by its extension, so that a
 /// worker taken over cannot plant a script, a program or a file without an extension that a tool
 /// runs (a git hook, `.gitconfig`, `.ssh\config`) where something would run it.
@@ -60,11 +57,8 @@ pub(crate) enum WorkerEnd {
 pub(super) struct Relay<'a> {
     worker: Worker,
     protection: &'a mut Protection,
-    /// The terminal modes saved for the worker, by number, each with when it was saved; `None` once
-    /// given back for good.
-    modes: Vec<Option<(u64, console::system::Saved)>>,
-    /// How many modes were saved so far, the order of the next.
-    saved: u64,
+    /// The keys of the terminal, while the worker reads them.
+    pub(super) keys: Option<console::KeySession>,
     /// What the worker writes to the console, passed on as the program writes it.
     screen: Shown,
 }
@@ -92,16 +86,13 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
     let mut relay = Relay {
         worker,
         protection,
-        modes: Vec::new(),
-        saved: 0,
+        keys: None,
         // One private screen where both streams reach the same terminal, else one each.
-        screen: Shown::new(console::same_terminal(
-            console::Stream::Output,
-            console::Stream::Error,
-        )),
+        screen: Shown::new(console::output_on_screen()),
     };
     let ended = relay.serve(Out::default().put(start), false);
-    relay.give_back_modes();
+    // The terminal as it was, where a worker that stopped left its keys hidden.
+    relay.keys = None;
     relay.give_back_screen();
     // The console keeps UTF-8 until main has written its last messages, which may name folders;
     // main gives the code pages back after them.
@@ -217,25 +208,33 @@ impl Relay<'_> {
         Ok(Out::default().put(&not_begun))
     }
 
-    /// Holds `saved` for the worker in a slot given back before, or a new one; its number, or none
-    /// past the most held at once, the modes given back. The program holds two at most, so only a
-    /// worker taken over meets the limit.
-    pub(super) fn hold_mode(&mut self, saved: console::system::Saved) -> Option<u32> {
-        let slot = match self.modes.iter().position(Option::is_none) {
-            Some(free) => free,
-            None if self.modes.len() < MOST_MODES => {
-                self.modes.push(None);
-                self.modes.len() - 1
+    /// Hides the terminal's keys for the worker, as [`console::KeySession::open`]; refused while they
+    /// are, which only a worker taken over asks for.
+    pub(super) fn open_keys(&mut self) -> Option<io::Result<()>> {
+        if self.keys.is_some() {
+            return Some(Err(io::ErrorKind::ResourceBusy.into()));
+        }
+        let opened = console::KeySession::open_for_worker()?;
+        Some(opened.map(|keys| self.keys = Some(keys)))
+    }
+
+    /// What was typed, up to `capacity` bytes: waits for one character, then takes those that are
+    /// there already, as of a paste.
+    pub(super) fn read_keys(&mut self, capacity: usize) -> io::Result<Vec<u8>> {
+        /// The bytes of the longest character.
+        const CHARACTER: usize = 4;
+        let keys = self.keys.as_mut().ok_or_else(refused)?;
+        let mut buffer = vec![0; capacity.min(64 * 1024)];
+        let mut read = keys.read(&mut buffer)?;
+        while read > 0 && buffer.len() - read >= CHARACTER && keys.within(0) {
+            match keys.read(&mut buffer[read..]) {
+                Ok(more @ 1..) => read += more,
+                // The end or a failure comes again at the next read.
+                _ => break,
             }
-            None => {
-                console::system::leave_raw(&saved);
-                return None;
-            }
-        };
-        let number = u32::try_from(slot).ok()?;
-        self.saved += 1;
-        self.modes[slot] = Some((self.saved, saved));
-        Some(number)
+        }
+        buffer.truncate(read);
+        Ok(buffer)
     }
 
     /// Writes what the worker sends to `stream`, its sequences filtered by secret-protection-core's
@@ -263,28 +262,6 @@ impl Relay<'_> {
                 stream,
                 up.iter().any(|(shown, _)| Some(*shown) == filtered),
             );
-        }
-    }
-
-    /// Gives back the modes saved under `number`; `forget` lets them go after.
-    pub(super) fn leave_mode(&mut self, number: u32, forget: bool) {
-        let Some(slot) = self.modes.get_mut(number as usize) else {
-            return;
-        };
-        if let Some((_, saved)) = slot {
-            console::system::leave_raw(saved);
-        }
-        if forget {
-            *slot = None;
-        }
-    }
-
-    /// Gives back every mode still held, the first saved last, as a worker that stopped left them.
-    fn give_back_modes(&mut self) {
-        let mut held: Vec<(u64, console::system::Saved)> = self.modes.drain(..).flatten().collect();
-        held.sort_by_key(|(order, _)| std::cmp::Reverse(*order));
-        for (_, saved) in held {
-            console::system::leave_raw(&saved);
         }
     }
 
