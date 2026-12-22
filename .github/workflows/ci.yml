@@ -102,7 +102,7 @@ jobs:
           cargo test --locked --workspace --no-run
           codesign --display --verbose=2 target/debug/mnemocode 2>&1 | grep 'flags=.*runtime'
       - name: Run the fast tests
-        run: cargo test --locked --workspace ${TARGET:+--target "$TARGET"}
+        run: cargo test --locked --workspace --no-fail-fast ${TARGET:+--target "$TARGET"}
 
   # W-DLL-SEARCH: each DLL the executable relies on is a KnownDLL of every Windows runner.
   knowndlls:
