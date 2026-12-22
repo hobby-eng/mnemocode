@@ -253,7 +253,7 @@ uses it under and the text of that licence.
 - `rand_core` 0.9.5: `MIT OR Apache-2.0`, used under MIT; [text 59](#text-59).
 - `rand_xoshiro` 0.7.0: `MIT OR Apache-2.0`, used under MIT; [text 61](#text-61).
 - `read-fonts` 0.47.0: `MIT OR Apache-2.0`, used under MIT; [text 33](#text-33).
-- `reed-solomon-core` 0.5.0: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
+- `reed-solomon-core` 0.5.1: `MIT OR Apache-2.0`, used under MIT; [text 62](#text-62).
 - `ripemd` 0.2.0: `MIT OR Apache-2.0`, used under MIT; [text 22](#text-22).
 - `rqrr` 0.11.0: `(MIT OR Apache-2.0) AND ISC`, used under MIT and ISC; [text 63](#text-63), [text 64](#text-64).
 - `rustc-hash` 2.1.5: `Apache-2.0 OR MIT`, used under MIT; [text 1](#text-1).
@@ -2598,7 +2598,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 62
 
-MIT, for reed-solomon-core 0.5.0, secret-protection-core 0.5.0.
+MIT, for reed-solomon-core 0.5.1, secret-protection-core 0.5.0.
 
 ```
 MIT License

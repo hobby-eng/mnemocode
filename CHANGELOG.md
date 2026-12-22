@@ -9,6 +9,7 @@
 - On Windows the program warns of a page file that is not encrypted. It cannot see BitLocker, so most computers get the warning; [Unencrypted swap](README.md#unencrypted-swap) says what to do. On macOS it warns where the system reports its swap unencrypted.
 - The menu no longer misses a request to end the program, such as TERM or a closed window, that comes right after a Ctrl+C.
 - On Windows, too, every question reads its keys through secret-protection-core's hidden terminal reading.
+- On Linux with systemd before 257, such as Ubuntu 24.04 and Debian 12, a command that may read a secret now keeps the system from going to sleep; 0.3.0 did so only with a later systemd.
 - On Windows the program writes to the console as Unicode text and no longer changes the console's code pages.
 - The names of files and folders are shown byte for byte: a part that is not Unicode text is written as `\x{ff}`.
 
@@ -17,7 +18,7 @@
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.
 - `PhraseError::NoMemory` (`core.words.no-memory`): the system gave no memory for a passphrase's normal form.
 - `secret::with_scrubbed_stack(work)` runs `work` and then clears the stack it used, on every target. It replaces `secret::scrub_stack`.
-- secret-protection-core and reed-solomon-core 0.5.0, taken from their repositories by the tags of their releases. They replace the library's own store of wiped pages, its normal form of phrases and its arithmetic of SSKR shares.
+- secret-protection-core 0.5.0 and reed-solomon-core 0.5.1, taken from their repositories by the tags of their releases. They replace the library's own store of wiped pages, its normal form of phrases and its arithmetic of SSKR shares.
 - wasm-bindgen 0.2.130, pdf-writer 0.16.0, zune-jpeg 0.5.17 and libc 0.2.192.
 
 ## 0.3.0

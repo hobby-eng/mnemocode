@@ -157,7 +157,7 @@ gives the decisions, the evidence and what is open.
 The table is the set as proposed; `Cargo.lock` holds the versions in use. Since then sha2 0.11.3,
 zeroize 1.9.2, skrifa 0.50.0, image-webp 0.2.5, pdf-writer 0.16.0, zune-jpeg 0.5.17, wasm-bindgen 0.2.130, libc 0.2.192, windows-sys 0.101.0, unicode-properties 0.1.5 and unicode-script 0.5.9 (decision 7) have
 replaced the versions below, and with 0.3.0 the core takes secret-protection-core and
-reed-solomon-core, since 2026-12-22 both at 0.5.0, taken from their repositories by the tags of their releases (0.4.1 and 0.4.0 before), and no longer libc
+reed-solomon-core, at 0.5.0 and 0.5.1 since 2026-12-31, taken from their repositories by the tags of their releases (0.4.1 and 0.4.0 before), and no longer libc
 and windows-sys, which moved to the command line with zeroize and secret-protection-core
 (decision 8, ADR 0014). The count of direct dependencies below is that of the proposal.
 
