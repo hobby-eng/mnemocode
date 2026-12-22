@@ -13,10 +13,11 @@ mod progress;
 pub(crate) mod result;
 mod screen_rows;
 
+use std::path::Path;
 use std::sync::OnceLock;
 
 use mnemocode::text::widths::text_width;
-use secret_protection_core::displayable;
+use secret_protection_core::{displayable, displayable_os};
 
 use crate::os::{self, Environment, Stream};
 
@@ -269,6 +270,12 @@ pub(crate) fn paint(channel: Channel, code: &str, text: &str) -> String {
 /// Outside text for display only: each control, separator and direction mark becomes U+FFFD.
 pub(crate) fn printable(text: &str) -> String {
     displayable(text).into_owned()
+}
+
+/// A path for display only, as [`printable`]; each byte of it that is no UTF-8 is shown as its
+/// number, so that two such names stay apart.
+pub(crate) fn printable_path(path: &Path) -> String {
+    displayable_os(path.as_os_str()).into_owned()
 }
 
 /// `text` without its colour codes.

@@ -481,7 +481,7 @@ fn report_left(left: Vec<std::path::PathBuf>, unused: Vec<os::LeftPrepared>) {
         terminal::notice(
             &format!(
                 "A private temporary folder, which may hold a copy of the export, could not be removed: {}. Delete it.",
-                terminal::printable(&folder.to_string_lossy())
+                terminal::printable_path(&folder)
             ),
             terminal::NoticeKind::Warning,
         );
@@ -511,7 +511,7 @@ fn report_left(left: Vec<std::path::PathBuf>, unused: Vec<os::LeftPrepared>) {
         terminal::notice(
             &format!(
                 "{what} {}, made for the files before the seed phrase was read, {end}{advice}.",
-                terminal::printable(&path.to_string_lossy())
+                terminal::printable_path(path)
             ),
             terminal::NoticeKind::Warning,
         );

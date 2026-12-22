@@ -108,7 +108,7 @@ impl std::fmt::Display for InputError {
             Self::UnreadableInFolder(path) => write!(
                 f,
                 "The file {} of this folder could not be read, and it may hold a backup: nothing is chosen. Let it be read, or move it out of the folder.",
-                secret_protection_core::displayable(&path.to_string_lossy())
+                crate::terminal::printable_path(path)
             ),
             Self::TooManyFiles(most) => write!(
                 f,

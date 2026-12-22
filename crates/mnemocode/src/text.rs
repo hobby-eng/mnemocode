@@ -4,8 +4,9 @@
 //! and the cells text takes on a terminal. Each lives in one submodule and is written once
 //! (CORE-10); the front ends call these instead of writing their own.
 
-/// Text from outside as it may be shown: secret-protection-core's rule, the one every part uses.
-pub use secret_protection_core::displayable;
+/// Text from outside, and a name the system gives, as each may be shown: secret-protection-core's
+/// rule, the one every part uses.
+pub use secret_protection_core::{displayable, displayable_os};
 
 pub mod codes;
 pub mod hex;

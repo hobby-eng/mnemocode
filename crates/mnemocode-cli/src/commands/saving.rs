@@ -20,7 +20,7 @@ use crate::output::{
 };
 use crate::terminal::{
     self, Choice, NoticeKind, clear_private_screen, end_warnings, lasting_warning, notice,
-    on_private_screen, printable, showing_result,
+    on_private_screen, printable, printable_path, showing_result,
 };
 
 /// What a result is called in the sentences about it.
@@ -84,7 +84,7 @@ fn left_behind(folder: bool, error: FileError) -> (FileError, Vec<String>) {
     let mut notices = Vec::new();
     let mut failure = error;
     if let FileError::FailedSaveLeftReservation { reservation, cause } = failure {
-        let reservation = printable(&reservation.to_string_lossy());
+        let reservation = printable_path(&reservation);
         notices.push(if folder {
             format!(
                 "The new folder {reservation}, which may hold some of its files, could not be removed: delete it."
@@ -99,7 +99,7 @@ fn left_behind(folder: bool, error: FileError) -> (FileError, Vec<String>) {
     if let FileError::FailedSaveLeftCopy { staging, cause } = failure {
         notices.push(format!(
             "Its private staged copy {}, which may hold part of the result, could not be removed: delete it.",
-            printable(&staging.to_string_lossy())
+            printable_path(&staging)
         ));
         failure = *cause;
     }

@@ -13,7 +13,7 @@ use crate::args::{
     FILE_OUTPUTS, FOLDER_OUTPUTS, Given, Parsed, is_on, option_label, value, values,
 };
 use crate::os::{self, Entry, FileError, FileLook, Needs};
-use crate::terminal::{self, lasting_warning, printable, warning_with_more};
+use crate::terminal::{self, lasting_warning, printable, printable_path, warning_with_more};
 
 /// The most numbered copies of one name.
 pub(crate) const MAX_COPY_NUMBER: usize = 999;
@@ -201,7 +201,7 @@ pub(crate) fn resolved(path: &str) -> PathBuf {
 /// A saved file's or folder's `path` as a message names it: in full, from the root, so that it is
 /// found wherever the program was started.
 pub(crate) fn shown_path(path: &str) -> String {
-    printable(&resolved(path).to_string_lossy())
+    printable_path(&resolved(path))
 }
 
 /// Whether `child` is `parent` or lies inside it, by their resolved names.
@@ -318,7 +318,7 @@ pub(crate) fn check_ruled(path: &str) -> Result<(), OutputError> {
     }
     let names: Vec<String> = ruled
         .iter()
-        .map(|folder| terminal::printable(&folder.to_string_lossy()))
+        .map(|folder| terminal::printable_path(folder))
         .collect();
     Err(OutputError::OutsideRuled(names.join(", ")))
 }

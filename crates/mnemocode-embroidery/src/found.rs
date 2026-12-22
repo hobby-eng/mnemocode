@@ -14,7 +14,7 @@ use mnemocode::recovery::marked::MissingCodes;
 use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
 use mnemocode::sskr::share::{Share, ShareInfo};
-use mnemocode::text::displayable;
+use mnemocode::text::displayable_os;
 use mnemocode_cards::printed::{Found, MOST_FILE_CODES, Page, found_in, pages_bounded};
 
 use crate::{chart, legend, phrase};
@@ -739,7 +739,7 @@ fn shares_label(kinds: &[FileKind]) -> &'static str {
 pub fn place_of(files: &[PathBuf], root: &Path) -> Option<String> {
     // A file's name is shown, never obeyed: a control character in it becomes U+FFFD.
     let shown = |path: &Path| {
-        displayable(&path.strip_prefix(root).unwrap_or(path).to_string_lossy()).into_owned()
+        displayable_os(path.strip_prefix(root).unwrap_or(path).as_os_str()).into_owned()
     };
     match files {
         [one] => Some(shown(one)),

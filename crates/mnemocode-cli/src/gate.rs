@@ -11,7 +11,7 @@ use crate::input::assert_terminal;
 use crate::os::{Protection, Signal, unprotected_swap};
 use crate::output::{report_renamed, warn_of_cloud_copies};
 use crate::terminal::{
-    Interrupted, NoticeKind, PrivateScreen, notice, printable, warning_with_more,
+    Interrupted, NoticeKind, PrivateScreen, notice, printable, printable_path, warning_with_more,
 };
 
 /// How a command ended other than done: refused, cancelled by the person, or ended by a signal.
@@ -166,7 +166,7 @@ fn warn_of_shared_outputs() {
         notice(
             &format!(
                 "{} is not private to your account: other accounts, or anyone who opens its drive, may read and change what is saved there.",
-                printable(&made.to_string_lossy())
+                printable_path(&made)
             ),
             NoticeKind::Warning,
         );

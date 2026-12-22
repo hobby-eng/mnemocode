@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use mnemocode::refusal::Refusal;
 use mnemocode::text::limits::InputTooLarge;
-use secret_protection_core::displayable;
+use secret_protection_core::displayable_os;
 
 /// Why a file could not be read or a result could not be published.
 #[derive(Debug)]
@@ -63,7 +63,7 @@ pub(crate) enum FileError {
 
 /// A path for a message: control characters replaced (CAP-CLI-SAFE-DISPLAY-TEXT).
 fn shown(path: &Path) -> String {
-    displayable(&path.to_string_lossy()).into_owned()
+    displayable_os(path.as_os_str()).into_owned()
 }
 
 impl fmt::Display for FileError {

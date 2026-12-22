@@ -34,7 +34,7 @@ pub(super) struct Unidentified(PathBuf);
 
 impl std::fmt::Display for Unidentified {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let shown = secret_protection_core::displayable(&self.0.to_string_lossy()).into_owned();
+        let shown = secret_protection_core::displayable_os(self.0.as_os_str());
         write!(
             f,
             "the folder just made, {shown}, could not be told from another one at its name; it is left: delete it if it is empty"
