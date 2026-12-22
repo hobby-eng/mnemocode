@@ -121,6 +121,14 @@ pub(super) fn placed_after(
     end
 }
 
+/// Writes the characters of `line` from `from` to `to` to the terminal; bytes that are no character,
+/// from a terminal that is not in UTF-8, are left out.
+fn write_part(line: &[u8], from: usize, to: usize) {
+    for chunk in line.get(from..to).unwrap_or_default().utf8_chunks() {
+        let _ignored = crate::os::write_error(chunk.valid());
+    }
+}
+
 fn previous_character(line: &[u8], position: usize) -> usize {
     let mut start = position;
     while start > 0
@@ -466,7 +474,7 @@ impl ShownLine {
             cursor_right(self.start)
         ));
         self.hint_shown = false;
-        let _ignored = crate::os::write_error(line.get(..length).unwrap_or_default());
+        write_part(line, 0, length);
         self.counted_bytes = 0;
         self.counted_end = self.start;
         self.last_base = None;
@@ -494,21 +502,19 @@ impl ShownLine {
             {
                 if self.marks_at_edge {
                     let from = previous_character(line, cursor);
-                    let _ignored =
-                        crate::os::write_error(line.get(from..cursor).unwrap_or_default());
+                    write_part(line, from, cursor);
                 } else {
                     let base_end = next_character(line, base, length);
                     let column = (end - width_of(line, base, base_end)) % self.columns;
                     error_raw(&format!("{}\r{}", cursor_up(1), cursor_right(column)));
-                    let _ignored =
-                        crate::os::write_error(line.get(base..length).unwrap_or_default());
+                    write_part(line, base, length);
                     self.marks_at_edge = true;
                 }
                 return;
             }
         }
         let from = previous_character(line, cursor);
-        let _ignored = crate::os::write_error(line.get(from..cursor).unwrap_or_default());
+        write_part(line, from, cursor);
         self.marks_at_edge = false;
         self.cursor_row = self.settle(end);
     }

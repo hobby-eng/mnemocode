@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use secret_protection_core::{
     self as spc, CallEnd, TerminalFilter, TerminalStream, Worker, WorkerError,
 };
+use zeroize::Zeroizing;
 
 use super::super::console;
 use super::super::files::{self, FileError};
@@ -94,8 +95,8 @@ pub(super) fn run(protection: &mut Protection, start: &Start) -> WorkerEnd {
     // The terminal as it was, where a worker that stopped left its keys hidden.
     relay.keys = None;
     relay.give_back_screen();
-    // The console keeps UTF-8 until main has written its last messages, which may name folders;
-    // main gives the code pages back after them.
+    // The console keeps showing sequences until main has written its last messages; main gives its
+    // modes back after them.
     let reason = match ended {
         Ok(Served::Exit(status)) => {
             let _ended = relay.worker.end();
@@ -238,15 +239,15 @@ impl Relay<'_> {
     }
 
     /// Writes what the worker sends to `stream`, its sequences filtered by secret-protection-core's
-    /// `TerminalFilter`; never to standard input. A terminal that refuses a piece takes nothing
+    /// `TerminalFilter`; never to standard input. A terminal that refuses a write takes nothing
     /// more of the worker's, and [`Relay::serve`] stops it (`Shown`).
     pub(super) fn show(&mut self, stream: console::Stream, bytes: &[u8]) -> io::Result<()> {
         let Some(filtered) = terminal_stream(stream) else {
             return Err(refused());
         };
         let terminal = console::system::is_terminal(stream);
-        let written = self.screen.show(filtered, terminal, bytes, |piece| {
-            console::system::write_all(stream, piece)
+        let written = self.screen.show(filtered, terminal, bytes, |text| {
+            console::write_text(stream, text)
         });
         self.mark_screens();
         written
@@ -269,7 +270,8 @@ impl Relay<'_> {
     /// messages; a worker that ended well left nothing.
     fn give_back_screen(&mut self) {
         for (stream, bytes) in self.screen.filter.left_up() {
-            if console::system::write_all(console_stream(stream), bytes).is_ok() {
+            let text = str::from_utf8(bytes).unwrap_or_default();
+            if console::write_text(console_stream(stream), text).is_ok() {
                 self.screen.filter.given_back(stream);
             }
         }
@@ -504,24 +506,28 @@ impl Shown {
         }
     }
 
-    /// Passes `bytes` of `stream` through the filter to `write`, which stops at its first error;
-    /// `terminal` where the stream is one, whose error ends the worker's output.
+    /// Hands what the filter passes of `bytes` of `stream` to `write` in one text, as its pieces may
+    /// end inside a character; `terminal` where the stream is one, whose error ends the worker's
+    /// output.
     fn show(
         &mut self,
         stream: TerminalStream,
         terminal: bool,
         bytes: &[u8],
-        mut write: impl FnMut(&[u8]) -> io::Result<()>,
+        write: impl FnOnce(&str) -> io::Result<()>,
     ) -> io::Result<()> {
         if self.failed {
             return Err(refused());
         }
-        let mut written = Ok(());
-        self.filter.filter(stream, bytes, |piece| {
-            if written.is_ok() {
-                written = write(piece);
-            }
-        });
+        // Beside `bytes`, the few that the filter held of a sequence or a character split before.
+        let mut passed = Zeroizing::new(Vec::with_capacity(bytes.len() + 64));
+        self.filter
+            .filter(stream, bytes, |piece| passed.extend_from_slice(piece));
+        let written = match str::from_utf8(&passed) {
+            Ok("") => Ok(()),
+            Ok(text) => write(text),
+            Err(_) => Err(malformed()),
+        };
         self.filter.delivered(stream, written.is_ok());
         if written.is_err() && terminal {
             self.failed = true;
@@ -579,29 +585,20 @@ mod tests {
         assert_eq!(list.contains(&spc::Protection::LowIntegrity), cfg!(windows));
     }
 
-    /// A terminal that takes the first piece of a write and refuses the next gets nothing more of
-    /// the worker's on either stream, and the filter names the private screen to leave; a pipe
-    /// that refuses answers with its error and still takes later writes.
+    /// A terminal that refuses a write gets nothing more of the worker's on either stream, and the
+    /// filter names the private screen to leave, as part of the write may have shown; a pipe that
+    /// refuses answers with its error and still takes later writes.
     #[test]
     fn a_terminal_that_refused_a_write_takes_nothing_more() {
         let mut shown = Shown::new(true);
-        let mut calls = 0;
-        let mut refuse_second = |_: &[u8]| {
-            calls += 1;
-            if calls == 1 {
-                Ok(())
-            } else {
-                Err(io::Error::from(io::ErrorKind::WriteZero))
-            }
-        };
-        // Long enough to need more than one piece of the filter's 256 bytes.
-        let words = format!("\x1b[?1049h{}", "word ".repeat(200));
-        let first = shown.show(
-            TerminalStream::Error,
-            true,
-            words.as_bytes(),
-            &mut refuse_second,
-        );
+        // Longer than a piece of the filter's 256 bytes, which come in one text.
+        let words = format!("\x1b[?1049h{}", "слово ".repeat(200));
+        let mut given = String::new();
+        let first = shown.show(TerminalStream::Error, true, words.as_bytes(), |text| {
+            given.push_str(text);
+            Err(io::Error::from(io::ErrorKind::WriteZero))
+        });
+        assert_eq!(given, words);
         assert!(first.is_err() && shown.failed);
         assert!(!shown.filter.left_up().is_empty());
         let mut later = 0;

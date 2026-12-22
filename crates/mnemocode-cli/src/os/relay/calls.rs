@@ -91,8 +91,8 @@ fn refused() -> io::Error {
 const LONGEST_LOOK_MS: u32 = 1_000;
 
 calls! { relay;
-    /// Writes `bytes` to `stream`.
-    1 write_all(stream: Stream, bytes: Vec<u8>) -> io::Result<()> {
+    /// Writes the text of `bytes` to `stream`.
+    1 write_text(stream: Stream, bytes: Vec<u8>) -> io::Result<()> {
         relay.show(stream, &bytes)
     }
     /// Up to `capacity` bytes of standard input.
@@ -156,12 +156,12 @@ calls! { relay;
     14 close_keys() -> () {
         relay.keys = None;
     }
-    /// The console prepared for UTF-8 and escape sequences.
+    /// The console prepared for escape sequences.
     11 prepare() -> bool {
         console::system::prepare()
     }
     /// The console as before [`prepare`]: given back by the parent itself after its last messages
-    /// (main.rs), so that a worker cannot change the code page under the output filter (`TerminalFilter`).
+    /// (main.rs), so that a worker cannot turn the sequences off under its last output.
     12 restore() -> () {}
     /// The ending signal received.
     20 pending_signal() -> Option<Signal> {

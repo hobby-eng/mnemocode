@@ -537,12 +537,12 @@ pub(crate) fn error_raw(text: &str) {
 /// be taken for done when the terminal refused them.
 pub(crate) fn error_raw_checked(text: &str) -> std::io::Result<()> {
     page::record_written(text);
-    os::write_error(text.as_bytes())
+    os::write_error(text)
 }
 
 /// Writes `text` to standard error, outside the page of the private screen.
 fn error_raw_unrecorded(text: &str) {
-    let _ignored = os::write_error(text.as_bytes());
+    let _ignored = os::write_error(text);
 }
 
 /// The first failure to write standard output. The command ends with it (`output_failure`), so that
@@ -562,7 +562,7 @@ pub(crate) fn result_line(text: &str) {
 
 /// Writes `text` to standard output as it is, keeping the first failure.
 pub(crate) fn result_raw(text: &str) {
-    if let Err(error) = os::write_output(text.as_bytes()) {
+    if let Err(error) = os::write_output(text) {
         let _first = OUTPUT_FAILURE.set(error);
     }
 }

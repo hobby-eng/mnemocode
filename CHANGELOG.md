@@ -9,6 +9,7 @@
 - On Windows the program warns of a page file that is not encrypted. It cannot see BitLocker, so most computers get the warning; [Unencrypted swap](README.md#unencrypted-swap) says what to do. On macOS it warns where the system reports its swap unencrypted.
 - The menu no longer misses a request to end the program, such as TERM or a closed window, that comes right after a Ctrl+C.
 - On Windows, too, every question reads its keys through secret-protection-core's hidden terminal reading.
+- On Windows the program writes to the console as Unicode text and no longer changes the console's code pages.
 - The names of files and folders are shown byte for byte: a part that is not Unicode text is written as `\x{ff}`.
 
 ### Libraries

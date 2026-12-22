@@ -1,6 +1,6 @@
-//! The standard descriptors, read and written without std's static buffers (never freed, so never
-//! wiped), the keys of a terminal, which secret-protection-core's `HiddenInput` reads and which
-//! drops what was typed ahead, so that a key pressed before a question is never taken as its
+//! The standard streams, read here and written through secret-protection-core without std's static
+//! buffers (never freed, so never wiped), the keys of a terminal, which its `HiddenInput` reads and
+//! which drops what was typed ahead, so that a key pressed before a question is never taken as its
 //! answer, and the terminal around a command that this program runs.
 
 #![allow(
@@ -12,7 +12,9 @@
 use std::io;
 use std::time::Duration;
 
-use secret_protection_core::{CtrlC, HiddenInput, PrivateScreen, TerminalState};
+use secret_protection_core::{
+    CtrlC, HiddenInput, PrivateScreen, TerminalState, write_secret, write_secret_to_stderr,
+};
 
 use super::signals::{self, suspend_by_default};
 
@@ -27,14 +29,14 @@ pub(crate) enum Stream {
     Error,
 }
 
-/// Writes all of `bytes` to standard output.
-pub(crate) fn write_output(bytes: &[u8]) -> io::Result<()> {
-    write_all(Stream::Output, bytes)
+/// Writes `text` whole to standard output.
+pub(crate) fn write_output(text: &str) -> io::Result<()> {
+    write_text(Stream::Output, text)
 }
 
-/// Writes all of `bytes` to standard error.
-pub(crate) fn write_error(bytes: &[u8]) -> io::Result<()> {
-    write_all(Stream::Error, bytes)
+/// Writes `text` whole to standard error.
+pub(crate) fn write_error(text: &str) -> io::Result<()> {
+    write_text(Stream::Error, text)
 }
 
 #[cfg(unix)]
@@ -57,26 +59,6 @@ pub(super) mod system {
     pub(crate) fn is_terminal(stream: Stream) -> bool {
         // SAFETY: the standard descriptors stay open for the life of the process.
         unsafe { BorrowedFd::borrow_raw(descriptor(stream)) }.is_terminal()
-    }
-
-    /// Writes all of `bytes` to `stream`, again after an interruption by a signal.
-    pub(crate) fn write_all(stream: Stream, mut bytes: &[u8]) -> io::Result<()> {
-        while !bytes.is_empty() {
-            // SAFETY: write reads at most `bytes.len()` bytes of the slice, which lives for the call.
-            let written =
-                unsafe { libc::write(descriptor(stream), bytes.as_ptr().cast(), bytes.len()) };
-            match usize::try_from(written) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(count) => bytes = bytes.get(count..).unwrap_or_default(),
-                Err(_) => {
-                    let error = io::Error::last_os_error();
-                    if error.kind() != io::ErrorKind::Interrupted {
-                        return Err(error);
-                    }
-                }
-            }
-        }
-        Ok(())
     }
 
     /// Reads what standard input has, up to `buffer`'s length; 0 at its end. A signal interrupts
@@ -192,17 +174,14 @@ pub(super) mod system {
     use std::io::IsTerminal;
     use std::os::windows::io::BorrowedHandle;
     use std::ptr;
-    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
-        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleCP, GetConsoleMode,
-        GetConsoleOutputCP, GetStdHandle, ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE,
-        STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
+        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
+        ReadConsoleW, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        SetConsoleMode,
     };
-
-    /// UTF-8's code page.
-    const UTF8: u32 = 65001;
 
     fn handle(stream: Stream) -> HANDLE {
         let which: STD_HANDLE = match stream {
@@ -224,8 +203,9 @@ pub(super) mod system {
             && unsafe { BorrowedHandle::borrow_raw(handle) }.is_terminal()
     }
 
-    /// Writes all of `bytes` to `stream`, as UTF-8 (`prepare` set the console's code page).
-    pub(crate) fn write_all(stream: Stream, mut bytes: &[u8]) -> io::Result<()> {
+    /// Writes all of `bytes`, plain ASCII such as a sequence, to `stream` with the system's call
+    /// alone, for the panic hook: under any lock, and in any code page of the console.
+    pub(crate) fn write_ascii(stream: Stream, mut bytes: &[u8]) -> io::Result<()> {
         let handle = handle(stream);
         while !bytes.is_empty() {
             let chunk = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
@@ -342,23 +322,18 @@ pub(super) mod system {
     /// Nothing was taken.
     pub(crate) const fn give_echo_back_now() {}
 
-    /// The console's code pages before this program, which belong to the console.
-    static CODE_PAGES: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
     /// The modes of standard output's and standard error's console before this program, each with
     /// [`KEPT`] once it is kept.
     static OUTPUT_MODES: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
     /// The mark of a kept mode, above its 32 bits.
     const KEPT: u64 = 1 << 32;
 
-    /// Gives the console its code pages and output modes back; a hidden reading's input mode is
+    /// Gives the console its output modes back; a hidden reading's input mode is
     /// secret-protection-core's to give back, after an abort too.
     pub(crate) fn restore() {
-        let [input, output] = &CODE_PAGES;
-        // SAFETY: the calls take code pages, handles and modes only; 0, none read, is refused and
-        // changes nothing. Each is given back once: a second call finds 0 and changes nothing.
+        // SAFETY: the calls take handles and modes only. Each mode is given back once: a second call
+        // finds none kept and changes nothing.
         unsafe {
-            SetConsoleCP(input.swap(0, Ordering::SeqCst));
-            SetConsoleOutputCP(output.swap(0, Ordering::SeqCst));
             for (stream, kept) in [Stream::Output, Stream::Error]
                 .into_iter()
                 .zip(&OUTPUT_MODES)
@@ -372,26 +347,14 @@ pub(super) mod system {
         }
     }
 
-    /// UTF-8 in and out of the console, and escape sequences on its output; whether standard
-    /// error's console, where the private screen is, reads back as showing them (one that is no
-    /// console has no screen to keep). A console that does not is never given the private screen.
+    /// Escape sequences on the console's output; whether standard error's console, where the private
+    /// screen is, reads back as showing them (one that is no console has no screen to keep). A console that does not is never given the private screen.
     pub(crate) fn prepare() -> bool {
         let mut shown = true;
-        let [input, output] = &CODE_PAGES;
-        // SAFETY: the calls take code pages, handles and modes only.
+        // SAFETY: the calls take handles and modes only.
         unsafe {
-            // The pages found first are kept until restore: a worker's start asks this process to
-            // prepare its console again (os::relay), when it is in UTF-8 already.
-            let _first =
-                input.compare_exchange(0, GetConsoleCP(), Ordering::SeqCst, Ordering::SeqCst);
-            let _first = output.compare_exchange(
-                0,
-                GetConsoleOutputCP(),
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            );
-            SetConsoleCP(UTF8);
-            SetConsoleOutputCP(UTF8);
+            // The modes found first are kept until restore: a worker's start asks this process to
+            // prepare its console again (os::relay), when it shows sequences already.
             // Both modes are read before either changes: standard output and standard error may be
             // one screen buffer, whose first change the second read would keep (AUD-013).
             let mut found = [None; 2];
@@ -429,10 +392,15 @@ pub(super) mod system {
 // In a worker each of these asks the parent, which owns the console (relay.rs).
 use super::relay::{in_parent, parent, remote};
 
-/// Writes all of `bytes` to `stream`.
-pub(crate) fn write_all(stream: Stream, bytes: &[u8]) -> io::Result<()> {
-    in_parent!(parent::write_all(stream, bytes.to_vec()));
-    system::write_all(stream, bytes)
+/// Writes `text` to `stream` whole, past std's buffer, which nothing wipes; on a Windows console as
+/// UTF-16, whatever its code page.
+pub(crate) fn write_text(stream: Stream, text: &str) -> io::Result<()> {
+    in_parent!(parent::write_text(stream, text.as_bytes().to_vec()));
+    match stream {
+        Stream::Output => write_secret(text),
+        Stream::Error => write_secret_to_stderr(text),
+        Stream::Input => Err(io::ErrorKind::Unsupported.into()),
+    }
 }
 
 /// Copies into `buffer` what the parent `read` for a worker, no more than it was asked for.
@@ -474,8 +442,8 @@ pub(crate) fn terminal_size() -> Option<(u16, u16)> {
     secret_protection_core::terminal_size()
 }
 
-/// Prepares the console for UTF-8 and escape sequences, on Windows; nothing elsewhere. Whether
-/// standard error's console shows the sequences, which the private screen needs.
+/// Prepares the console for escape sequences, on Windows; nothing elsewhere. Whether standard
+/// error's console shows them, which the private screen needs.
 pub(crate) fn prepare() -> bool {
     in_parent!(parent::prepare());
     system::prepare()

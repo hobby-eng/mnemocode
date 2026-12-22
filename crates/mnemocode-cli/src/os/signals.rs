@@ -511,11 +511,11 @@ mod system {
     /// Writes `bytes` to `stream`, from the panic hook: Windows's abort runs no handler. Whether it
     /// took them whole.
     pub(super) fn write_once(stream: Stream, bytes: &[u8]) -> bool {
-        crate::os::console::system::write_all(stream, bytes).is_ok()
+        crate::os::console::system::write_ascii(stream, bytes).is_ok()
     }
 
-    /// Gives the console its code pages and modes back, from the panic hook: with atomics only, so
-    /// that a panic under any lock reaches it.
+    /// Gives the console its modes back, from the panic hook: with atomics only, so that a panic
+    /// under any lock reaches it.
     pub(super) fn give_back_console() {
         crate::os::console::system::restore();
     }
