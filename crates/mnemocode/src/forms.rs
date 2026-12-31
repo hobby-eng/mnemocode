@@ -616,6 +616,73 @@ mod tests {
         assert_eq!(Form::English.word_codes(&[0, 2048]), None);
     }
 
+    /// Text that fits no form is refused in the form that more than half of its codes are in, an
+    /// unread one left out, and by the place of its first wrong code where fewer than half are wrong.
+    #[test]
+    fn mistyped_codes_are_told_by_the_form_and_the_place() {
+        for (text, form) in [
+            ("1 2 x", Form::Indexes),
+            ("1 x", Form::English),
+            ("? ? ? 1 2 x", Form::Indexes),
+            ("7684 5728 x", Form::Unicode),
+            ("7684 x", Form::English),
+            // Codes run together, one of a digit short or with an unread one, in either case.
+            ("4e004e03????", Form::Unicode),
+            ("4e004e034", Form::Unicode),
+            // No more digits than two codes have, and letters alone, may be a word.
+            ("4e004e0?", Form::English),
+            ("deadbeef????", Form::English),
+        ] {
+            assert_eq!(Form::nearest(text), form, "{text}");
+        }
+        for (form, text, place) in [
+            (Form::Indexes, "1 ? x 2 3", Some(3)),
+            (Form::Indexes, "1 2 0 x 4", Some(3)),
+            (Form::Indexes, "1 x", None),
+            (Form::Indexes, "1 x 2 y", None),
+            (Form::Unicode, "7684 5728 zzzz", Some(3)),
+            (Form::Unicode, "7684 5728 zzzzz", None),
+            (Form::Unicode, "7684 5728", None),
+            (Form::Colors, "#000064 x #000064", None),
+        ] {
+            assert_eq!(form.misread_place(text), place, "{text}");
+        }
+    }
+
+    /// Colors may be typed in any order, and each code is told where it was typed; the codes of other
+    /// forms stand where they are typed.
+    #[test]
+    fn colors_typed_in_another_order_are_told_where_they_stand() {
+        let indexes: Vec<u16> = (0..12).map(|word| word * 100).collect();
+        let reversed = |text: &str, colors: usize| {
+            let codes: Vec<char> = text.chars().filter(|code| !code.is_whitespace()).collect();
+            let each = codes.len() / colors;
+            let parts: Vec<String> = codes
+                .chunks(each)
+                .map(|part| part.iter().collect())
+                .collect();
+            parts.into_iter().rev().collect::<Vec<_>>().join(" ")
+        };
+        let colors = Form::Colors.elements(&indexes).unwrap();
+        let count = colors.len();
+        let text = reversed(&Form::Colors.codes(&indexes).unwrap(), count);
+        let expected: Vec<usize> = (0..count).rev().collect();
+        assert_eq!(Form::Colors.typed_places(&text, count), Ok(expected));
+        // Two codes a color, which keep their order.
+        let points = Form::ColorsUnicode.elements(&indexes).unwrap();
+        assert_eq!(points.len(), 2 * count);
+        let text = reversed(&Form::ColorsUnicode.codes(&indexes).unwrap(), count);
+        let expected: Vec<usize> = (0..count)
+            .rev()
+            .flat_map(|color| [2 * color, 2 * color + 1])
+            .collect();
+        assert_eq!(
+            Form::ColorsUnicode.typed_places(&text, points.len()),
+            Ok(expected)
+        );
+        assert_eq!(Form::Indexes.typed_places("3 1", 2), Ok(vec![0, 1]));
+    }
+
     #[test]
     fn symbols_with_a_hash_before_them_are_guessed_as_color_unicode() {
         assert_eq!(

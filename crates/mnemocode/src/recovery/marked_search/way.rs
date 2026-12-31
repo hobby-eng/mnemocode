@@ -520,3 +520,28 @@ impl Search for WaySearch {
         self.result.unwrap_or(MissingCodesResult::Stopped)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::self_check::vectors::PUBLIC_MNEMONIC;
+
+    /// Of codes for one phrase those are kept that give it alone, whichever the search met first.
+    #[test]
+    fn codes_that_give_one_phrase_are_kept_before_those_that_give_two() {
+        let phrase = Phrase::parse(PUBLIC_MNEMONIC).unwrap();
+        let date = Date::new(2026, 9, 23).unwrap();
+        let codes = Backup::encode(&phrase, &[date], Form::Unicode, Mode::SeedshiftLegacy);
+        let encoding = codes.unwrap();
+        // The last word written keeps the checksum; the one that the shift gave does not.
+        let two = encoding.backup;
+        let mut shifted = Zeroizing::new(two.indexes().to_vec());
+        *shifted.last_mut().unwrap() = encoding.original_last_word.unwrap();
+        let one = Backup::of(&shifted, Form::Unicode, Mode::SeedshiftLegacy).unwrap();
+        assert!(two.gives_several() && !one.gives_several());
+        assert!(tells_more(&one, None) && tells_more(&two, None));
+        assert!(tells_more(&one, Some(&two)));
+        assert!(!tells_more(&two, Some(&one)));
+        assert!(!tells_more(&two, Some(&two)) && !tells_more(&one, Some(&one)));
+    }
+}

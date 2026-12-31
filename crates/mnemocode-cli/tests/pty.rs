@@ -459,6 +459,30 @@ fn re_encode_checks_what_is_given_before_its_first_question() {
     }
 }
 
+/// The phrase of the old backup is shown before the person is asked whether it is theirs.
+#[test]
+fn re_encode_shows_the_old_phrase_before_it_asks_whether_it_is_right() {
+    let mut session = Session::start(
+        PROGRAM,
+        &[
+            "re-encode",
+            "--ask-secrets",
+            "--old-mode",
+            "direct",
+            "--mode",
+            "direct",
+            "--format",
+            "unicode",
+        ],
+    );
+    session.wait_for("Enter the encoded seed phrase");
+    let codes = "7684 7684 7684 7684 7684 7684 7684 7684 7684 7684 7684 5728";
+    session.press(&format!("{codes}\r"));
+    session.wait_for("12. about");
+    session.press("\x03");
+    session.end();
+}
+
 #[test]
 fn menu_seedshift_dates_are_asked_after_the_settings_and_cancel_privately() {
     for version in ["1", "2"] {

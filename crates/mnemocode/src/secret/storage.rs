@@ -110,6 +110,12 @@ mod tests {
         let owner = SecretU16s::new(values);
         let mut cloned = owner.clone();
         assert_eq!(&*owner, &*cloned);
+        assert!(owner == cloned);
+        cloned[1] = 7;
+        assert!(owner != cloned);
+        cloned.truncate(1);
+        assert!(owner != cloned);
+        cloned = owner.clone();
         cloned[1] = 7;
         assert_eq!(owner[1], 102);
         assert_eq!(cloned[1], 7);

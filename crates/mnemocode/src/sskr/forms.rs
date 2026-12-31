@@ -841,6 +841,17 @@ mod tests {
         let kelvin = ur.as_str().replace("ur:sskr", "ur:ss\u{212a}r");
         assert!(read_share(&kelvin).is_ok());
         assert!(read_share(&format!("\u{feff}{}\n", ur.as_str())).is_ok());
+        // In the letters of its bytes a Kelvin sign is a k, and a long s no letter.
+        for (letter, other, read) in [('k', "\u{212a}", true), ('s', "\u{17f}", false)] {
+            let body = |ur: &str| ur.trim_start_matches("ur:sskr/").replace(letter, other);
+            let mut urs = official_shares().into_iter().map(|share| share.ur());
+            let changed = urs.find_map(|ur| {
+                let changed = body(ur.as_str());
+                (!ur.as_str().ends_with(&changed)).then(|| format!("ur:sskr/{changed}"))
+            });
+            let changed = changed.expect("a share with the letter");
+            assert_eq!(Share::read_ur(&changed).is_ok(), read, "{changed}");
+        }
         assert_eq!(
             byteword_units("ableacid ALSO-apex"),
             ["able", "acid", "also", "apex"]
