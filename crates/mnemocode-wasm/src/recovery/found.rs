@@ -15,7 +15,7 @@ use mnemocode::secret::SecretBytes;
 use mnemocode::sskr::repair::report::{ReportLine, ShareRepairs};
 use wasm_bindgen::prelude::*;
 
-use super::{decoded_phrases, fail};
+use super::{decoded_phrases, fail, recovered_words};
 use crate::host::{after_secret, optional_text, place};
 
 /// One thing a search found; what a kind of search does not tell stays empty.
@@ -126,7 +126,8 @@ fn variant_rows(variants: &[ShareVariant]) -> Vec<FoundRow> {
         .collect()
 }
 
-/// A row for each phrase the codes `found` give; one without a phrase where the way needed no dates.
+/// A row for each phrase the codes `found` give, or for the one that a wallet matched; one without a
+/// phrase where the way needed no dates.
 fn found_rows(found: &MissingCodesFound) -> Result<Vec<FoundRow>, JsValue> {
     let codes = found.backup.text().map_err(fail)?.as_str().to_owned();
     let Some(dates) = &found.dates else {
@@ -146,7 +147,11 @@ fn found_rows(found: &MissingCodesFound) -> Result<Vec<FoundRow>, JsValue> {
         },
         |dates| dates.as_str().to_owned(),
     );
-    Ok(decoded_phrases(&found.backup, &complete)?
+    let phrases = match found.matched().map_err(fail)? {
+        Some(matched) => vec![recovered_words(&matched)?],
+        None => decoded_phrases(&found.backup, &complete)?,
+    };
+    Ok(phrases
         .into_iter()
         .map(|(phrase, _)| FoundRow {
             phrase,

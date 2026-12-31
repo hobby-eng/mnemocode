@@ -19,9 +19,10 @@ use terminal::Session;
 const PROGRAM: &str = env!("CARGO_BIN_EXE_mnemocode");
 const QUESTION: &str = "Enter the encoded seed phrase, a record or the path of a text file:";
 
-/// The public phrase's codes in direct Unicode with three repair words, as Encode writes them.
-fn codes() -> String {
-    let dir = common::folder("repair-terminal");
+/// The public phrase's codes in direct Unicode with three repair words, as Encode writes them, for
+/// the test `name`.
+fn codes(name: &str) -> String {
+    let dir = common::folder(&format!("repair-terminal-{name}"));
     common::saved(
         &dir,
         &[
@@ -55,7 +56,7 @@ fn typed(args: &[&str], answer: &str) -> Session {
 
 #[test]
 fn the_repair_option_is_read_on_the_private_screen_too() {
-    let codes = codes();
+    let codes = codes("option");
     // A record of three repair words, where --repair says six: refused, and asked again.
     let mut session = typed(
         &["decode", "--ask-secrets", "--repair", "6"],
@@ -149,4 +150,130 @@ fn printed_cards_are_read_without_asking_for_repair_words() {
         !written.contains("Do these codes end with repair words?"),
         "{written}"
     );
+}
+
+/// The places that the repair words replaced and filled, and what was left to check the result with,
+/// are still told once the result is cleared: a direct backup shows its phrase with no question
+/// between, which cleared them unread (AUD-029-UI004).
+#[test]
+fn what_the_repair_words_did_is_told_once_the_result_is_cleared() {
+    let codes = codes("told");
+    let mut damaged: Vec<&str> = codes.split_whitespace().collect();
+    damaged[1] = damaged[14];
+    damaged[4] = "?";
+    let args = [
+        "decode",
+        "--ask-secrets",
+        "--mode",
+        "direct",
+        "--format",
+        "unicode",
+        "--repair",
+        "3",
+    ];
+    let mut session = typed(&args, &damaged.join(" "));
+    session.resize(60, 100);
+    session.wait_for("12. about");
+    let left = session.left_after_clearing();
+    for told in [
+        "the code at place 2.",
+        "the code at place 5.",
+        "Read 14 of 15 codes",
+    ] {
+        assert!(left.contains(told), "{left}");
+    }
+}
+
+/// A wallet given for complete codes is compared with the phrase they give, and a wallet that is
+/// another's is a warning that stays (AUD-029-UI001).
+#[test]
+fn a_wallet_given_for_complete_codes_is_compared_with_their_phrase() {
+    let codes = codes("wallet");
+    let codes: Vec<&str> = codes.split_whitespace().take(12).collect();
+    let decoded = |fingerprint: &str| {
+        let args = [
+            "decode",
+            "--ask-secrets",
+            "--mode",
+            "direct",
+            "--format",
+            "unicode",
+            "--master-fingerprint",
+            fingerprint,
+        ];
+        let mut session = typed(&args, &codes.join(" "));
+        session.resize(60, 100);
+        session.wait_for("12. about");
+        session
+    };
+    let mut session = decoded("73c5da0a");
+    session.wait_for("matches the master fingerprint given");
+    assert!(
+        !session
+            .left_after_clearing()
+            .contains("Nothing shown here matches")
+    );
+    let left = decoded("73c5da0b").left_after_clearing();
+    let mismatch = "Nothing shown here matches the master fingerprint given";
+    assert!(left.contains(mismatch), "{left}");
+}
+
+/// Of the two phrases that marked Original Seedshift codes give, the wallet that found the codes has
+/// picked one: it alone is shown, and no last word is asked (AUD-029-FUN003).
+#[test]
+fn marked_codes_found_by_the_wallet_show_the_phrase_it_matched() {
+    let dir = common::folder("repair-terminal-legacy");
+    // A public vector of BIP39 and a date that give two phrases, only one of them the wallet's.
+    let phrase = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    std::fs::write(dir.join("legal.txt"), phrase).expect("a phrase");
+    std::fs::write(dir.join("date.txt"), "04-07-1776\n").expect("a date");
+    common::saved(
+        &dir,
+        &[
+            "encode",
+            "--mode",
+            "seedshift-legacy",
+            "--mnemonic-file",
+            "legal.txt",
+            "--dates-file",
+            "date.txt",
+            "--format",
+            "unicode",
+            "--output",
+            "codes.txt",
+        ],
+    );
+    // Without repair words the codes are saved run together.
+    let codes = common::read(&dir, "codes.txt");
+    let whole: Vec<&str> = codes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|code| std::str::from_utf8(code).expect("text"))
+        .collect();
+    let mut marked = whole.clone();
+    marked[9] = "?";
+    // Complete codes are answered by the wallet the same way.
+    for typed_codes in [marked.join(" "), whole.join(" ")] {
+        let args = [
+            "decode",
+            "--ask-secrets",
+            "--mode",
+            "seedshift-legacy",
+            "--format",
+            "unicode",
+            "--master-fingerprint",
+            "b8688df1",
+        ];
+        let mut session = typed(&args, &typed_codes);
+        session.resize(60, 100);
+        session.wait_for("Enter the dates that mask the seed phrase");
+        session.wait_for_answer_keys();
+        session.press("04-07-1776\r");
+        session.wait_for("12. yellow");
+        let written = session.written();
+        assert!(!written.contains("The wallet tells which"), "{written}");
+        assert!(!written.contains("last word"), "{written}");
+        session.left_after_clearing();
+    }
 }

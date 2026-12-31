@@ -28,7 +28,7 @@ use super::found::report_checksum;
 use super::given::{DATES_OPTION, PHRASE_LIMIT, given_form, text_input, transform_mode};
 use super::new_backup::Ending;
 use super::output_questions::forget_claimed;
-use super::share_repair::FirstShare;
+use super::share_repair::{FirstShare, report_repairs};
 use super::sskr_combine::{self, PhrasesAt, Restored, RestoredNext};
 use super::wallet_options::{
     AskedEvidence, GivenWallet, WALLET_EVIDENCE_OPTIONS, check_given_wallet, given_wallet,
@@ -230,7 +230,7 @@ fn show_old_fingerprint(phrase: &Phrase) -> Result<(), Stop> {
 /// beside it (AUD-022-SEC001). Where standard error is no terminal, only its fingerprint.
 fn show_old_phrase(reading: &OldPhrase<'_>) -> Result<(), Stop> {
     if can_redraw(Channel::Error) {
-        show_recovered(reading.result, reading.mode, reading.form, Channel::Error)
+        show_recovered(reading.result, reading.mode, reading.from, Channel::Error)
     } else {
         show_old_fingerprint(reading.phrase)
     }
@@ -241,7 +241,8 @@ struct OldPhrase<'a> {
     result: &'a Unmasked,
     phrase: &'a Phrase,
     mode: Mode,
-    form: Form,
+    /// What it was read from.
+    from: &'static str,
 }
 
 /// Shows `notices`; a warning among them still holds once the command has ended.
@@ -415,11 +416,14 @@ impl ReEncodeUse<'_> {
         let original = Backup::read(text.as_str(), Form::English, Mode::Direct)?;
         let re_encoding = ReEncoding::of(&original, &[], None)?;
         clear_private_screen();
+        // The screen that the repair of marked shares stood on is gone.
+        let set = &chosen.unmasked.set;
+        report_repairs(set.shares(), set.unsettled(), Some(&restored.places));
         show_old_phrase(&OldPhrase {
             result: re_encoding.result(),
             phrase: re_encoding.phrase(),
             mode,
-            form: Form::English,
+            from: "Shamir shares",
         })?;
         Ok(match self.confirm(re_encoding, mode)? {
             Step::Backup => RestoredNext::Back,
@@ -478,7 +482,7 @@ impl DecodeUse for ReEncodeUse<'_> {
             result: re_encoding.result(),
             phrase: re_encoding.phrase(),
             mode: backup.mode(),
-            form: backup.form(),
+            from: super::stitch::read_from(backup.form()),
         })?;
         self.confirm(re_encoding, backup.mode())
     }
@@ -490,7 +494,7 @@ impl DecodeUse for ReEncodeUse<'_> {
 
     fn show(&self, result: &Unmasked, mode: Mode, form: Form) -> Result<(), Stop> {
         if can_redraw(Channel::Error) {
-            return show_recovered(result, mode, form, Channel::Error);
+            return show_recovered(result, mode, super::stitch::read_from(form), Channel::Error);
         }
         // Without a terminal nothing of the phrase is shown; a phrase whose checksum fails has no
         // fingerprint either.

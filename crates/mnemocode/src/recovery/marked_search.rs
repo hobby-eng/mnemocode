@@ -14,16 +14,17 @@ use super::wallet_check::WalletCheck;
 use crate::backup::{Backup, BackupError};
 use crate::bip32::Bip32Error;
 use crate::bip39::phrase::{Phrase, PhraseError};
-use crate::dates::Dates;
 use crate::dates::answer::DatesAnswer;
+use crate::dates::{Date, Dates};
 use crate::modes::ModeError;
+use crate::modes::seedshift::Unmasked;
 use crate::refusal::{Refusal, RefusalKind};
 use crate::search::plan::{CORRECT_WRITTEN_COPY, counted};
 use crate::secret::SecretText;
-use crate::text::words::{lower_first, places_named};
 use crate::wallet::evidence::{EvidenceError, parse_master_fingerprint};
 pub use way::WaySearch;
 use way::{Test, WalletAndDates};
+use zeroize::Zeroizing;
 
 /// Candidates few enough to be listed for the person to compare.
 const MAX_LISTED: u64 = 16;
@@ -300,6 +301,24 @@ pub struct MissingCodesFound {
     pub others: Option<u64>,
     /// What the wallet check said of the match, such as that a fingerprint is only a filter.
     pub warning: Option<&'static str>,
+    /// The phrase that the wallet check matched; none where no wallet told the codes.
+    pub phrase: Option<Phrase>,
+}
+
+impl MissingCodesFound {
+    /// What the codes found decode to where the wallet matched: that phrase alone, of the two that
+    /// Original Seedshift codes may give; none where no wallet told the codes.
+    pub fn matched(&self) -> Result<Option<Unmasked>, BackupError> {
+        let (Some(phrase), Some(dates)) = (&self.phrase, &self.dates) else {
+            return Ok(None);
+        };
+        let dates: Zeroizing<Vec<Date>> = Zeroizing::new(dates.iter().collect());
+        let matched = phrase.text();
+        Ok(self.backup.candidates(&dates)?.into_iter().find(|decoded| {
+            Phrase::of_word_numbers(decoded.recovered.as_slice())
+                .is_ok_and(|phrase| phrase.text().as_str() == matched.as_str())
+        }))
+    }
 }
 
 /// What one way found.
@@ -350,25 +369,9 @@ impl MissingCodesSearch {
         &self.codes
     }
 
-    /// The places of `codes` that cannot be read: "Code 6", "Codes 6 and 9"; "Words 10 and 11" for
-    /// colours, whose marks leave words open, and "Words 1 and 2 or words 11 and 12" where their
-    /// tags leave two placements open, of which one is right.
+    /// The places of `codes` that cannot be read, as [`MissingCodes::places_text`] names them.
     pub fn places_text(codes: &MissingCodes) -> String {
-        let name = codes.form().place_name();
-        codes
-            .placements()
-            .iter()
-            .enumerate()
-            .map(|(placement, places)| {
-                let named = places_named(name, places);
-                if placement == 0 {
-                    named
-                } else {
-                    lower_first(&named)
-                }
-            })
-            .collect::<Vec<String>>()
-            .join(" or ")
+        codes.places_text()
     }
 
     /// What cannot be read, and how many candidates that leaves.
@@ -511,7 +514,12 @@ mod tests {
 
     /// The public phrase's codes in `mode`, the words at `places`, from 0, marked with ?.
     fn marked(mode: Mode, dates: &[Date], places: &[usize]) -> MissingCodes {
-        let phrase = Phrase::parse(TWELVE).unwrap();
+        marked_of(TWELVE, mode, dates, places)
+    }
+
+    /// [`marked`] of another phrase.
+    fn marked_of(text: &str, mode: Mode, dates: &[Date], places: &[usize]) -> MissingCodes {
+        let phrase = Phrase::parse(text).unwrap();
         let shifted = mode.encode(&phrase, dates).unwrap().shifted;
         let mut words = Form::English
             .codes(shifted.as_slice())
@@ -561,6 +569,32 @@ mod tests {
         };
         assert_eq!(found.backup.text().unwrap().as_str(), TWELVE);
         assert!(found.warning.is_some());
+    }
+
+    /// Where Original Seedshift codes give two phrases, the one the wallet matched is told; codes that
+    /// no wallet told give none (AUD-029-FUN003).
+    #[test]
+    fn the_phrase_the_wallet_matched_is_told_from_the_other() {
+        // Another public vector of BIP39: of "abandon … about" no date gives a second phrase.
+        let legal = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+        let date = parse_date("04-07-1776").unwrap();
+        let marked = marked_of(legal, Mode::SeedshiftLegacyValid, &[date], &[9]);
+        let wallet = WalletCheck::new(Evidence::master_fingerprint("b8688df1").unwrap(), "");
+        let dates = DatesAnswer::parse("04-07-1776", Some(12), true).unwrap();
+        let search =
+            MissingCodesSearch::new(marked).by_wallet(Rc::new(wallet), Some(Rc::new(dates)));
+        let MissingCodesResult::Found(found) = run(search.unwrap()) else {
+            panic!("no codes found");
+        };
+        assert_eq!(found.backup.candidates(&[date]).unwrap().len(), 2);
+        let matched = found.matched().unwrap().expect("a phrase");
+        let phrase = Phrase::of_word_numbers(matched.recovered.as_slice()).unwrap();
+        assert_eq!(phrase.text().as_str(), legal);
+        let untold = MissingCodesFound {
+            phrase: None,
+            ..*found
+        };
+        assert!(untold.matched().unwrap().is_none());
     }
 
     #[test]

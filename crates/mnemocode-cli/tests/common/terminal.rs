@@ -229,6 +229,17 @@ impl Session {
         self.end()
     }
 
+    /// Clears the result and ends well: what is left on the main screen, never the phrase.
+    pub(crate) fn left_after_clearing(mut self) -> String {
+        self.wait_for("Press Enter to clear this screen.");
+        self.press("\r");
+        let (status, written) = self.end();
+        assert_eq!(status, 0, "{written}");
+        let left = written.rsplit("\x1b[?1049l").next().expect("a part");
+        assert!(!left.contains("abandon"), "{left}");
+        left.to_owned()
+    }
+
     /// What the program exits with, and all it wrote, once it has ended; the terminal stays.
     pub(crate) fn wait_end(&mut self) -> (u32, String) {
         self.wait_end_after("")

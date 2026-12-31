@@ -24,6 +24,8 @@
 - The sheet for heirs leads a backup with repair words past the answer that cuts them off, and says of an unmasked phrase that its repair words are never typed into a wallet. Make the sheet again if you saved one with repair words.
 - The sheet for heirs of a cross-stitch pattern names the answer to the question about Seedshift. The legend does not say which was used, and another answer gives another phrase with a valid checksum. Make the sheet again if you saved one for a pattern.
 - Files of shares kept in different folders are restored together: a folder or an image that holds too few shares of a set is read and counted with the others given. A damaged share in a folder is named and left out.
+- Where marked Original Seedshift codes stand for two phrases, a search by the wallet shows the one the wallet matched. Before, both were offered.
+- Decode compares the phrase of complete codes with the wallet given on the command line; it ignored the wallet.
 - An unreadable or mistyped code is named by its place. The refusal used to speak of unknown English words.
 - Codes of a 24-word phrase with its repair words are told to need `--repair` or `--words`; they were refused by their count.
 - What the repair words replaced and filled is still shown once the result is cleared from the private screen.
@@ -44,6 +46,7 @@
 - `HeirRoute::decode_repaired` gives a program's own steps for a backup with repair words. `HeirRoute::read_pattern(mode, dates)` takes the mode, which its steps must name.
 - `recovery::reading::BackupReading::codes` and `missing_codes` refuse codes of another number of words than given: `BackupError::WordsDiffer` (`core.encoded-backup.words-differ`), `MarkedError::WordsDiffer` (`core.missing-codes.words-differ`).
 - `recovery::reading::ReadingError::Marked` (`core.backup-reading.codes-marked`) and `NotACode` (`core.backup-reading.not-a-code`) name a marked or mistyped code by its place. `BackupReading::forms` gives the form of codes that agree with repair words at their end.
+- `recovery::marked_search::MissingCodesFound::matched` gives the phrase the wallet matched.
 - `qr::read_all_png` and `qr::hidden::read_all_png` give every QR code of a picture; `read_png` refuses several different ones: `QrError::Several` (`cli.qr-input.several-codes`).
 - `mnemocode_embroidery::found::Item::short` and, in the browser, `FoundBackups.short(at)` tell a set of too few whole shares, which can be counted with others; `warning` tells of a damaged share left out of it.
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.

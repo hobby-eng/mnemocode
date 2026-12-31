@@ -19,6 +19,7 @@ use mnemocode::dates::answer::DatesAnswer;
 use mnemocode::dates::{Date, Dates};
 use mnemocode::forms::Form;
 use mnemocode::modes::Mode;
+use mnemocode::modes::seedshift::Unmasked;
 use mnemocode::recovery::backup_check::{
     BackupResult, BackupVerdict, EncodedBackupCheck, EncodedOriginal, ShareBackupCheck,
     ShareOriginal, WrittenBackup,
@@ -323,10 +324,7 @@ impl DecodedBackup {
             Some(word) => {
                 let result = mnemocode::backup::re_encoding::with_last_word(backup, &dates, word)
                     .map_err(fail)?;
-                let words = Form::English
-                    .codes(result.recovered.as_slice())
-                    .map_err(fail)?;
-                vec![(words.as_str().to_owned(), result.checksum_valid)]
+                vec![recovered_words(&result)?]
             }
             None => decoded_phrases(backup, &dates)?,
         };
@@ -340,14 +338,16 @@ pub(crate) fn decoded_phrases(
     backup: &Backup,
     dates: &[Date],
 ) -> Result<Vec<(String, bool)>, JsValue> {
-    let mut phrases = Vec::new();
-    for result in backup.candidates(dates).map_err(fail)? {
-        let words = Form::English
-            .codes(result.recovered.as_slice())
-            .map_err(fail)?;
-        phrases.push((words.as_str().to_owned(), result.checksum_valid));
-    }
-    Ok(phrases)
+    let results = backup.candidates(dates).map_err(fail)?;
+    results.iter().map(recovered_words).collect()
+}
+
+/// The phrase that `result` gives, in words, and whether it keeps the checksum.
+pub(crate) fn recovered_words(result: &Unmasked) -> Result<(String, bool), JsValue> {
+    let words = Form::English
+        .codes(result.recovered.as_slice())
+        .map_err(fail)?;
+    Ok((words.as_str().to_owned(), result.checksum_valid))
 }
 
 #[wasm_bindgen]

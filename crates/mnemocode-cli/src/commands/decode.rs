@@ -53,8 +53,8 @@ use crate::input::{Ask, Left, ask_until, secret_ask};
 use crate::terminal::result::{FINGERPRINT_NOTE, print, print_part, print_phrase, result_header};
 use crate::terminal::{
     Channel, Choice, Explanation, Lifetime, NoticeKind, TEXT_WIDTH, can_redraw,
-    clear_private_screen, fact_line, hint_lines, keep_context, leave_result, notice, notice_lines,
-    on_private_screen, wrap_text,
+    clear_private_screen, fact_line, hint_lines, keep_context, lasting_warning, leave_result,
+    notice, notice_lines, on_private_screen, status, wrap_text,
 };
 
 /// The options that answer questions of the private screen only, besides the wallet's: from the
@@ -154,17 +154,18 @@ pub(crate) fn words_of(result: &Unmasked) -> Result<(SecretText, Option<Phrase>)
 }
 
 /// The recovered phrase, its checksum and, when the checksum is valid, its fingerprint: on a
-/// terminal apart, each under its label; for a file or a pipe the phrase on one line.
+/// terminal apart, each under its label, with what it was read `from`; for a file or a pipe the
+/// phrase on one line.
 pub(crate) fn show_recovered(
     result: &Unmasked,
     mode: Mode,
-    form: Form,
+    from: &str,
     channel: Channel,
 ) -> Result<(), Stop> {
     let (words, phrase) = words_of(result)?;
     let facts = [
         super::backup_questions::seedshift_fact(mode),
-        ("Read from", super::stitch::read_from(form).to_owned()),
+        ("Read from", from.to_owned()),
     ];
     if result_header("Recovered result", &facts, channel) {
         return show_original_phrase(words.as_str(), phrase.as_ref(), None, channel);
@@ -230,7 +231,7 @@ fn show_original_candidates(backup: &Backup, dates: &[Date]) -> Result<(), Stop>
     let found = backup.candidates(dates)?;
     let (mode, form) = (backup.mode(), backup.form());
     if let [only] = found.as_slice() {
-        return show_recovered(only, mode, form, Channel::Output);
+        return show_recovered(only, mode, super::stitch::read_from(form), Channel::Output);
     }
     let mut candidates = Vec::new();
     for candidate in &found {
@@ -345,7 +346,12 @@ fn decode_from_options(parsed: &Parsed) -> Result<(), Stop> {
     if backup.gives_several() {
         if let Some(word) = last_word {
             let result = backup.decode_with_last_word(&entered, word)?;
-            return show_recovered(&result, backup.mode(), backup.form(), Channel::Output);
+            return show_recovered(
+                &result,
+                backup.mode(),
+                super::stitch::read_from(backup.form()),
+                Channel::Output,
+            );
         }
         return show_original_candidates(&backup, &entered);
     }
@@ -353,7 +359,12 @@ fn decode_from_options(parsed: &Parsed) -> Result<(), Stop> {
         return Err(mnemocode::backup::re_encoding::ReEncodingError::LastWordNotTaken.into());
     }
     let result = backup.decode(&entered)?;
-    show_recovered(&result, backup.mode(), backup.form(), Channel::Output)?;
+    show_recovered(
+        &result,
+        backup.mode(),
+        super::stitch::read_from(backup.form()),
+        Channel::Output,
+    )?;
     if !result.checksum_valid {
         report_shorter_phrases(&backup, &entered)?;
     }
@@ -448,7 +459,12 @@ impl DecodeUse for DecodeItself {
     }
 
     fn show(&self, result: &Unmasked, mode: Mode, form: Form) -> Result<(), Stop> {
-        show_recovered(result, mode, form, Channel::Output)
+        show_recovered(
+            result,
+            mode,
+            super::stitch::read_from(form),
+            Channel::Output,
+        )
     }
 }
 
@@ -670,9 +686,12 @@ pub(crate) fn decode_with_questions(
                 }
                 _ => Step::Backup,
             },
-            Step::Decode => {
-                decode_and_show(&codes, typed_dates.as_deref(), &backup_parsed, purpose)?
-            }
+            Step::Decode => decode_and_show(
+                &codes,
+                typed_dates.as_deref(),
+                (&backup_parsed, &wallet),
+                purpose,
+            )?,
             Step::Done => Step::Done,
         };
         // The same file would give the same phrase: it is typed this time, and its mode asked again
@@ -720,14 +739,14 @@ fn asked_wallet(
 }
 
 /// Decodes with complete dates, with the last word Encode named where Original Seedshift codes ask
-/// for it, and shows the result, then does what `purpose` says with it. A phrase without a valid
-/// checksum, which the Original Seedshift gives for a wrong date, code or word, offers to type the
-/// dates or the codes again; `backup_parsed` are the options the codes were read
-/// with.
+/// for it and no `wallet` picks the phrase, and shows the result, then does what `purpose` says with
+/// it. A phrase without a valid checksum, which the Original Seedshift gives for a wrong date, code
+/// or word, offers to type the dates or the codes again; `backup_parsed` are the options the codes
+/// were read with.
 fn decode_and_show(
     codes: &Codes,
     typed: Option<&DatesAnswer>,
-    backup_parsed: &Parsed,
+    (backup_parsed, wallet): (&Parsed, &GivenWallet),
     purpose: &mut dyn DecodeUse,
 ) -> Result<Step, Stop> {
     let Some(backup) = codes.backup() else {
@@ -743,11 +762,28 @@ fn decode_and_show(
             .map_or_else(Vec::new, |dates| dates.iter().collect()),
     );
     let (mode, form) = (backup.mode(), backup.form());
+    // Re-encode compares its wallet itself, before anything new is made.
+    let wallet = purpose.searches().then_some(wallet);
     let result = if backup.gives_several() {
-        match ask_original_last_word(backup, &known)? {
-            LastWordAnswer::Phrase(result, _) => *result,
-            LastWordAnswer::Without => return purpose.several(backup, &known),
-            LastWordAnswer::Back => return Ok(Step::Dates),
+        // Of the two phrases the wallet has picked one, or picks it now.
+        let picked = match (&codes.found, wallet) {
+            (Some((_, found)), _) => found.matched()?,
+            (None, Some(wallet)) => picked_by(wallet, backup, &known)?,
+            (None, None) => None,
+        };
+        match picked {
+            Some(result) => result,
+            None => match ask_original_last_word(backup, &known)? {
+                LastWordAnswer::Phrase(result, _) => *result,
+                LastWordAnswer::Without => {
+                    let next = purpose.several(backup, &known)?;
+                    if let Some(wallet) = wallet {
+                        report_wallet(wallet, &[])?;
+                    }
+                    return Ok(next);
+                }
+                LastWordAnswer::Back => return Ok(Step::Dates),
+            },
         }
     } else {
         backup.decode(&known)?
@@ -759,6 +795,11 @@ fn decode_and_show(
     }
     purpose.show(&result, mode, form)?;
     if result.checksum_valid {
+        // Codes that a search found were found by the wallet, and it said so.
+        if let (None, Some(wallet), (_, Some(phrase))) = (&codes.found, wallet, words_of(&result)?)
+        {
+            report_wallet(wallet, &[&phrase])?;
+        }
         return purpose.decoded(backup, result);
     }
     if !backup.gives_several() {
@@ -771,6 +812,47 @@ fn decode_and_show(
     choices.push(backup_choice(backup_parsed, Step::Backup));
     choices.push(purpose.stop());
     after_failure(WHAT_NOW, &choices, AfterFailure::default())
+}
+
+/// Of the phrases that `backup` gives under `dates`, the one that `wallet` matches; none without a
+/// wallet, and where it matches none.
+fn picked_by(
+    wallet: &GivenWallet,
+    backup: &Backup,
+    dates: &[Date],
+) -> Result<Option<Unmasked>, Stop> {
+    let Some(check) = &wallet.check else {
+        return Ok(None);
+    };
+    for candidate in backup.candidates(dates)? {
+        if let (_, Some(phrase)) = words_of(&candidate)?
+            && check.check(&phrase)?.matched
+        {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
+/// Says whether `wallet`, where one was given, matches one of `phrases`, those shown.
+fn report_wallet(wallet: &GivenWallet, phrases: &[&Phrase]) -> Result<(), Stop> {
+    let (Some(check), Some(label)) = (&wallet.check, &wallet.label) else {
+        return Ok(());
+    };
+    for phrase in phrases {
+        let answer = check.check(phrase)?;
+        if answer.matched {
+            status("Wallet:", &format!("matches the {label} given"), true);
+            if let Some(warning) = answer.warning {
+                lasting_warning(warning);
+            }
+            return Ok(());
+        }
+    }
+    lasting_warning(&format!(
+        "Nothing shown here matches the {label} given: check the codes, the dates and the mode."
+    ));
+    Ok(())
 }
 
 /// Searches the dates with ?, shows the matches as recover-date shows them, and asks what to change

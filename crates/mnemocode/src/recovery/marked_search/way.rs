@@ -267,10 +267,13 @@ impl WaySearch {
         match test {
             // Each set of codes that keeps the checksum is a phrase of its own.
             Test::Encoded { .. } => {
-                Ok(self.found_one(texts::NONE_BY_FINGERPRINT, None, self.passed))
+                Ok(self.found_one(texts::NONE_BY_FINGERPRINT, None, (self.passed, None)))
             }
-            Test::Wallet { dates, phrases, .. } => {
-                Ok(self.found_one(texts::NONE_BY_WALLET, Some(dates), phrases.len() as u64))
+            Test::Wallet {
+                dates, mut phrases, ..
+            } => {
+                let told = (phrases.len() as u64, phrases.pop());
+                Ok(self.found_one(texts::NONE_BY_WALLET, Some(dates), told))
             }
             Test::WalletAndDates(way) => Self::found_with_dates(*way),
             Test::List { dates } => self.rows(&dates),
@@ -278,12 +281,12 @@ impl WaySearch {
     }
 
     /// The set found, none, or several, as a result: several where the sets that passed give
-    /// `phrases` phrases, 2 or more.
+    /// `phrases` phrases, 2 or more; `phrase` is the one that a wallet matched.
     fn found_one(
         &mut self,
         nothing: &'static str,
         dates: Option<Dates>,
-        phrases: u64,
+        (phrases, phrase): (u64, Option<Phrase>),
     ) -> MissingCodesResult {
         // Counted by every set that passed, as the progress counts them, not by those kept.
         if phrases > 1 {
@@ -302,6 +305,7 @@ impl WaySearch {
                 found_dates: None,
                 others: (self.passed > 1).then(|| self.passed - 1),
                 warning: self.warning,
+                phrase,
             }))
         })
     }
@@ -332,6 +336,7 @@ impl WaySearch {
             found_dates: Some(first.dates),
             others: (way.sets > 1).then(|| way.sets - 1),
             warning: first.warning,
+            phrase: Some(first.phrase),
         })))
     }
 
