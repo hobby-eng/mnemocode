@@ -264,9 +264,7 @@ pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     original_copy_requested(parsed)?;
     masked_words_requested(parsed, mode)?;
     validate_heir_sheet_options(parsed)?;
-    if !is_on(parsed, "shares") {
-        check_phrase_source(parsed)?;
-    }
+    check_phrase_source(parsed)?;
     // A picture that makes no pattern of that width is refused before the PDF is reserved; on the
     // private screen another picture is asked for instead, so it is read only there.
     if !is_on(parsed, "ask-secrets") {

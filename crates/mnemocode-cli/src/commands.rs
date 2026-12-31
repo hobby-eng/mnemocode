@@ -106,7 +106,7 @@ pub(crate) const COMMANDS: [Command; 14] = [
         secret: true,
         run: Run::Options(hidden_qr::open),
         asks_outputs: None,
-        check: None,
+        check: Some(hidden_qr::check_open),
     },
     Command {
         name: "qr-hide",

@@ -15,7 +15,7 @@ use mnemocode::recovery::date_search::{MAX_SHOWN_MATCHES, MatchLimits};
 use mnemocode::recovery::shares::flow::{NoPhrase, PhrasesFound, RestoredPhrases, phrases_of};
 use mnemocode::recovery::shares::unmasking::ShareUnmasking;
 use mnemocode::recovery::shares::{
-    SearchLimits, ShareFlowError, SharesRead, date_search_decision, several_sets_note,
+    SearchLimits, SharesRead, date_search_decision, several_sets_note,
 };
 use mnemocode::refusal::Refusal;
 use mnemocode::search::{Search, Step as SearchStep};
@@ -236,12 +236,6 @@ pub(crate) fn recovery_settings(parsed: &Parsed) -> Result<RecoverySettings, Sto
         dates: max_candidates_of(parsed)?,
     };
     let dates = (!given.is_empty()).then(|| Rc::new(DatesAnswer::of(&given)));
-    let searched = dates
-        .as_ref()
-        .is_some_and(|dates| dates.has_forgotten_digits());
-    if last_word.is_some() && searched {
-        return Err(ShareFlowError::LastWordInSearch.into());
-    }
     Ok(RecoverySettings {
         interactive,
         mode,

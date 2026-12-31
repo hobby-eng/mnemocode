@@ -606,6 +606,7 @@ fn a_command_without_its_secret_leaves_no_empty_file_behind() {
     let no_phrase = "Provide the mnemonic in a file";
     let no_codes = "Provide the encoded input in a file, in a QR image";
     let no_share = "Provide at least one complete share";
+    let one_source = "Choose one encoded input source";
     let cases = [
         (
             "encode --mode direct --format unicode --output new.txt",
@@ -627,6 +628,23 @@ fn a_command_without_its_secret_leaves_no_empty_file_behind() {
         (
             "qr-hide --input-file empty --qr new.png",
             "could not be read. Check that the file exists and is readable.",
+        ),
+        ("qr-open --output new.txt", "--qr-file PATH"),
+        (
+            "encode --mode direct --format unicode --ask-secrets --mnemonic-file codes.txt --output new.txt",
+            "--mnemonic-file",
+        ),
+        (
+            "sskr-export --ask-secrets --share-file shares.txt --output new.txt",
+            "--share-file",
+        ),
+        (
+            "sskr-export --share-file - --share-file - --output new.txt",
+            "Standard input can only be read once.",
+        ),
+        (
+            "re-encode --ask-secrets --input-file codes.txt --qr-file codes.txt --mode direct --format unicode --output new.txt",
+            one_source,
         ),
         (
             "recover-word --candidates-file new.age --plaintext-candidates",

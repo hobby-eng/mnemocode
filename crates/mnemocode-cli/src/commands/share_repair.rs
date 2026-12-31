@@ -30,7 +30,8 @@ use super::asking::{
 };
 use super::given::{DECODE_ENTRY, PATH_LIMIT, SHARE_SET_LIMIT};
 use super::searching::{Refusal as SearchRefusal, SearchNotAllowed, ask_to_search, run_search};
-use crate::args::{Parsed, assert_asked_not_given, integer_option, is_on, values};
+use super::sources::check_share_source;
+use crate::args::{Parsed, integer_option, is_on, values};
 use crate::gate::Stop;
 use crate::input::{
     Ask, InputError, dropped_path, read_input_path, read_input_text, read_qr_bytes, secret_ask,
@@ -248,9 +249,6 @@ impl TypedShares {
     /// The shares of the options, the files and the QR images.
     fn given(parsed: &Parsed) -> Result<Self, Stop> {
         let files = values(parsed, "share-file");
-        if files.iter().filter(|path| **path == "-").count() > 1 {
-            return Err(ShareSourceError::StandardInputOnce.into());
-        }
         let mut shares = Self::new();
         shares.input.add(&values(parsed, "share"))?;
         // The files that hold no whole share: the restore counts the whole ones of the others.
@@ -294,10 +292,10 @@ impl TypedShares {
 
     /// Asks on the private screen or reads the options.
     pub(crate) fn read(parsed: &Parsed) -> Result<Self, Stop> {
+        check_share_source(parsed)?;
         if !is_on(parsed, "ask-secrets") {
             return Self::given(parsed);
         }
-        assert_asked_not_given(parsed, &SHARE_SOURCE_OPTIONS)?;
         let mut shares = Self::new();
         shares.ask_all()?;
         Ok(shares)

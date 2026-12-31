@@ -116,13 +116,24 @@ pub(crate) fn invented_card_options() -> Result<Vec<String>, Stop> {
     Ok(vec!["--qr-hidden".to_owned(), "--qr-text".to_owned(), card])
 }
 
-/// Extract an exact record to a private file without interpreting its chosen representation.
-pub(crate) fn open(parsed: &Parsed) -> Result<(), Stop> {
-    let path =
+/// The image that qr-open reads, where the file of the record is named too: it needs both.
+fn required_image(parsed: &Parsed) -> Result<&str, Stop> {
+    let image =
         value(parsed, "qr-file").ok_or_else(|| ArgsError::Required("--qr-file PATH".to_owned()))?;
     if value(parsed, "output").is_none() {
         return Err(ArgsError::Required("--output PATH".to_owned()).into());
     }
+    Ok(image)
+}
+
+/// The check of qr-open's options before its file is reserved.
+pub(crate) fn check_open(parsed: &Parsed) -> Result<(), Stop> {
+    required_image(parsed).map(|_| ())
+}
+
+/// Extract an exact record to a private file without interpreting its chosen representation.
+pub(crate) fn open(parsed: &Parsed) -> Result<(), Stop> {
+    let path = required_image(parsed)?;
     let file = crate::input::read_qr_bytes(&resolved(path), false)?;
     let record = qr::hidden::read_png(&file)?;
     let at = save_output(
