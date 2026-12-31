@@ -208,7 +208,7 @@ and `&[u8]` alike, are wiped when the shim frees them; a secret entry's other ar
 numbers, booleans or `JsValue` converted inside Rust. Before wasm-bindgen 0.2.130 a later argument
 check that threw (`_assertClass`, `_assertChar`, `_assertNonNull`) left the copy never freed, as
 mhfe's AUD-012-SEC001 left copies on a refused option; 0.2.130 frees it
-(`wasm-bindgen-cli-support-0.2.130/src/js/binding.rs:1281-1324`), and the rule stays as a second
+(`wasm-bindgen-cli-support-0.2.131/src/js/binding.rs:1283-1326`), and the rule stays as a second
 guard. The page wipes its
 `Uint8Array`s after the call; a text result leaves once, as one JS string, on request; a test
 scans `memory.buffer` for a public test secret after each operation.

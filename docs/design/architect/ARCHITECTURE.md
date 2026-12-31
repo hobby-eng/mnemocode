@@ -88,7 +88,7 @@ read from `module-map.json`; manifests pin each with `=x.y.z`:
 | `mnemocode-cards`                               | mnemocode; pdf-writer, skrifa, subsetter, tiny-skia, png, miniz_oxide, jpeg-encoder, zune-jpeg, libm, sha2, unicode-normalization, unicode-properties, unicode-script, zeroize                                                                                                                                                                                                                                                                                                                                                                          |
 | `mnemocode-embroidery`                          | mnemocode, mnemocode-cards; image-webp, libm, png, sha2, zeroize, zune-jpeg                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `mnemocode-cli`                                 | mnemocode, mnemocode-cards, mnemocode-embroidery; getrandom 0.4.4 (the `Random` adapter); zeroize; secret-protection-core; libc on Unix                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `mnemocode-wasm`                                | mnemocode, mnemocode-cards (features `browser-cards` and `browser-files`), mnemocode-embroidery (features `browser-embroidery` and `browser-files`); wasm-bindgen 0.2.130 and getrandom 0.4.4 on every target, so that the native clippy and tests build the binding too and its entries that draw randomness run in the tests; on wasm32: getrandom 0.4.4 with `wasm_js` (the `Random` adapter) and getrandom 0.3.4 with `wasm_js`, only to give bc-rand's tree its browser backend; no js-sys                                                         |
+| `mnemocode-wasm`                                | mnemocode, mnemocode-cards (features `browser-cards` and `browser-files`), mnemocode-embroidery (features `browser-embroidery` and `browser-files`); wasm-bindgen 0.2.131 and getrandom 0.4.4 on every target, so that the native clippy and tests build the binding too and its entries that draw randomness run in the tests; on wasm32: getrandom 0.4.4 with `wasm_js` (the `Random` adapter) and getrandom 0.3.4 with `wasm_js`, only to give bc-rand's tree its browser backend; no js-sys                                                         |
 | `shims/bc-crypto`                               | hmac, sha2, zeroize                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `vendor/sskr-0.12.0`, `vendor/bc-shamir-0.13.0` | as their manifests: bc-rand, thiserror, zeroize; sskr also bc-shamir, bc-shamir also bc-crypto (the stand-in)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
@@ -346,10 +346,10 @@ a large buffer such as a drawn page is never named by the warning, and where the
 no pages of its own it stays on the heap, wiped on drop. Behind every artifact, the global allocator zeroes each
 freed block, so copies that dependencies make (a lower-case form, scrypt's work
 area, `scrypt-0.12.0/src/lib.rs:119,133-134`, which never wipes it) and wasm-bindgen's argument
-copies (`wasm-bindgen-0.2.130/src/rt/mod.rs:813-885`, all through the global allocator) are wiped
+copies (`wasm-bindgen-0.2.131/src/rt/mod.rs:816-888`, all through the global allocator) are wiped
 too. It never hands `realloc` to the system allocator: the new block is allocated, the bytes
 copied, the old block wiped and freed, shrinks included, so the glue's growing and shrinking string
-buffers (`wasm-bindgen-cli-support-0.2.130/src/js/mod.rs:3174-3189`) and a growing `Vec` leave
+buffers (`wasm-bindgen-cli-support-0.2.131/src/js/mod.rs:3240-3255`) and a growing `Vec` leave
 nothing behind. No block is marked MADV_DONTDUMP: a process whose dumpable reads 0 is never
 dumped (L-DUMPABLE; RUST-13 as the owner amended it on 2026-10-27).
 
@@ -374,12 +374,12 @@ The CLI reads the terminal through secret-protection-core's `HiddenInput` and st
 In the WASM: a secret text crosses as a `JsValue`, which the entry reads into a Rust `String` inside
 the call (`host::text`, `optional_text` for one TS defaults to empty), and secret bytes as a `&[u8]`
 that is the first argument of a free function; the copies are freed through the zeroing allocator
-once the Rust entry returns. Where a later argument is refused, wasm-bindgen 0.2.130 frees the
+once the Rust entry returns. Where a later argument is refused, wasm-bindgen 0.2.131 frees the
 copies before it throws: the glue in a `catch` around its own checks (`_assertClass`, `_assertChar`,
 `_assertNonNull`, a string that is `undefined`;
-`wasm-bindgen-cli-support-0.2.130/src/js/binding.rs:1281-1324`), the Rust entry by dropping what it
+`wasm-bindgen-cli-support-0.2.131/src/js/binding.rs:1283-1326`), the Rust entry by dropping what it
 converted, a freed receiver and an unknown enum value included
-(`wasm-bindgen-macro-support-0.2.130/src/codegen.rs:1533-1612`). Before 0.2.130 neither did, and the
+(`wasm-bindgen-macro-support-0.2.131/src/codegen.rs:1573-1652`). Before 0.2.130 neither did, and the
 copy stayed, never wiped. MnemoCode does not lean on that alone: a binding entry that takes a secret
 therefore takes every other argument as a number, a boolean or a `JsValue`, converted and refused
 inside Rust: no `&str`, no wasm-bindgen enum or class argument and no `Option` of one (TS
@@ -391,7 +391,7 @@ only other argument, the name, is a `JsValue` converted and refused inside Rust 
 so a refusal frees the copy through the zeroing allocator, as a call on a `BackupFiles` the page has
 freed does since wasm-bindgen 0.2.130. The bytes of every other method are never secret (an
 encrypted file). Numbers cross as `f64`, since the glue narrows an
-integer type (`js as u8`, `wasm-bindgen-0.2.130/src/convert/impls.rs:348-394`; TS
+integer type (`js as u8`, `wasm-bindgen-0.2.131/src/convert/impls.rs:348-394`; TS
 `src/sskr/bridge.ts:1-6`, AUD-014-API008). A trap (`panic = "abort"`) runs no `Drop` and leaves
 every live secret in the instance's memory, so the binding's contract tells the page to drop the
 instance after a `WebAssembly.RuntimeError`. Large secret-bearing result aggregates stay behind
@@ -497,7 +497,7 @@ card and coin parts by edition). `cargo xtask wasm build <edition>/<page>` build
 `wasm32-unknown-unknown` with `--no-default-features --features <modules>,<units>` and no getrandom
 cfg in RUSTFLAGS (the binding's direct getrandom 0.3.4 line with `wasm_js` selects bc-rand's
 backend; TS `Dockerfile.sskr:67-74` sets a cfg that is no longer needed, crates report decision 9),
-runs wasm-bindgen 0.2.130, removes the glue's network loader as mhfe's
+runs wasm-bindgen 0.2.131, removes the glue's network loader as mhfe's
 remove-network-code does, and writes the file with `modules.json` (version, build id,
 SHA-256), as mhfe's package does. The artifact gate checks per profile that the exports match the
 profile's modules and that no word of a left-out unit is in the bytes (CORE-31). One file per

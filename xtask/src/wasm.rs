@@ -17,7 +17,7 @@ use crate::repository::{read, sha256};
 use crate::{Failure, output_of, report};
 
 /// The wasm-bindgen that the glue's removals are written for.
-const WASM_BINDGEN: &str = "wasm-bindgen 0.2.130";
+const WASM_BINDGEN: &str = "wasm-bindgen 0.2.131";
 
 /// What the WebAssembly is built without: reference types, which Rust has on by default. With them
 /// wasm-bindgen, since 0.2.130 also for a stripped file, would hold a page's objects in a table of

@@ -183,7 +183,7 @@ uses it under and the text of that licence.
 - `bip39` 3.0.0: `CC0-1.0`, used under CC0-1.0; [text 9](#text-9).
 - `bitcoin_hashes` 0.14.101: `CC0-1.0`, used under CC0-1.0; [text 9](#text-9).
   The crate publishes no licence file. This is the CC0 1.0 legal code as other crates in this list ship it.
-- `bitflags` 2.13.2: `MIT OR Apache-2.0`, used under MIT; [text 10](#text-10).
+- `bitflags` 2.13.3: `MIT OR Apache-2.0`, used under MIT; [text 10](#text-10).
 - `block-buffer` 0.12.3: `MIT OR Apache-2.0`, used under MIT; [text 11](#text-11).
 - `bs58` 0.5.1: `MIT/Apache-2.0`, used under MIT; [text 12](#text-12).
 - `bytemuck` 1.25.2: `Zlib OR Apache-2.0 OR MIT`, used under MIT; [text 13](#text-13).
@@ -200,18 +200,18 @@ uses it under and the text of that licence.
 - `crypto-bigint` 0.7.12: `Apache-2.0 OR MIT`, used under MIT; [text 22](#text-22).
 - `crypto-common` 0.2.2: `MIT OR Apache-2.0`, used under MIT; [text 23](#text-23).
 - `ctutils` 0.4.9: `Apache-2.0 OR MIT`, used under MIT; [text 24](#text-24).
-- `curve25519-dalek` 5.1.0: `BSD-3-Clause`, used under BSD-3-Clause; [text 25](#text-25).
+- `curve25519-dalek` 5.1.1: `BSD-3-Clause`, used under BSD-3-Clause; [text 25](#text-25).
 - `der` 0.8.3: `Apache-2.0 OR MIT`, used under MIT; [text 19](#text-19).
 - `digest` 0.11.3: `MIT OR Apache-2.0`, used under MIT; [text 26](#text-26).
 - `elliptic-curve` 0.14.3: `Apache-2.0 OR MIT`, used under MIT; [text 27](#text-27).
 - `enumflags2` 0.7.12: `MIT OR Apache-2.0`, used under MIT; [text 28](#text-28).
 - `fdeflate` 0.3.7: `MIT OR Apache-2.0`, used under MIT; [text 29](#text-29).
 - `ff` 0.14.0: `MIT/Apache-2.0`, used under MIT; [text 30](#text-30).
-- `flate2` 1.1.11: `MIT OR Apache-2.0`, used under MIT; [text 31](#text-31).
+- `flate2` 1.2.0: `MIT OR Apache-2.0`, used under MIT; [text 31](#text-31).
 - `foldhash` 0.2.0: `Zlib`, used under Zlib; [text 32](#text-32).
 - `font-types` 0.12.7: `MIT OR Apache-2.0`, used under MIT; [text 33](#text-33).
-- `g2p` 1.2.2: `MIT/Apache-2.0`, used under MIT; [text 34](#text-34).
-- `g2poly` 1.2.2: `MIT/Apache-2.0`, used under MIT; [text 34](#text-34).
+- `g2p` 1.2.3: `MIT/Apache-2.0`, used under MIT; [text 34](#text-34).
+- `g2poly` 1.2.3: `MIT/Apache-2.0`, used under MIT; [text 34](#text-34).
 - `getrandom` 0.3.4: `MIT OR Apache-2.0`, used under MIT; [text 35](#text-35).
 - `getrandom` 0.4.4: `MIT OR Apache-2.0`, used under MIT; [text 36](#text-36).
 - `group` 0.14.0: `MIT/Apache-2.0`, used under MIT; [text 1](#text-1).
@@ -283,8 +283,8 @@ uses it under and the text of that licence.
 - `unicode-properties` 0.1.5: `(MIT OR Apache-2.0) AND Unicode-3.0`, used under MIT and Unicode-3.0; [text 79](#text-79), [text 80](#text-80).
 - `unicode-script` 0.5.9: `MIT OR Apache-2.0`, used under MIT; [text 81](#text-81).
 - `universal-hash` 0.6.1: `MIT OR Apache-2.0`, used under MIT; [text 82](#text-82).
-- `wasm-bindgen` 0.2.130: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
-- `wasm-bindgen-shared` 0.2.130: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
+- `wasm-bindgen` 0.2.131: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
+- `wasm-bindgen-shared` 0.2.131: `MIT OR Apache-2.0`, used under MIT; [text 15](#text-15).
 - `windows-link` 0.101.0: `MIT OR Apache-2.0`, used under MIT; [text 83](#text-83).
 - `windows-sys` 0.101.0: `MIT OR Apache-2.0`, used under MIT; [text 83](#text-83).
 - `wnaf` 0.14.1: `Apache-2.0 OR MIT`, used under MIT; [text 84](#text-84).
@@ -293,8 +293,8 @@ uses it under and the text of that licence.
 - `zerocopy` 0.8.66: `BSD-2-Clause OR Apache-2.0 OR MIT`, used under MIT; [text 87](#text-87).
 - `zerofrom` 0.1.8: `Unicode-3.0`, used under Unicode-3.0; [text 86](#text-86).
 - `zeroize` 1.9.2: `Apache-2.0 OR MIT`, used under MIT; [text 44](#text-44).
-- `zune-core` 0.5.5: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
-- `zune-jpeg` 0.5.17: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
+- `zune-core` 0.5.6: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
+- `zune-jpeg` 0.5.19: `MIT OR Apache-2.0 OR Zlib`, used under MIT; [text 88](#text-88).
 
 ### Licence texts
 
@@ -708,7 +708,7 @@ express Statement of Purpose.
 
 #### Text 10
 
-MIT, for bitflags 2.13.2, log 0.4.35, num-traits 0.2.19.
+MIT, for bitflags 2.13.3, log 0.4.35, num-traits 0.2.19.
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -843,7 +843,7 @@ THE SOFTWARE.
 
 #### Text 15
 
-MIT, for cfg-if 1.0.5, wasm-bindgen 0.2.130, wasm-bindgen-shared 0.2.130.
+MIT, for cfg-if 1.0.5, wasm-bindgen 0.2.131, wasm-bindgen-shared 0.2.131.
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -1159,11 +1159,13 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 25
 
-BSD-3-Clause, for curve25519-dalek 5.1.0.
+BSD-3-Clause, for curve25519-dalek 5.1.1.
 
 ```
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2022-2026 Tony Arcieri. All rights reserved.
+Copyright (c) 2022-2026 Michael Rosenberg. All rights reserved.
 Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
@@ -1353,7 +1355,7 @@ THE SOFTWARE.
 
 #### Text 31
 
-MIT, for flate2 1.1.11.
+MIT, for flate2 1.2.0.
 
 ```
 Copyright (c) 2014-2026 Alex Crichton
@@ -1443,7 +1445,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 34
 
-MIT, for g2p 1.2.2, g2poly 1.2.2.
+MIT, for g2p 1.2.3, g2poly 1.2.3.
 
 ```
 The MIT License (MIT)
@@ -3601,7 +3603,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### Text 88
 
-MIT, for zune-core 0.5.5, zune-jpeg 0.5.17.
+MIT, for zune-core 0.5.6, zune-jpeg 0.5.19.
 
 ```
 MIT License

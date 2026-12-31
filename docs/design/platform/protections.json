@@ -915,8 +915,8 @@
       "reason": "CORE-24, RUST-13, WEB-04; ADR 0003.",
       "sources": [
         "tmp/rust-arch/design/architect/adr/0003-secret-memory.md",
-        "wasm-bindgen-cli-support-0.2.130/src/js/binding.rs:1281-1324 (the catch that frees the copies when a check throws)",
-        "wasm-bindgen-macro-support-0.2.130/src/codegen.rs:1533-1612 (the converted arguments dropped before a throw)",
+        "wasm-bindgen-cli-support-0.2.131/src/js/binding.rs:1283-1326 (the catch that frees the copies when a check throws)",
+        "wasm-bindgen-macro-support-0.2.131/src/codegen.rs:1573-1652 (the converted arguments dropped before a throw)",
         "mhfe/docs/audits/audit-12-2026-10-08.md:126-140 (AUD-012-SEC001)",
         "https://webassembly.github.io/spec/core/exec/modules.html (memory grows only)"
       ]

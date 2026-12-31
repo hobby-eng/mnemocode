@@ -28,7 +28,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup show
       - name: Install the pinned wasm-bindgen CLI
-        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+        run: cargo install wasm-bindgen-cli --version 0.2.131 --locked
       - name: Install dprint, checked against its SHA-256
         env:
           DPRINT: "0.67.2"

@@ -12,9 +12,9 @@ bytes), a candidate list reaches 155,189,248 bytes (CAP-RECOVERY-CANDIDATE-LIST-
 RLIMIT_MEMLOCK (8 MiB since Linux 5.16, 64 KiB before). Dependencies make copies no owner reaches:
 scrypt 0.12.0 allocates its work area with `vec!` and never wipes it
 (`scrypt-0.12.0/src/lib.rs:119,133-134`); wasm-bindgen copies every argument into linear memory
-and frees it through the global allocator (`wasm-bindgen-0.2.130/src/rt/mod.rs:813-885`), and its
+and frees it through the global allocator (`wasm-bindgen-0.2.131/src/rt/mod.rs:816-888`), and its
 glue grows and shrinks string buffers with `__wbindgen_realloc`
-(`wasm-bindgen-cli-support-0.2.130/src/js/mod.rs:3174-3189`); the TS rewrote the generated glue to
+(`wasm-bindgen-cli-support-0.2.131/src/js/mod.rs:3240-3255`); the TS rewrote the generated glue to
 wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
 
 ## Decision
@@ -98,8 +98,8 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
   readers are excluded by the process protections instead.
 - A secret may cross into the WASM as `&str`: the glue's copies are freed through this allocator
   once the Rust entry returns, and since wasm-bindgen 0.2.130 also where a later argument is refused
-  (`wasm-bindgen-cli-support-0.2.130/src/js/binding.rs:1281-1324`,
-  `wasm-bindgen-macro-support-0.2.130/src/codegen.rs:1533-1612`); before, such a refusal left them
+  (`wasm-bindgen-cli-support-0.2.131/src/js/binding.rs:1283-1326`,
+  `wasm-bindgen-macro-support-0.2.131/src/codegen.rs:1573-1652`); before, such a refusal left them
   never freed. So as not to lean on the glue alone, a binding entry that takes a secret still
   takes every other argument as a number, a boolean or a `JsValue`, converted and refused inside
   Rust: no wasm-bindgen enum or class argument, and no `Option` of one (TS AUD-012-SEC001).
