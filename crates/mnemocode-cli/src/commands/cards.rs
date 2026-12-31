@@ -101,6 +101,10 @@ enum CardOptionError {
     NoOutput,
     RequiresFormat,
     ImageFormatWithoutFolder,
+    /// A QR code on the cards where only separate cards are saved.
+    QrWithoutSheet,
+    /// --card-qr-png where the sheets print no QR code.
+    QrImageWithoutQr,
 }
 
 impl fmt::Display for CardOptionError {
@@ -117,6 +121,12 @@ impl fmt::Display for CardOptionError {
             }
             Self::ImageFormatWithoutFolder => f.write_str(
                 "An image format can be selected only when an image output folder or individual-card output folder is provided.",
+            ),
+            Self::QrWithoutSheet => f.write_str(
+                "Separate cards never carry a QR code: add --pdf or --images-dir for a sheet with it.",
+            ),
+            Self::QrImageWithoutQr => f.write_str(
+                "--card-qr-png saves the QR code that the sheets print: add --card-qr.",
             ),
         }
     }
@@ -135,6 +145,8 @@ impl Refusal for CardOptionError {
             Self::ImageFormatWithoutFolder => {
                 "cli.image-options.image-format-can-selected-only-when-image-output"
             }
+            Self::QrWithoutSheet => "cli.card-options.qr-without-sheet",
+            Self::QrImageWithoutQr => "cli.card-options.qr-image-without-qr",
         }
     }
 }
@@ -254,8 +266,20 @@ pub(crate) fn validate_card_options(parsed: &Parsed, form: Form) -> Result<(), S
     if outputs.cards || page_size_of(parsed)? == Some(PageSize::Business) {
         mnemocode_cards::export::check_individual_template(card_template(parsed)?, false)?;
     }
-    card_settings(parsed, None)?;
+    let settings = card_settings(parsed, None)?;
+    if settings.card_qr && !outputs.sheets {
+        return Err(CardOptionError::QrWithoutSheet.into());
+    }
+    check_qr_image(parsed, settings.card_qr)?;
     card_template(parsed)?;
+    Ok(())
+}
+
+/// Refuses --card-qr-png where the sheets print no QR code (`printed`): there is nothing to save.
+pub(crate) fn check_qr_image(parsed: &Parsed, printed: bool) -> Result<(), Stop> {
+    if is_on(parsed, "card-qr-png") && !printed {
+        return Err(CardOptionError::QrImageWithoutQr.into());
+    }
     Ok(())
 }
 

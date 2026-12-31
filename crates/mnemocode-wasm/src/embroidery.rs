@@ -18,7 +18,9 @@ use mnemocode_embroidery::picture::{self, DEFAULT_WIDTH, WIDTHS};
 use mnemocode_embroidery::{chart, legend};
 use wasm_bindgen::prelude::*;
 
-use crate::host::{BrowserRandom, after_secret, phrase_and_dates, place, refused, text, whole};
+use crate::host::{
+    BrowserRandom, after_secret, optional_text, phrase_and_dates, place, refused, text, whole,
+};
 
 /// The fabric that `named` names as `stitch --fabric` does ("14" or "linen-28"), 14-count Aida
 /// where a page leaves it out.
@@ -26,6 +28,12 @@ fn fabric_of(named: Option<String>) -> Result<Fabric, JsValue> {
     named
         .as_deref()
         .map_or(Ok(DEFAULT_FABRIC), Fabric::named)
+        .map_err(|refusal| refused(&refusal))
+}
+
+/// The mode of a pattern: the Seedshift where `name` is left out.
+fn pattern_mode(name: Option<&str>) -> Result<Mode, JsValue> {
+    name.map_or(Ok(Mode::Seedshift), Mode::named)
         .map_err(|refusal| refused(&refusal))
 }
 
@@ -96,9 +104,9 @@ impl StitchPattern {
             width => width,
         };
         after_secret(|| {
-            let mode = mode.as_deref().map_or(Ok(Mode::Seedshift), Mode::named);
-            let mode = mode.map_err(|refusal| refused(&refusal))?;
-            Self::of_text((&text(&phrase)?, &text(&dates)?), picture, width, mode)
+            let mode = pattern_mode(mode.as_deref())?;
+            let (phrase, dates) = (text(&phrase)?, optional_text(&dates)?);
+            Self::of_text((&phrase, &dates), picture, width, mode)
         })
     }
 
@@ -194,9 +202,8 @@ impl StitchShares {
             .ok_or_else(|| refused(&picture::PictureError::WidthOutOfRange))?;
         let set = (place(threshold), place(shares));
         after_secret(|| {
-            let mode = mode.as_deref().map_or(Ok(Mode::Seedshift), Mode::named);
-            let mode = mode.map_err(|refusal| refused(&refusal))?;
-            let (phrase, dates) = phrase_and_dates(&text(&phrase)?, &text(&dates)?)?;
+            let mode = pattern_mode(mode.as_deref())?;
+            let (phrase, dates) = phrase_and_dates(&text(&phrase)?, &optional_text(&dates)?)?;
             let entropies = mnemocode_embroidery::phrase::share_entropies(
                 &phrase,
                 (mode, &dates),

@@ -620,7 +620,7 @@ pub(crate) fn detected_form(fitting: &[Form], quit: &str) -> Result<Option<Form>
     };
     keep_context(
         notice_lines(
-            &format!("Read as {}.", super::encode_questions::form_label(form)),
+            &format!("Read as {}.", super::stitch::read_from(form)),
             NoticeKind::Info,
         ),
         Lifetime::Question,

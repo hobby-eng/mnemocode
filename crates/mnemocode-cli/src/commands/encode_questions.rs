@@ -625,7 +625,7 @@ pub(crate) fn shares_explanation() -> Explanation {
         lines: vec![
             "The seed phrase is split into shares, each written in the form you chose."
                 .to_owned(),
-            "Enough of them, such as any 2 of 3, restore it; one share alone tells only how many words it has."
+            "Enough of them, such as any 2 of 3, restore it; one share alone gives no word of it, only how many words it has and how many shares are needed."
                 .to_owned(),
         ],
         more: vec![readme_link("splitting-a-mnemonic-into-shares")],

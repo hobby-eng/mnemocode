@@ -110,9 +110,8 @@ pub fn matrix(visible: &str, record: &str) -> Result<Matrix, QrError> {
 pub fn png(visible: &str, record: &str) -> Result<SecretBytes, QrError> {
     let matrix = matrix(visible, record)?;
     let image = super::png_matrix(&matrix)?;
-    if super::read_png(&image)?.as_str() != visible || read_png(&image)?.as_str() != record {
-        return Err(QrError::VerificationFailed);
-    }
+    super::check_reads_as(super::read_png(&image), visible)?;
+    super::check_reads_as(read_png(&image), record)?;
     Ok(image)
 }
 

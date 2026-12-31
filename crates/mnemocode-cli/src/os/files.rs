@@ -112,7 +112,8 @@ pub(crate) fn look_at_file(path: &Path) -> io::Result<FileLook> {
     } else {
         FileLook::File {
             bytes: found.len(),
-            readable: fs::File::open(path).is_ok(),
+            // Without a wait where a pipe took the file's place since.
+            readable: spc::open_regular_file(path).is_ok(),
         }
     })
 }

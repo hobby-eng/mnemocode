@@ -669,6 +669,16 @@ fn a_marked_share_of_a_set_of_one_is_repaired_alone_and_written_again() {
         ],
     );
     assert_eq!(read(&folder, "again.txt"), format!("{text}\n").into_bytes());
+    let wallet = [
+        "sskr-export",
+        "--share-file",
+        "one.txt",
+        "--master-fingerprint",
+        FINGERPRINT,
+        "--output",
+        NEVER,
+    ];
+    assert_refused_with_reserved(&folder, &wallet, "repair it without the wallet.", &[NEVER]);
 }
 
 #[test]

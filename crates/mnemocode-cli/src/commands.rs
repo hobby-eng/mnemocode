@@ -269,3 +269,37 @@ pub(crate) fn check_options(command: &Command, parsed: &Parsed) -> Result<(), St
     args::assert_private_file_sources(parsed)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every option of every command has a name for the sentences that refuse it (AUD-028-UI001).
+    #[test]
+    fn each_option_of_each_command_is_named_in_sentences() {
+        let own = COMMANDS.iter().flat_map(|command| command.options);
+        for option in own.chain(BACKUP_OPTIONS).copied().flatten() {
+            assert_ne!(args::option_label(option), "unknown option", "--{option}");
+        }
+    }
+
+    /// Where a share is typed for the codes, every option of Decode goes on to the restore, has
+    /// given the text already, or is said to be left out (AUD-028-UI006).
+    #[test]
+    fn each_option_of_decode_reaches_the_restore_or_is_said_left_out() {
+        let read_already = ["find", "input", "input-file", "qr-file", "input-kind"];
+        for option in decode::OPTIONS {
+            let taken = sskr_combine::OPTIONS.contains(&option);
+            let said = decode::NOT_FOR_SHARES.contains(&option);
+            let read = read_already.contains(&option);
+            assert_eq!(
+                usize::from(taken) + usize::from(said) + usize::from(read),
+                1,
+                "--{option}"
+            );
+        }
+        for option in decode::NOT_FOR_SHARES {
+            assert!(decode::OPTIONS.contains(&option), "--{option}");
+        }
+    }
+}

@@ -40,6 +40,8 @@ Other target names and the canonical build are described in [Releasing](RELEASIN
 
 `mnemocode --help` lists commands. `mnemocode <command> --help` describes the options and examples; `-h` gives a short summary. In a source checkout, replace `mnemocode` with `target/release/mnemocode`.
 
+A command ends with exit status 0 when it is done, 1 when it was refused, with the reason on standard error, and 130 when you cancelled it. A command that another signal ended gives 128 and the number of the signal.
+
 The Encode menu (including Embroidery) asks for the Seedshift version first and for its dates last, after the remaining settings and just before the seed phrase. Choosing no Seedshift skips dates. Dates stay on the private screen and are never added to the command preview. The equivalent `encode --configure --ask-secrets` (optionally `--format`, or `--sskr` as the menu's Split into shares runs it) or `stitch --configure --ask-secrets` asks the same settings. Plain `--ask-secrets` with explicit settings keeps its existing phrase-then-dates order. On Linux and macOS the isolation is entered once, after the paths are chosen and before the dates and the seed phrase are typed: from then on the command has no network and writes only into the new folder of the task's files. Available protections differ by platform; `self-test` reports those that hold.
 
 ## Input files and limits
@@ -346,7 +348,7 @@ For `decode` and `recover-date`, `--format` is usually optional. MnemoCode picks
 | `--card-qr`                                | One QR code on the collection sheet                                                                                             |
 | `--card-qr-png`                            | That QR code also as a PNG image beside the PDF or in the image folder; for shares beside a PDF, in a new folder named after it |
 | `--qr-hidden`                              | The QR code's record hidden behind a contact or `--qr-text`; see [Hidden QR records](HIDDEN_QR.md)                              |
-| `--qr-text TEXT`                           | The public text of a separate hidden QR PNG                                                                                     |
+| `--qr-text TEXT`                           | The public text of a separate hidden QR PNG, which `--qr` or `--qr-dir` names                                                   |
 | `--card-layout qr\|collection\|individual` | For shares: how each share is printed; see [Share cards](SSKR.md#share-cards)                                                   |
 | `--title TEXT`                             | The collection title; by default it is the studio name                                                                          |
 | `--cards`                                  | Color cards in the terminal                                                                                                     |

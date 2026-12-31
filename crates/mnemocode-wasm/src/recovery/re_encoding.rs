@@ -29,7 +29,7 @@ impl ReEncoding {
         after_secret(|| {
             let backup = Backup::read(&text(&codes)?, needed_form(&form)?, needed_mode(&mode)?)
                 .map_err(fail)?;
-            let dates = dates_of(&text(&dates)?, backup.words())?;
+            let dates = dates_of(&optional_text(&dates)?, backup.words())?;
             let last_word = optional_text(&last_word)?;
             let last_word = (!last_word.is_empty()).then_some(last_word.as_str());
             Confirmation::of(&backup, &dates, last_word)

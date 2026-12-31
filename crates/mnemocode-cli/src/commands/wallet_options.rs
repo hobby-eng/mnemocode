@@ -373,8 +373,8 @@ fn evidence_of(
     })
 }
 
-/// The text of --bip39-passphrase-file, without one line break at its end; empty without it, and
-/// for a file only looked at.
+/// The text of --bip39-passphrase-file, without a byte order mark at its start and one line break at
+/// its end; empty without it, and for a file only looked at.
 fn passphrase_of(parsed: &Parsed, files: SecretFiles) -> Result<SecretText, Stop> {
     let Some(path) = value(parsed, "bip39-passphrase-file") else {
         return Ok(SecretText::copy_of("no passphrase", ""));
@@ -384,7 +384,7 @@ fn passphrase_of(parsed: &Parsed, files: SecretFiles) -> Result<SecretText, Stop
         return Ok(SecretText::copy_of("no passphrase", ""));
     }
     let file = read_input_path(Path::new(path), PASSPHRASE_FILE, PATH_LIMIT, false)?;
-    let text = file.as_str();
+    let text = without_byte_order_mark(file.as_str());
     let line = text
         .strip_suffix('\n')
         .map_or(text, |line| line.strip_suffix('\r').unwrap_or(line));

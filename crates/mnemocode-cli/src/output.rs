@@ -518,7 +518,9 @@ pub(crate) fn make_outputs(
             os::reserve_file(&target)?;
         }
     }
+    // --qr of one backup names an image of its own in place of the one beside the sheets.
     if is_on(parsed, "card-qr-png")
+        && (shares || value(parsed, "qr").is_none())
         && let Some(pdf) = value(parsed, "pdf").map(str::to_owned)
     {
         if shares {

@@ -5,6 +5,8 @@ use crate::args::{ArgsError, Parsed, is_on, value};
 use crate::gate::Stop;
 use crate::input::read_input_text;
 use crate::os;
+use crate::output::shown_path;
+use crate::terminal::saved;
 use mnemocode::qr::{self, QrError};
 use mnemocode::secret::SecretBytes;
 use mnemocode_cards::details::card_identity;
@@ -64,15 +66,15 @@ pub(crate) fn run(parsed: &Parsed) -> Result<(), Stop> {
     let record = read_input_text(input, "The hidden record", MOST_RECORD_BYTES)?;
     let shown = value(parsed, "qr-text").unwrap_or(DEFAULT_VISIBLE);
     let image = qr::hidden::png(shown, record.as_str())?;
-    if save_output(
+    let at = save_output(
         &mut parsed.clone(),
         "qr",
         ResultName::one("The QR code"),
         |path| os::publish_new_file(&resolved(path), &image),
-    )?
-    .is_some()
-    {
+    )?;
+    if let Some(path) = at {
         super::share_output::report_qr_verified(1);
+        saved(&format!("Saved the QR code: {}", shown_path(&path)));
     }
     Ok(())
 }
@@ -93,12 +95,18 @@ pub(crate) fn open(parsed: &Parsed) -> Result<(), Stop> {
     }
     let file = crate::input::read_qr_bytes(&resolved(path), false)?;
     let record = qr::hidden::read_png(&file)?;
-    save_output(
+    let at = save_output(
         &mut parsed.clone(),
         "output",
         ResultName::one("The recovered record"),
         |path| os::publish_new_file(&resolved(path), record.as_bytes()),
     )?;
+    if let Some(path) = at {
+        saved(&format!(
+            "Saved the recovered record: {}",
+            shown_path(&path)
+        ));
+    }
     Ok(())
 }
 
@@ -106,6 +114,14 @@ pub(crate) fn open(parsed: &Parsed) -> Result<(), Stop> {
 pub(crate) fn validate(parsed: &Parsed) -> Result<(), Stop> {
     if value(parsed, "qr-text").is_some() && !is_on(parsed, "qr-hidden") {
         return Err(ArgsError::Required("--qr-hidden with --qr-text".to_owned()).into());
+    }
+    // The QR code of a sheet shows the contact printed on it, not this text.
+    if value(parsed, "qr-text").is_some()
+        && !["qr", "qr-dir"]
+            .iter()
+            .any(|key| value(parsed, key).is_some())
+    {
+        return Err(ArgsError::Required("--qr or --qr-dir with --qr-text".to_owned()).into());
     }
     if is_on(parsed, "qr-hidden")
         && !["qr", "qr-dir", "pdf", "images-dir", "cards-dir"]

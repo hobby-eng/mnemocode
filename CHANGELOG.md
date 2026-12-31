@@ -28,6 +28,10 @@
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
 - `--list-candidates` for Original Seedshift codes counts the phrases, not the sets of codes: a list of a few phrases was refused as one of hundreds. Marks that leave no phrase are said to leave none.
 - The number of further shares that a joint repair names is said as likely, as it is an estimate.
+- A byte order mark at the start of a BIP39 passphrase file is no longer part of the passphrase.
+- `--card-qr-png` without a QR code on the sheets, and `--card-qr` with separate cards only, are refused; they left an empty file or did nothing. So is `--qr-text` without `--qr` or `--qr-dir`, which was ignored.
+- `qr-hide` and `qr-open` say where the file was saved, a folder that holds no backup is refused as one, and `--name=value` is refused by the option's name.
+- Codes read without `--mode` get a line that says how they were read: another mode gives another phrase.
 - A marked share of a set whose shares each restore it alone, repaired with a wallet, is refused with the true reason: it is repaired without the wallet.
 
 ### Libraries

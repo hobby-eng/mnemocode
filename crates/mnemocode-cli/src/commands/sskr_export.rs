@@ -13,14 +13,14 @@ use mnemocode::recovery::shares::repair::{
     ShareExportDecision, export_decision, repair_refusal, rewrites_only, variants,
 };
 use mnemocode::recovery::shares::{
-    NO_SHARE_SETTLED, WALLET_CHECK_NEEDS_THRESHOLD, variants_message,
+    NO_SHARE_SETTLED, WALLET_CHECK_NEEDS_DIGEST, WALLET_CHECK_NEEDS_THRESHOLD, variants_message,
 };
 use mnemocode::refusal::Refusal;
 use mnemocode::sskr::export::{ShareExport, WrittenShare};
 use mnemocode::sskr::forms::ShareFormat;
 use mnemocode::sskr::restore::{MarkedElement, SetShare};
 use mnemocode::sskr::share::Share;
-use mnemocode::sskr::typed::{CheckedExport, EachRepair, ShareInput, ShareTrouble};
+use mnemocode::sskr::typed::{CheckedExport, EachRepair, ShareInput, ShareTrouble, TroubleCode};
 
 use super::asking::{AfterFailure, WHAT_NOW, after_failure, ask_or_stop, or_back_or_cancel};
 use super::restored_output::report_wallet_warnings;
@@ -337,24 +337,37 @@ enum AfterFewShares {
 
 /// After too few shares to restore the phrase that the wallet given is checked against: on the
 /// private screen more shares, the export without the wallet check, or Stop, which cancels;
-/// otherwise the shares go back with the wallet kept, which the export decision refuses.
-fn few_for_export(r: &mut Recovery, _trouble: ShareTrouble) -> Result<AfterFew, Stop> {
-    if r.wallet.check.is_none() || !r.interactive {
+/// otherwise the shares go back with the wallet kept, which the export decision refuses. Marked
+/// shares that each restore the set alone are repaired alone: more of them would not help, and the
+/// refusal says so (AUD-028-UI004).
+fn few_for_export(r: &mut Recovery, trouble: ShareTrouble) -> Result<AfterFew, Stop> {
+    if r.wallet.check.is_none() {
         return Ok(AfterFew::Few);
     }
-    notice(WALLET_CHECK_NEEDS_THRESHOLD, NoticeKind::Warning);
-    let next = or_back_or_cancel(
-        WHAT_NOW,
-        &[
-            add_more_shares(AfterFewShares::More),
-            Choice::noted(
-                "Go on without the wallet check",
-                "each share alone",
-                AfterFewShares::Without,
-            ),
-        ],
-        false,
-    )?;
+    let alone = trouble.code == TroubleCode::NoDigest;
+    if !r.interactive {
+        return if alone {
+            Err(ExportError::Few(WALLET_CHECK_NEEDS_DIGEST.to_owned()).into())
+        } else {
+            Ok(AfterFew::Few)
+        };
+    }
+    let (why, more) = if alone {
+        (WALLET_CHECK_NEEDS_DIGEST, None)
+    } else {
+        (
+            WALLET_CHECK_NEEDS_THRESHOLD,
+            Some(add_more_shares(AfterFewShares::More)),
+        )
+    };
+    notice(why, NoticeKind::Warning);
+    let mut choices: Vec<Choice<AfterFewShares>> = more.into_iter().collect();
+    choices.push(Choice::noted(
+        "Go on without the wallet check",
+        "each share alone",
+        AfterFewShares::Without,
+    ));
+    let next = or_back_or_cancel(WHAT_NOW, &choices, false)?;
     if matches!(next, Some(AfterFewShares::More)) {
         r.shares.ask_more()?;
         return Ok(AfterFew::Again);
@@ -442,8 +455,6 @@ fn restored_places(restored: &Restoring) -> &[usize] {
     }
 }
 
-/// Runs the command: exports the shares given, or typed on the private screen, after repairing them
-/// where marked.
 /// The checks of the command's own options, which read no secret, before its outputs are made.
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     checked_options(parsed).map(drop)
@@ -470,6 +481,8 @@ fn checked_options(parsed: &Parsed) -> Result<(Option<ShareFormat>, Option<Share
     Ok((given, checked))
 }
 
+/// Runs the command: exports the shares given, or typed on the private screen, after repairing them
+/// where marked.
 pub(crate) fn run(parsed: &Parsed) -> Result<(), Stop> {
     let (given, checked) = checked_options(parsed)?;
     let settings = recovery_settings(parsed)?;

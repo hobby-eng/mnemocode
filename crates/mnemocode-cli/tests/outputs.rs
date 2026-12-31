@@ -253,6 +253,49 @@ fn the_image_beside_a_sheet_is_named_as_a_path_is_written() {
     assert_eq!(outputs(&folder), ["c-qr.png", "c.pdf"]);
 }
 
+/// The image of the sheets' QR code is made only where the sheets print one; where it could not be,
+/// the options are refused and nothing is left (AUD-028-FUN002).
+#[test]
+fn an_image_of_a_qr_code_that_no_sheet_prints_is_refused_and_leaves_nothing() {
+    let folder = folder("qr-without-sheet");
+    let shares = |more: &[&'static str]| -> Vec<&'static str> {
+        let mut args = vec!["sskr-split", "--mnemonic-file", PHRASE, "--mode", "direct"];
+        args.extend(["--threshold", "2", "--shares", "3", "--format", "colors"]);
+        args.extend_from_slice(more);
+        args
+    };
+    for args in [
+        encode(&["--pdf", "a.pdf", "--card-qr-png"]),
+        shares(&["--pdf", "a.pdf", "--card-qr-png"]),
+        shares(&["--images-dir", "a", "--card-qr-png"]),
+    ] {
+        assert_refused(&folder, &args, "add --card-qr.");
+    }
+    for more in [
+        &["--card-qr"][..],
+        &["--card-qr", "--card-qr-png"],
+        &["--qr-hidden"],
+    ] {
+        let mut args = encode(&["--cards-dir", "cards"]);
+        args.extend_from_slice(more);
+        assert_refused(&folder, &args, "Separate cards never carry a QR code");
+    }
+    assert!(outputs(&folder).is_empty(), "{:?}", outputs(&folder));
+    // --qr names an image of its own, saved in place of the one beside the sheets.
+    saved(
+        &folder,
+        &encode(&[
+            "--pdf",
+            "b.pdf",
+            "--card-qr",
+            "--card-qr-png",
+            "--qr",
+            "own.png",
+        ]),
+    );
+    assert_eq!(outputs(&folder), ["b.pdf", "own.png"]);
+}
+
 #[test]
 fn a_standard_output_that_nobody_reads_ends_a_command_as_done() {
     let folder = folder("closed-output");
@@ -295,6 +338,32 @@ fn a_pattern_longer_than_a_phrase_is_searched() {
     let errors = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{errors}");
     assert!(errors.contains("Matched 1 of 14"), "{errors}");
+}
+
+/// An editor's byte order mark at the start of a passphrase file is no part of the passphrase, as
+/// of no other text file: the wallet is found all the same (AUD-028-FUN003).
+#[test]
+fn a_byte_order_mark_is_no_part_of_a_passphrase_file() {
+    let folder = folder("passphrase-mark");
+    let phrase = "abandon ".repeat(11);
+    fs::write(folder.join("one-forgotten.txt"), format!("{phrase}?\n")).expect("a file");
+    for passphrase in ["TREZOR\n", "\u{feff}TREZOR\r\n"] {
+        fs::write(folder.join("passphrase.txt"), passphrase).expect("a file");
+        let output = run(
+            &folder,
+            &[
+                "recover-word",
+                "--mnemonic-file",
+                "one-forgotten.txt",
+                "--bip39-passphrase-file",
+                "passphrase.txt",
+                "--master-fingerprint",
+                "b4e3f5ed",
+            ],
+        );
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains("Matched 1 of "), "{passphrase:?}: {errors}");
+    }
 }
 
 /// A candidate list that the command line names is saved into the file reserved for it before the

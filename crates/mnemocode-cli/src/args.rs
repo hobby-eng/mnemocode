@@ -56,6 +56,8 @@ pub(crate) enum ArgsError {
     MultipleStandardInputs,
     /// An option of 0.1.0 that is gone, with what takes its place.
     Removed(&'static str, &'static str),
+    /// An option with its value after a sign =: its name.
+    ValueAfterEquals(&'static str),
 }
 
 impl fmt::Display for ArgsError {
@@ -87,6 +89,10 @@ impl fmt::Display for ArgsError {
                 "Standard input can supply only one material source per command; use local files for the other sources.",
             ),
             Self::Removed(key, instead) => write!(f, "--{key} is gone: {instead}"),
+            Self::ValueAfterEquals(key) => write!(
+                f,
+                "--{key} takes its value after a space, not after the sign =."
+            ),
         }
     }
 }
@@ -112,6 +118,7 @@ impl Refusal for ArgsError {
             Self::PrivateMaterial(..) => "cli.arguments.private-material-argv",
             Self::MultipleStandardInputs => "cli.arguments.multiple-standard-input-sources",
             Self::Removed(..) => "cli.arguments.removed-option",
+            Self::ValueAfterEquals(_) => "cli.arguments.value-after-equals",
         }
     }
 }
@@ -186,6 +193,16 @@ const LIST_OPTIONS: [(&str, &str); 2] = [("dates", "date"), ("old-dates", OLD_DA
 /// The key of the dates of the old backup, which Re-encode reads beside the new backup's.
 pub(crate) const OLD_DATES_KEY: &str = "old-date";
 
+/// The option that `key` names before a sign =, as in "words=12"; none where it holds no such sign
+/// or names no option. The value after it is not repeated, as it may be a secret.
+fn named_before_equals(key: &str) -> Option<&'static str> {
+    let (name, _) = key.split_once('=')?;
+    OPTION_LABELS
+        .iter()
+        .map(|(option, _)| *option)
+        .find(|option| *option == name)
+}
+
 /// The options of a command, `items` being what follows its name; refuses an unnamed value, a
 /// missing value, and a value given to an on-or-off option.
 pub(crate) fn parse_arguments(items: &[String]) -> Result<Parsed, ArgsError> {
@@ -197,6 +214,13 @@ pub(crate) fn parse_arguments(items: &[String]) -> Result<Parsed, ArgsError> {
         };
         if let Some(&(removed, instead)) = REMOVED_OPTIONS.iter().find(|(flag, _)| *flag == key) {
             return Err(ArgsError::Removed(removed, instead));
+        }
+        if let Some(name) = named_before_equals(key) {
+            return Err(if BOOLEAN_OPTIONS.contains(&name) {
+                ArgsError::FlagWithValue(option_subject(name))
+            } else {
+                ArgsError::ValueAfterEquals(name)
+            });
         }
         if let Some((_, list_key)) = LIST_OPTIONS.iter().find(|(flag, _)| *flag == key) {
             let mut values = Vec::new();
@@ -443,7 +467,7 @@ pub(crate) fn option_value(key: &str) -> String {
 }
 
 /// How each option is named in a sentence (TS 0.1.0's OPTION_LABELS).
-const OPTION_LABELS: [(&str, &str); 103] = [
+const OPTION_LABELS: [(&str, &str); 104] = [
     ("card-name", "card name"),
     ("card-role", "card role"),
     ("card-company", "card company"),
@@ -468,6 +492,7 @@ const OPTION_LABELS: [(&str, &str); 103] = [
     ("bitcoin-address", "Bitcoin address"),
     ("coin", "coin"),
     ("coin-address", "coin address"),
+    ("configure", "menu configuration"),
     ("card-layout", "card layout"),
     ("card-qr", "card QR code"),
     ("card-qr-png", "card QR code also as a PNG file"),
@@ -592,6 +617,28 @@ mod tests {
             parse_arguments(&strings(&["--sskr", "yes"])).map(|_| ()).map_err(|error| error.to_string()),
             Err("The SSKR mode setting is an on-or-off choice and does not accept a separate value.".to_owned())
         );
+        // Written with the sign =, an option is refused by its name (AUD-028-UI001).
+        for (written, refusal) in [
+            (
+                "--configure=yes",
+                "The menu configuration setting is an on-or-off choice and does not accept a separate value.",
+            ),
+            (
+                "--words=12",
+                "--words takes its value after a space, not after the sign =.",
+            ),
+            (
+                "--no-such=12",
+                "The unknown option setting requires a value.",
+            ),
+        ] {
+            assert_eq!(
+                parse_arguments(&strings(&[written]))
+                    .map(|_| ())
+                    .map_err(|error| error.to_string()),
+                Err(refusal.to_owned())
+            );
+        }
         // Given again without a value, it does not wipe out the value given before.
         for order in [["--sskr", "yes", "--sskr"], ["--sskr", "--sskr", "yes"]] {
             assert!(

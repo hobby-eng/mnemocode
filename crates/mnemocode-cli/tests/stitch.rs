@@ -120,7 +120,31 @@ fn a_phrase_hidden_without_seedshift_reads_back_with_no_dates() {
         "legend.txt",
     ];
     saved(&folder, &args);
-    decoded_legend(&folder, ("legend.txt", false));
+    let errors = decoded_legend(&folder, ("legend.txt", false));
+    // A legend does not say how its phrase was masked: without --mode or dates it is read as not
+    // masked, which the command says (AUD-028-UI007).
+    assert!(
+        errors.contains("No mode was given for these codes"),
+        "{errors}"
+    );
+    // A legend holds its phrase alone: another number of words is refused, not cut from it.
+    for (words, fits) in [("12", true), ("15", false), ("24", false)] {
+        let decode = [
+            "decode",
+            "--input-file",
+            "legend.txt",
+            "--mode",
+            "direct",
+            "--words",
+            words,
+        ];
+        let output = run(&folder, &decode);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), fits, "{words}: {errors}");
+        assert!(!errors.contains("No mode was given"), "{errors}");
+        let differ = format!("These codes hold 12 words, not the {words} words given.");
+        assert_eq!(errors.contains(&differ), !fits, "{words}: {errors}");
+    }
 }
 
 #[test]
@@ -295,6 +319,12 @@ fn a_pattern_of_the_original_seedshift_keeps_every_word() {
         .nth(1)
         .and_then(|rest| rest.split(':').next())
         .expect("the word to remember");
+    // The files saved are named under their heading, after the word to remember (AUD-028-UI008).
+    let (before, files) = said
+        .rsplit_once("Saved files")
+        .expect("the heading of the files saved");
+    assert!(before.contains("Remember the word "), "{said}");
+    assert!(files.contains("legend.txt"), "{said}");
     fs::write(folder.join("word.txt"), format!("{word}\n")).expect("written");
     assert!(read(&folder, "heirs.pdf").starts_with(PDF_START));
     let decoded = run(

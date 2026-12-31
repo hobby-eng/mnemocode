@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use mnemocode::backup::Backup;
 use mnemocode::forms::Form;
@@ -35,7 +36,7 @@ use crate::args::{Parsed, integer_option, is_on, value};
 use crate::gate::Stop;
 use crate::input::read_picture;
 use crate::os::{self, Folder, SystemRandom};
-use crate::output::{report_renamed, shown_path};
+use crate::output::{report_renamed, saves_anything, shown_path};
 use crate::terminal::result::{phrase_grid, print, result_header, words_per_row};
 use crate::terminal::{
     self, Channel, Choice, NoticeKind, clear_private_screen, lasting_warning, notice, saved,
@@ -355,6 +356,10 @@ fn run_with_dates(parsed: &Parsed, dates: Option<&[mnemocode::dates::Date]>) -> 
     if let Some((original, written)) = entropies.first().and_then(|entropy| entropy.last_words()) {
         super::encode::print_last_word(original, written);
     }
+    if saves_anything(parsed) {
+        let channel = terminal::secret_channel();
+        print(channel, &heading(channel, "Saved files"));
+    }
     let backup = match set {
         None => HeirBackup::Pattern {
             words: phrase.len(),
@@ -490,7 +495,6 @@ fn show_result(
     let dates = if dated { ", with your dates" } else { "" };
     print(channel, &[String::new()]);
     notice(&format!("{row} {reader}{dates}."), NoticeKind::Info);
-    print(channel, &heading(channel, "Saved files"));
 }
 
 /// The legend `lines` as a text file, one to a line.
@@ -684,14 +688,29 @@ fn read_legend(text: &str) -> Result<Option<SecretText>, Stop> {
 ///
 /// The legend's refusals: `embroidery.legend.*` and `embroidery.phrase.legend-*`.
 pub(crate) fn text_of_legend(text: &str) -> Result<Option<SecretText>, Stop> {
-    match read_legend(text) {
-        Ok(read) => Ok(read),
+    let read = match read_legend(text) {
+        Ok(read) => read,
         // Legends of several shares, one after another.
         Err(refused) if text.contains([';', '\n']) => match shares_of_legends(text) {
-            Ok(Some(shares)) => Ok(Some(shares)),
-            _ => Err(refused),
+            Ok(Some(shares)) => Some(shares),
+            _ => return Err(refused),
         },
-        Err(refused) => Err(refused),
+        Err(refused) => return Err(refused),
+    };
+    LEGEND_READ.store(read.is_some(), Ordering::Relaxed);
+    Ok(read)
+}
+
+/// Whether the backup read last was a legend: its phrase is read as word numbers, which the person
+/// never typed.
+static LEGEND_READ: AtomicBool = AtomicBool::new(false);
+
+/// What the backup read last, its codes in `form`, is called to the person who gave it.
+pub(crate) fn read_from(form: Form) -> &'static str {
+    if LEGEND_READ.load(Ordering::Relaxed) {
+        "Cross-stitch legend"
+    } else {
+        super::encode_questions::form_label(form)
     }
 }
 

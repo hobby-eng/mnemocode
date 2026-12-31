@@ -52,8 +52,9 @@ use crate::gate::Stop;
 use crate::input::{Ask, Left, ask_until, secret_ask};
 use crate::terminal::result::{FINGERPRINT_NOTE, print, print_part, print_phrase, result_header};
 use crate::terminal::{
-    Channel, Choice, Explanation, NoticeKind, TEXT_WIDTH, can_redraw, clear_private_screen,
-    fact_line, hint_lines, leave_result, notice, on_private_screen, wrap_text,
+    Channel, Choice, Explanation, Lifetime, NoticeKind, TEXT_WIDTH, can_redraw,
+    clear_private_screen, fact_line, hint_lines, keep_context, leave_result, notice, notice_lines,
+    on_private_screen, wrap_text,
 };
 
 /// The options that answer questions of the private screen only, besides the wallet's: from the
@@ -163,10 +164,7 @@ pub(crate) fn show_recovered(
     let (words, phrase) = words_of(result)?;
     let facts = [
         super::backup_questions::seedshift_fact(mode),
-        (
-            "Read from",
-            super::encode_questions::form_label(form).to_owned(),
-        ),
+        ("Read from", super::stitch::read_from(form).to_owned()),
     ];
     if result_header("Recovered result", &facts, channel) {
         return show_original_phrase(words.as_str(), phrase.as_ref(), None, channel);
@@ -205,10 +203,7 @@ fn show_candidate_parts(candidates: &[(String, String)], summary: &str, mode: Mo
     let count = candidates.len();
     let facts = [
         super::backup_questions::seedshift_fact(mode),
-        (
-            "Read from",
-            super::encode_questions::form_label(form).to_owned(),
-        ),
+        ("Read from", super::stitch::read_from(form).to_owned()),
         ("Candidates", count.to_string()),
     ];
     result_header("Recovered candidates", &facts, Channel::Output);
@@ -409,6 +404,10 @@ pub(crate) enum Step {
 pub(crate) trait DecodeUse {
     /// Whether codes and dates with ? are taken and searched.
     fn searches(&self) -> bool;
+    /// The flag that `key`, an option as Decode names it, was given by.
+    fn flag(&self, key: &str) -> String {
+        format!("--{key}")
+    }
     /// Restores a share given for the codes, then uses its original phrase.
     fn restore(&mut self, handed: &Parsed, share: FirstShare) -> Result<Restored, Stop>;
     /// The choice that ends after a phrase whose checksum fails, beside typing again.
@@ -488,6 +487,39 @@ fn handed_to_restore(parsed: &Parsed) -> Parsed {
         .filter(|(key, _)| sskr_combine::OPTIONS.contains(&key.as_str()))
         .map(|(key, given)| (key.clone(), given.clone()))
         .collect()
+}
+
+/// Decode's options that a restore from shares has no use for: said, rather than dropped in
+/// silence, where a share is typed for the codes.
+pub(crate) const NOT_FOR_SHARES: [&str; 6] = [
+    "format",
+    "words",
+    "repair",
+    "encoded-fingerprint",
+    "list-candidates",
+    "max-results",
+];
+
+/// Says which of Decode's options in `parsed` the restore from shares leaves out, if any, by the
+/// flags of `purpose`'s command.
+fn say_left_out(parsed: &Parsed, purpose: &dyn DecodeUse) {
+    let left_out: Vec<String> = NOT_FOR_SHARES
+        .iter()
+        .filter(|key| parsed.contains_key(**key))
+        .map(|key| purpose.flag(key))
+        .collect();
+    if !left_out.is_empty() {
+        keep_context(
+            notice_lines(
+                &format!(
+                    "The restore from shares does not use {}.",
+                    left_out.join(", ")
+                ),
+                NoticeKind::Info,
+            ),
+            Lifetime::Question,
+        );
+    }
 }
 
 /// The step after the dates: the search when a date holds ?, otherwise the decoding.
@@ -581,6 +613,7 @@ pub(crate) fn decode_with_questions(
                         // A Shamir share typed here is restored from, with its mode if Decode was
                         // given one.
                         let first = FirstShare { text, from_qr };
+                        say_left_out(parsed, purpose);
                         match purpose.restore(&handed_to_restore(parsed), first)? {
                             Restored::Done => return Ok(()),
                             // Escape at the question whether Seedshift was used: the codes again.

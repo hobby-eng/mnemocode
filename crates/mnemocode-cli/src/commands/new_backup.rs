@@ -256,6 +256,14 @@ pub(crate) fn dates_step(mode: Mode, dates: &mut SecretVec<Date>) -> Result<Answ
     ))
 }
 
+/// The task that the screen's `title` names, alone or before the way chosen: Re-encode, else Encode.
+fn task_of(title: &str) -> &'static str {
+    match title.split(" · ").next() {
+        Some("Re-encode") => "Re-encode",
+        _ => "Encode",
+    }
+}
+
 /// The new backup made the `way` chosen: the common block, with the way's own questions after
 /// Seedshift, then `finish` with the command line once its files are named, and with the dates; false
 /// for back from the first step. Shift+Tab goes back a step, from the seed phrase too.
@@ -267,11 +275,9 @@ pub(crate) fn ask_new_backup(way: Way, finish: &mut Finish<'_>) -> Result<bool, 
     let mut heir_size = None;
     let mut run = Vec::new();
     let mut heirs = Vec::new();
-    // The title names the task and the way chosen; a ruler under it names the steps.
-    let task = match screen_title().as_deref() {
-        Some("Re-encode") => "Re-encode",
-        _ => "Encode",
-    };
+    // The title names the task and the way chosen; a ruler under it names the steps. Asked again
+    // after a step back, it names the way chosen before too.
+    let task = task_of(&screen_title().unwrap_or_default());
     set_screen_title(&format!("{task} · {}", way.label()));
     let after = if task == "Encode" {
         "Phrase"
@@ -405,5 +411,23 @@ pub(crate) fn shown_masked_words(mode: Mode, words_already: bool) -> Vec<String>
         vec!["--show-masked-words".to_owned()]
     } else {
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Asked again after a step back, the title names the way chosen before too (AUD-028-UI009).
+    #[test]
+    fn the_task_is_read_from_a_title_that_names_the_way_too() {
+        for (title, task) in [
+            ("Re-encode", "Re-encode"),
+            ("Re-encode · Colors", "Re-encode"),
+            ("Encode · Embroidery", "Encode"),
+            ("", "Encode"),
+        ] {
+            assert_eq!(task_of(title), task, "{title}");
+        }
     }
 }

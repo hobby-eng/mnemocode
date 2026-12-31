@@ -660,6 +660,7 @@
     "cli.output-questions.folder-unwritable": "the one folder that a task saves in, which TS did not ask: it asked each file's name",
     "cli.output-questions.folder-locked": "another folder after going back from the seed phrase, when writes are closed already; TS had no step back",
     "cli.arguments.removed-option": "an option of 0.1.0 that 0.2.0 dropped, named with what takes its place, where TS had the option itself",
+    "cli.arguments.value-after-equals": "an option with its value after the sign =, as --words=12: named, where TS called it the unknown option",
     "core.share-restore.last-word-fits-no-phrase": "Original Seedshift shares whose last word, given, fits none of their phrases, without a wallet; TS split no Original Seedshift",
     "core.share-restore.no-valid-phrase": "shares and dates that give no phrase with a valid checksum, without a wallet, where TS said that the wallet given did not match",
     "cli.card-files.none-of-kind": "Decode or Restore from card files without a terminal: nothing of the kind --find names is there; TS read no card files",
@@ -754,6 +755,8 @@
     "cli.input.repair-words-differ": "codes whose words before the repair words differ from --words (ADR 0013)",
     "cli.input.repair-words-unsaid": "codes that agree with repair words at their end, given without --repair or --words: all of them can pass the checksum as another phrase (ADR 0013)",
     "cli.input.card-words": "codes read from printed cards without --words: with the decoys at their end they can pass the checksum as another phrase; TS read no card files",
+    "cli.card-options.qr-without-sheet": "--card-qr where only separate cards are saved, which carry no QR code: TS ignored it",
+    "cli.card-options.qr-image-without-qr": "--card-qr-png where the sheets print no QR code: TS had no such option",
     "core.encoded-backup.words-differ": "codes of another number of words than the person said: those left may pass the checksum as a shorter phrase; TS cut the codes to that number and said nothing",
     "core.missing-codes.words-differ": "the same for marked codes"
   }

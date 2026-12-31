@@ -24,7 +24,12 @@ const RECORDED: &str = include_str!("../../../vectors/ts-0.1.0/transcripts-v1.js
 /// What TS's help says that differs here, each by a decision of PLAN.md's "Parity with TS 0.1.0":
 /// images need no other program, a missing folder is made, each text input has its own limit, and
 /// re-encode asks the new backup first; the stitch command is new, and Decode reads the stitch PDF.
-const WRITTEN_IN: [(&str, &str); 42] = [
+const WRITTEN_IN: [(&str, &str); 43] = [
+    // Shares written again with nothing to repair are not called repaired.
+    (
+        "The repaired shares are the shares as written: they hold",
+        "These shares are as they were split: they hold",
+    ),
     // Decode names the form it read in the words of the menu.
     (
         "Detected input format: english.\n",
@@ -278,11 +283,12 @@ fn expected(args: &[&str], text: &str) -> String {
     text
 }
 
-/// The commands of the Original Seedshift that 0.2.0 changed on purpose, each with its standard
-/// output, standard error and exit status now: a 0.1.0 record named seedshift-legacy-valid reads as
-/// the Original Seedshift, --legacy-valid-last-word is gone, and a date search of codes that pass
-/// the checksum needs the wallet, as MnemoCode Seedshift's does.
-const CHANGED: [(&str, &str, &str, i64); 5] = [
+/// The commands changed on purpose since, each with its standard output, standard error and exit
+/// status now. Of the Original Seedshift: a 0.1.0 record named seedshift-legacy-valid reads as the
+/// Original Seedshift, --legacy-valid-last-word is gone, and a date search of codes that pass the
+/// checksum needs the wallet, as MnemoCode Seedshift's does. A QR code for separate cards, which
+/// never carry one, is refused.
+const CHANGED: [(&str, &str, &str, i64); 6] = [
     (
         "recover-date --input-file masked.txt --mode seedshift-legacy --dates-file pattern.txt --progress-every 2",
         "",
@@ -313,10 +319,19 @@ const CHANGED: [(&str, &str, &str, i64); 5] = [
         LAST_WORD_GONE,
         1,
     ),
+    (
+        "encode --mnemonic-file phrase.txt --mode direct --format colors --cards-dir out --card-qr",
+        "",
+        QR_WITHOUT_SHEET,
+        1,
+    ),
 ];
 
 /// The refusal of a date search without the wallet where every date gives a valid phrase.
 const WALLET_NEEDED: &str = "mnemocode: This recovery mode can produce checksum-valid candidates for every date. Provide a master fingerprint, address, public key, extended public key, or WIF to identify the intended wallet.\n";
+
+/// The refusal of a QR code for cards that carry none, which TS left out in silence.
+const QR_WITHOUT_SHEET: &str = "mnemocode: Separate cards never carry a QR code: add --pdf or --images-dir for a sheet with it.\n";
 
 /// The refusal of the option that is gone.
 const LAST_WORD_GONE: &str = "mnemocode: --legacy-valid-last-word is gone: Encode writes the Original Seedshift with a last word that passes the checksum and names the word to remember; Decode takes it with --last-word-file.\n";

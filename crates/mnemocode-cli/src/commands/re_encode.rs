@@ -434,6 +434,11 @@ impl DecodeUse for ReEncodeUse<'_> {
         false
     }
 
+    fn flag(&self, key: &str) -> String {
+        let old = OLD_BACKUP_OPTIONS.iter().find(|(_, name)| *name == key);
+        format!("--{}", old.map_or(key, |(old, _)| old))
+    }
+
     fn restore(&mut self, handed: &Parsed, share: FirstShare) -> Result<Restored, Stop> {
         sskr_combine::restore_from_share(
             handed,

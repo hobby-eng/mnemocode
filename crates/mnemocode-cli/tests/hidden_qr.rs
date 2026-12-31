@@ -181,6 +181,13 @@ fn public_text_without_hidden_mode_is_refused_by_encode_and_re_encode() {
             &[command, "--qr", "refused.png", "--qr-text", "Public note"],
             "--qr-hidden with --qr-text",
         );
+        // The text goes only into a QR image of its own: with none asked for it would be dropped
+        // in silence (AUD-028-UI006).
+        common::assert_refused(
+            &dir,
+            &[command, "--qr-hidden", "--qr-text", "Public note"],
+            "--qr or --qr-dir with --qr-text",
+        );
     }
 }
 

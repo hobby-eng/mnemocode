@@ -229,6 +229,7 @@ pub(crate) fn export_options(
     // Resolved here so that the messages below describe what is actually written.
     let layout = SskrLayout::resolved(requested, settings.page_size)?;
     layout.check_qr(&settings)?;
+    super::cards::check_qr_image(parsed, layout.whole_share_qr() || settings.card_qr)?;
     if layout.separate_cards() && !template.draws_separate_cards() {
         return Err(TemplateError::SheetsOnly.into());
     }

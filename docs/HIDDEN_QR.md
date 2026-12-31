@@ -39,8 +39,8 @@ mnemocode qr-open --qr-file record.png --output recovered-record.txt
 `qr-hide` accepts up to 4096 UTF-8 bytes from a file; both texts must actually fit together in one
 QR at correction level M, otherwise it refuses to save. More text requires a larger QR. PDF layout
 checks use its real size and refuse a page where it cannot fit. `--qr-text` applies to a separate
-PNG; PDF exports use the contact printed on their cards. A standalone PNG without `--qr-text` uses
-a generic contact. `--qr-hidden` also works with share QR directories.
+PNG, named with `--qr` or `--qr-dir`, and is refused without one; PDF exports use the contact printed
+on their cards. A standalone PNG without `--qr-text` uses a generic contact. `--qr-hidden` also works with share QR directories.
 
 Decode, Re-encode and share recovery extract a hidden record automatically, from a QR image given to them or found in a folder.
 Choose the same representation and masking mode as for the original codes. `qr-open` extracts any
