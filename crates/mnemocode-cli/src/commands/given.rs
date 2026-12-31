@@ -6,8 +6,8 @@
 use std::fmt;
 use std::path::Path;
 
-use mnemocode::backup::Backup;
 use mnemocode::backup::record::Layout;
+use mnemocode::backup::{Backup, BackupError};
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::bip39::sizes::{WORD_COUNTS, word_counts_text};
 use mnemocode::dates::answer::DatesAnswer;
@@ -57,7 +57,7 @@ pub(crate) fn last_word_option(parsed: &Parsed) -> Result<Option<u16>, Stop> {
     };
     match index.and_then(|index| u16::try_from(index).ok()) {
         Some(index) => Ok(Some(index)),
-        None => Err(mnemocode::backup::BackupError::LastWord.into()),
+        None => Err(BackupError::LastWord.into()),
     }
 }
 /// Eight dates DD-MM-YYYY and the spaces between them: 87 bytes.
@@ -119,6 +119,16 @@ pub(crate) enum GivenError {
         held: usize,
         repair: usize,
     },
+    /// Codes whose last ones are repair words, which no option says: the codes, the mode they agree
+    /// with and the repair words. --words settles it in every command that reads a backup;
+    /// --repair reads the old backup in none but Decode.
+    RepairWordsUnsaid {
+        codes: usize,
+        mode: Mode,
+        repair: usize,
+    },
+    /// The codes of printed cards, which end with decoys, without --words.
+    CardWords,
 }
 
 impl fmt::Display for GivenError {
@@ -179,6 +189,19 @@ impl fmt::Display for GivenError {
                 f,
                 "These codes hold {held} words before {repair} repair words, not the {given} words given."
             ),
+            Self::RepairWordsUnsaid {
+                codes,
+                mode,
+                repair,
+            } => write!(
+                f,
+                "The last {repair} of these {codes} codes are repair words. Add --words {} to read the codes before them, or --words {codes} to read all of them as the codes of the seed phrase. Decode also corrects the codes by their repair words, with --repair {repair} --mode {}.",
+                codes.saturating_sub(*repair),
+                mode.id()
+            ),
+            Self::CardWords => f.write_str(
+                "The last printed cards hold codes that belong to nothing: add --words with the number of words of the seed phrase, which the sheet for heirs names.",
+            ),
         }
     }
 }
@@ -203,6 +226,8 @@ impl Refusal for GivenError {
             Self::RepairConflict(_) => "cli.input.repair-conflict",
             Self::RepairCount(_) => "cli.input.repair-codes",
             Self::RepairWords { .. } => "cli.input.repair-words-differ",
+            Self::RepairWordsUnsaid { .. } => "cli.input.repair-words-unsaid",
+            Self::CardWords => "cli.input.card-words",
         }
     }
 }
@@ -294,24 +319,21 @@ pub(crate) fn phrase_words(parsed: &Parsed) -> Result<Option<usize>, Stop> {
     Ok(Some(words))
 }
 
-/// The encoded seed phrase of --input, --input-file or --qr-file.
+/// The encoded seed phrase of --input, --input-file or --qr-file, as given: a SeedStitch legend is
+/// turned into what it stands for by the reader of the answer (stitch::text_of_legend).
 pub(crate) fn encoded_input(parsed: &Parsed) -> Result<SecretText, Stop> {
-    encoded_input_at(parsed, false)
+    encoded_text(parsed, false)
 }
 
 /// A replacement source typed at a question admits regular files only.
 pub(crate) fn encoded_input_from_question(parsed: &Parsed) -> Result<SecretText, Stop> {
-    encoded_input_at(parsed, true)
-}
-
-fn encoded_input_at(parsed: &Parsed, regular_only: bool) -> Result<SecretText, Stop> {
-    let text = encoded_text(parsed, regular_only)?;
-    // A SeedStitch legend stands for the record of the masked phrase it holds, or for its share.
-    Ok(super::stitch::text_of_legend(text.as_str())?.unwrap_or(text))
+    encoded_text(parsed, true)
 }
 
 /// The text of --input, --input-file or --qr-file, as given.
 fn encoded_text(parsed: &Parsed, regular_only: bool) -> Result<SecretText, Stop> {
+    // Checked for every source, though only a folder is searched by it.
+    let wanted = super::card_files::Wanted::of_option(parsed)?;
     // Cards give the codes they keep, a file or a folder of them, in the order of their numbers.
     if let (None, Some(path), None) = (
         value(parsed, "input"),
@@ -320,7 +342,7 @@ fn encoded_text(parsed: &Parsed, regular_only: bool) -> Result<SecretText, Stop>
     ) && path != "-"
         && let Some(codes) = super::card_files::card_codes(
             Path::new(path),
-            super::card_files::Wanted::of_option(parsed)?,
+            wanted,
             (
                 is_on(parsed, "ask-secrets"),
                 value(parsed, "words").is_some(),
@@ -373,26 +395,36 @@ fn encoded_text(parsed: &Parsed, regular_only: bool) -> Result<SecretText, Stop>
 /// a header that cannot be read or codes that fit no form are refused with the library's reason,
 /// and a mode or form that the record contradicts too. `mode_known` is called with the mode as soon
 /// as it is settled: a refusal by the mode comes before any by the form. Codes that fit several
-/// forms are asked about on a terminal; anywhere else they end the command.
+/// forms are asked about on a terminal; anywhere else they end the command. Codes that are more than
+/// the phrase's, decoys or repair words, are refused until an option says so: one of 32 such lists
+/// passes the checksum as another phrase.
 pub(crate) fn backup_from_options(
     parsed: &Parsed,
     seedshift_only: bool,
     mode_known: impl FnOnce(Mode) -> Result<(), Stop>,
 ) -> Result<Backup, Stop> {
-    let (text, file) = super::card_files::reading(|| encoded_input(parsed))?;
+    let (given, file) = super::card_files::reading(|| encoded_input(parsed))?;
+    // A SeedStitch legend stands for the record of the masked phrase it holds, or for its share.
+    let legend = super::stitch::text_of_legend(given.as_str())?;
+    let from_legend = legend.is_some();
+    let text = legend.unwrap_or(given);
     // A set of shares, from a text, a folder or a pattern's PDF, is refused as one share is.
     if BackupReading::share_kind(text.as_str())? == Some(ShareKind::Share) {
         return Err(ReadingError::Share(SHARE_READER.to_owned()).into());
     }
     let words = phrase_words(parsed)?.or(file.and_then(|read| read.words));
     let repair = repair_option(parsed)?;
+    if words.is_none() && file.is_some_and(|read| read.cards) {
+        return Err(GivenError::CardWords.into());
+    }
     let reading = BackupReading::of(
         text.as_str(),
         ReadingRules {
             seedshift_only,
             share_reader: SHARE_READER,
-            // The words of a backup with repair words come before the repair words, not last.
-            words: words.filter(|_| repair.is_none()),
+            // The words of a backup with repair words come before the repair words, not last; a
+            // legend holds its phrase alone, with no decoys to leave out.
+            words: words.filter(|_| repair.is_none() && !from_legend),
         },
     )?;
     let reading = match (repair, reading.repair(), reading.has_record()) {
@@ -430,7 +462,39 @@ pub(crate) fn backup_from_options(
         }
         form = detected_form(&fitting, "cancels")?.ok_or(Stop::Cancelled)?;
     }
-    Ok(reading.codes(form)?.with_mode(mode)?)
+    let backup = reading.codes(form)?;
+    if let Some(given) = words.filter(|given| from_legend && *given != backup.words()) {
+        return Err(BackupError::WordsDiffer {
+            given,
+            held: backup.words(),
+        }
+        .into());
+    }
+    if let Some((mode, redundancy)) = reading.unsaid_repair(form)? {
+        return Err(GivenError::RepairWordsUnsaid {
+            codes: backup.words(),
+            mode,
+            repair: redundancy.words(),
+        }
+        .into());
+    }
+    if !seedshift_only && given_mode(parsed)?.is_none() && reading.mode(None).is_none() {
+        keep_context(
+            notice_lines(unnamed_mode_note(mode), NoticeKind::Info),
+            Lifetime::Question,
+        );
+    }
+    Ok(backup.with_mode(mode)?)
+}
+
+/// What is said of codes read in `mode` that nothing named: another mode would give another phrase,
+/// often with a valid checksum too.
+const fn unnamed_mode_note(mode: Mode) -> &'static str {
+    if mode.masked() {
+        "No mode was given for these codes: the dates are used with MnemoCode Seedshift. A backup made with the Original Seedshift needs the mode seedshift-legacy."
+    } else {
+        "No mode was given for these codes: they are read as not masked. If Seedshift was used, this is the masked phrase (decoy), not the wallet's."
+    }
 }
 
 /// The repair words that --repair names: 3 or 6.

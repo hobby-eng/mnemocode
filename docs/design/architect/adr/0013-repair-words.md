@@ -58,6 +58,11 @@ threshold k + 1:
    count must match. Without a record, the person names r (`decode --repair`, or the menu's question,
    asked only where the count of codes fits a layout with repair words) and the mode where it is
    not direct; the program never picks a layout.
+   Codes that nobody named so, all of which agree with 3 or 6 repair words at their end in either
+   mode, are not read whole as a phrase: one of 32 such lists passes the BIP39 checksum as another
+   phrase. The command line refuses them and names the options; the library and the browser tell
+   the host (`BackupReading::unsaid_repair`). The number of words said settles it. Other codes
+   agree so by a chance of about one in 2^32.
 2. `reed-solomon-core` corrects the code word with the profile supplied, then rebuilds the unreadable
    places of the phrase.
 3. The first k words are the stored phrase; its BIP39 checksum and the dates follow as for any

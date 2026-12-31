@@ -749,6 +749,10 @@
     "cli.input.repair-conflict": "decode --repair against what the record names (ADR 0013)",
     "cli.input.repair-codes": "codes too few or too many for a phrase and the repair words named (ADR 0013)",
     "sskr.split.groups": "groups SSKR does not split into (BCR-2020-011's limits), for the split into groups that the TS tree's capsule made for wallet-tools",
-    "cli.input.repair-words-differ": "codes whose words before the repair words differ from --words (ADR 0013)"
+    "cli.input.repair-words-differ": "codes whose words before the repair words differ from --words (ADR 0013)",
+    "cli.input.repair-words-unsaid": "codes that agree with repair words at their end, given without --repair or --words: all of them can pass the checksum as another phrase (ADR 0013)",
+    "cli.input.card-words": "codes read from printed cards without --words: with the decoys at their end they can pass the checksum as another phrase; TS read no card files",
+    "core.encoded-backup.words-differ": "codes of another number of words than the person said: those left may pass the checksum as a shorter phrase; TS cut the codes to that number and said nothing",
+    "core.missing-codes.words-differ": "the same for marked codes"
   }
 }

@@ -248,6 +248,28 @@ pub fn repair_words(
     Ok(repair)
 }
 
+/// The mode and the repair words that `codes`, word indexes that nothing says to end with repair
+/// words, agree with exactly; none where they agree with none. Other codes do so by a chance of
+/// about one in 2^32 for three repair words.
+pub fn agreeing(codes: &[u16]) -> Result<Option<(Mode, Redundancy)>, RepairError> {
+    for redundancy in [Redundancy::Three, Redundancy::Six] {
+        let Some((stored, written)) = codes
+            .len()
+            .checked_sub(redundancy.words())
+            .filter(|words| is_word_count(*words))
+            .and_then(|words| codes.split_at_checked(words))
+        else {
+            continue;
+        };
+        for mode in [Mode::Direct, Mode::Seedshift] {
+            if repair_words(stored, mode, redundancy)?[..] == *written {
+                return Ok(Some((mode, redundancy)));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// What a reading with repair words gave: the stored words, and what was done to have them.
 pub struct Repaired {
     /// The k words the backup stores, word indexes.
@@ -463,6 +485,24 @@ mod tests {
                 &direct[..3]
             );
         }
+    }
+
+    /// Codes written with repair words are known as such in either mode; with one code changed, or
+    /// of a phrase alone, they are not (AUD-028-FUN004).
+    #[test]
+    fn codes_that_agree_with_their_repair_words_are_known() {
+        for (stored, direct, seedshift) in VECTORS {
+            for (mode, repair) in [(Mode::Direct, direct), (Mode::Seedshift, seedshift)] {
+                for redundancy in [Redundancy::Three, Redundancy::Six] {
+                    let mut codes = [stored, &repair[..redundancy.words()]].concat();
+                    assert_eq!(agreeing(&codes), Ok(Some((mode, redundancy))));
+                    codes[0] ^= 1;
+                    assert_eq!(agreeing(&codes), Ok(None));
+                }
+            }
+            assert_eq!(agreeing(stored), Ok(None));
+        }
+        assert_eq!(agreeing(&[]), Ok(None));
     }
 
     #[test]

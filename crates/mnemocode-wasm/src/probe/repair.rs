@@ -3,7 +3,7 @@
 
 use wasm_bindgen::JsValue;
 
-use super::{Given, Met, js};
+use super::{Given, Met, SHARE_READER, js};
 use crate::phrase::EncodedBackup;
 use crate::recovery::{ReadBackup, check_backup};
 
@@ -28,6 +28,14 @@ pub(super) fn repair_entries(
     let words = phrase.split_whitespace().count() as f64;
     let read = ReadBackup::repaired(js(&codes), js(mode), js(form), words, 3.0);
     if let Some(reading) = met.ok("repaired reading", read) {
+        drop(reading);
+        met.returned("drop of a decoding");
+    }
+    // The same codes with nothing said of the repair words.
+    let read = ReadBackup::read(js(&codes), false, js(SHARE_READER), f64::NAN);
+    if let Some(reading) = met.ok("unsaid reading", read) {
+        met.ok("unsaid repair", reading.unsaid_repair(js(form)));
+        met.ok("unsaid repair mode", reading.unsaid_repair_mode(js(form)));
         drop(reading);
         met.returned("drop of a decoding");
     }

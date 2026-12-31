@@ -96,7 +96,8 @@ pub struct ReadBackup(BackupReading);
 #[wasm_bindgen]
 impl ReadBackup {
     /// Reads `backup`, codes or a record; `share_reader` names where the page reads Shamir shares,
-    /// and `words` (NaN: all) says how many words the phrase has, of codes that end with decoys.
+    /// and `words` (NaN: all) says how many words the phrase has, of codes that end with decoys;
+    /// codes of fewer words are refused when they are read.
     pub fn read(
         backup: JsValue,
         seedshift_only: bool,
@@ -170,6 +171,27 @@ impl ReadBackup {
     #[wasm_bindgen(getter, js_name = repairMargin)]
     pub fn repair_margin(&self) -> Option<f64> {
         self.0.repair().map(|report| report.margin as f64)
+    }
+
+    /// How many repair words, 3 or 6, the codes in `form` end with although neither a record nor the
+    /// words given tell of any; undefined where they agree with none. A page then asks, and reads
+    /// them with `repaired`: all of them can pass the checksum as another phrase.
+    #[wasm_bindgen(js_name = unsaidRepair)]
+    pub fn unsaid_repair(&self, form: JsValue) -> Result<Option<u32>, JsValue> {
+        after_secret(|| {
+            let unsaid = self.0.unsaid_repair(needed_form(&form)?).map_err(fail)?;
+            Ok(unsaid.map(|(_, redundancy)| redundancy.words() as u32))
+        })
+    }
+
+    /// The mode of the codes that `unsaidRepair` tells of, for `repaired`: "direct" or "seedshift";
+    /// undefined where it tells of none.
+    #[wasm_bindgen(js_name = unsaidRepairMode)]
+    pub fn unsaid_repair_mode(&self, form: JsValue) -> Result<Option<String>, JsValue> {
+        after_secret(|| {
+            let unsaid = self.0.unsaid_repair(needed_form(&form)?).map_err(fail)?;
+            Ok(unsaid.map(|(mode, _)| mode.id().to_owned()))
+        })
     }
 
     /// The mode the record or `given` names.

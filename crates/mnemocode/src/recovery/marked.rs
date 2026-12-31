@@ -59,6 +59,13 @@ pub enum MarkedError {
     ColorCount(usize),
     /// Codes of which none is marked.
     NoCodeMarked,
+    /// Fewer words in the codes than given.
+    WordsDiffer {
+        /// The words given.
+        given: usize,
+        /// The words the codes hold.
+        held: usize,
+    },
     /// What the colors refuse.
     Colors(ColorsError),
 }
@@ -96,6 +103,10 @@ impl fmt::Display for MarkedError {
             Self::NoCodeMarked => {
                 f.write_str("No code is marked: mark each code that cannot be read with ?.")
             }
+            Self::WordsDiffer { given, held } => write!(
+                f,
+                "These codes hold {held} words, not the {given} words given."
+            ),
             Self::Colors(error) => error.fmt(f),
         }
     }
@@ -119,6 +130,7 @@ impl Refusal for MarkedError {
             Self::Count(_) => "core.missing-codes.codes-seed-phrase",
             Self::ColorCount(_) => "core.missing-codes.colors-seed-phrase",
             Self::NoCodeMarked => "core.missing-codes.no-code-marked-mark-each-code-cannot-read",
+            Self::WordsDiffer { .. } => "core.missing-codes.words-differ",
             Self::Colors(error) => error.code(),
         }
     }

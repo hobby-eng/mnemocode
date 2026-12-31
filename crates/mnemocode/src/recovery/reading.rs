@@ -14,7 +14,7 @@ use crate::forms::Form;
 use crate::forms::detection::detect;
 use crate::modes::Mode;
 use crate::refusal::{Refusal, RefusalKind};
-use crate::repair::{self, RepairError};
+use crate::repair::{self, Redundancy, RepairError};
 use crate::secret::SecretText;
 #[cfg(feature = "sskr")]
 use crate::sskr::forms::read_share;
@@ -438,15 +438,42 @@ impl BackupReading {
         )))
     }
 
-    /// The marked codes in `form`, taken as not masked until the host gives their mode.
+    /// The marked codes in `form`, taken as not masked until the host gives their mode. Fewer than
+    /// the words given are refused, as [`BackupReading::codes`] refuses them.
     pub fn missing_codes(&self, form: Form) -> Result<MissingCodes, MarkedError> {
-        MissingCodes::read(&self.payload_in(form), form, Mode::Direct)
+        let codes = MissingCodes::read(&self.payload_in(form), form, Mode::Direct)?;
+        match self.words {
+            Some(given) if given != codes.word_count() => Err(MarkedError::WordsDiffer {
+                given,
+                held: codes.word_count(),
+            }),
+            _ => Ok(codes),
+        }
     }
 
-    /// The codes in `form`, held to the rules that need no mode: their count, and that each is a
-    /// code of that form. The host then gives them their mode, which may find the checksum missing.
+    /// The codes in `form`, held to the rules that need no mode: their count, that of the words
+    /// given, and that each is a code of that form. The host then gives them their mode, which may
+    /// find the checksum missing. Codes of fewer words than given have lost some, and those left
+    /// may pass as another phrase.
     pub fn codes(&self, form: Form) -> Result<Backup, BackupError> {
-        Backup::read(&self.payload_in(form), form, Mode::Direct)
+        let backup = Backup::read(&self.payload_in(form), form, Mode::Direct)?;
+        match self.words {
+            Some(given) if given != backup.words() => Err(BackupError::WordsDiffer {
+                given,
+                held: backup.words(),
+            }),
+            _ => Ok(backup),
+        }
+    }
+
+    /// The mode and the repair words that the codes in `form` agree with although neither a record
+    /// nor the words of the phrase tell of any; none otherwise. A host asks before it reads all the
+    /// codes as the phrase's: one of 32 such lists passes the checksum as another phrase.
+    pub fn unsaid_repair(&self, form: Form) -> Result<Option<(Mode, Redundancy)>, ReadingError> {
+        if self.record.is_some() || self.words.is_some() {
+            return Ok(None);
+        }
+        Ok(repair::agreeing(self.codes(form)?.indexes())?)
     }
 }
 
@@ -534,6 +561,20 @@ mod tests {
         let expected = Form::Unicode.codes(&stored).unwrap();
         assert_eq!(reading.text.as_str(), expected.as_str());
         assert_eq!(reading.mode(None), Some(Mode::Direct));
+        // The codes without their record: known to end with repair words until a word is said
+        // (AUD-028-FUN004).
+        let (_, codes) = record.rsplit_once(':').unwrap();
+        let reading = BackupReading::of(codes, RULES).unwrap();
+        let unsaid = reading.unsaid_repair(Form::Unicode);
+        assert_eq!(unsaid, Ok(Some((Mode::Direct, Redundancy::Three))));
+        for words in [12, 15] {
+            let rules = ReadingRules {
+                words: Some(words),
+                ..RULES
+            };
+            let reading = BackupReading::of(codes, rules).unwrap();
+            assert_eq!(reading.unsaid_repair(Form::Unicode), Ok(None));
+        }
         // The words given must be the record's.
         let rules = ReadingRules {
             words: Some(15),
@@ -559,6 +600,34 @@ mod tests {
             BackupReading::of(&record, rules).unwrap_err(),
             ReadingError::SeedshiftOnly
         );
+    }
+
+    /// The words given are those of the codes, or of the first of them: codes of fewer words are not
+    /// read as a shorter phrase (AUD-028-FUN006).
+    #[test]
+    fn codes_of_fewer_words_than_given_are_refused() {
+        let marked = TWELVE.replace("about", "?");
+        for (words, fits) in [(12, true), (15, false), (24, false)] {
+            let rules = ReadingRules {
+                words: Some(words),
+                ..RULES
+            };
+            let differ = BackupError::WordsDiffer {
+                given: words,
+                held: 12,
+            };
+            let reading = BackupReading::of(TWELVE, rules).unwrap();
+            assert_eq!(
+                reading.codes(Form::English).map(|codes| codes.words()),
+                if fits { Ok(12) } else { Err(differ) }
+            );
+            let reading = BackupReading::of(&marked, rules).unwrap();
+            let refused = reading.missing_codes(Form::English).err();
+            assert_eq!(
+                refused.map(|error| error.code()),
+                (!fits).then_some("core.missing-codes.words-differ")
+            );
+        }
     }
 
     #[test]

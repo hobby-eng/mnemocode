@@ -118,3 +118,71 @@ fn options_that_cannot_take_repair_words_are_refused() {
         "An MNC1 record has no repair words",
     );
 }
+
+/// Codes of fewer words than --words says have lost some of them, and those left may pass as a
+/// shorter phrase: they are refused (AUD-028-FUN006).
+#[test]
+fn codes_of_fewer_words_than_given_are_refused() {
+    let dir = folder("words-differ");
+    let codes = encoded(&dir);
+    let twelve: Vec<&str> = codes.split_whitespace().take(12).collect();
+    fs::write(dir.join("twelve.txt"), twelve.join(" ")).unwrap();
+    assert_refused(
+        &dir,
+        &[
+            "decode",
+            "--input-file",
+            "twelve.txt",
+            "--mode",
+            "direct",
+            "--format",
+            "unicode",
+            "--words",
+            "24",
+        ],
+        "These codes hold 12 words, not the 24 words given.",
+    );
+}
+
+/// One list of 15 codes in 32 passes the checksum as another phrase: codes that agree with their
+/// repair words are not read whole without a word said (AUD-028-FUN004).
+#[test]
+fn codes_that_end_with_repair_words_are_not_read_whole_without_an_option() {
+    let dir = folder("repair-words-unsaid");
+    let codes = encoded(&dir);
+    let decode = ["decode", "--input-file", "codes.txt", "--mode", "direct"];
+    let refusal = "The last 3 of these 15 codes are repair words. Add --words 12 to read the codes before them, or --words 15 to read all of them";
+    assert_refused(&dir, &decode, refusal);
+    assert_refused(&dir, &decode, "with --repair 3 --mode direct.");
+    // The commands without --repair for these codes are told the same, and --words settles it.
+    let recover = ["recover-date", "--input-file", "codes.txt"];
+    assert_refused(&dir, &recover, refusal);
+    let mut re_encode = vec!["re-encode", "--input-file", "codes.txt", "--recognised"];
+    re_encode.extend([
+        "--old-mode",
+        "direct",
+        "--mode",
+        "direct",
+        "--format",
+        "colors",
+    ]);
+    assert_refused(&dir, &re_encode, refusal);
+    re_encode.extend(["--words", "12"]);
+    let output = run(&dir, &re_encode);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}");
+    // The words said settle it, either way.
+    let mut whole = decode.to_vec();
+    whole.extend(["--words", "15"]);
+    let output = run(&dir, &whole);
+    assert!(output.status.success());
+    let mut first = decode.to_vec();
+    first.extend(["--words", "12"]);
+    let output = run(&dir, &first);
+    assert!(String::from_utf8_lossy(&output.stdout).contains(" about"));
+    // One code read wrong is no agreement: the codes are read as they were.
+    let changed = codes.replacen("5728", "7684", 1);
+    assert_ne!(changed, codes);
+    fs::write(dir.join("codes.txt"), changed).unwrap();
+    assert!(run(&dir, &decode).status.success());
+}

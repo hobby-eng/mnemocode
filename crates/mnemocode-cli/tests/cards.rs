@@ -293,6 +293,36 @@ fn the_qr_images_of_shares_beside_a_pdf_go_into_a_new_folder_named_after_it() {
     }
 }
 
+/// The files of printed cards keep their decoys too, and one of 32 such lists passes the checksum as
+/// another phrase: without the number of words said, no command reads them (AUD-028-FUN004).
+#[test]
+fn codes_of_printed_cards_need_the_number_of_words() {
+    let folder = folder("card-words");
+    for (name, option) in [("sheet.pdf", "--pdf"), ("cards", "--cards-dir")] {
+        saved(
+            &folder,
+            &[
+                "encode",
+                "--mnemonic-file",
+                PHRASE,
+                "--mode",
+                "direct",
+                "--format",
+                "unicode",
+                option,
+                name,
+            ],
+        );
+        let decode = ["decode", "--input-file", name, "--mode", "direct"];
+        assert_refused(&folder, &decode, "belong to nothing: add --words");
+        let mut told = decode.to_vec();
+        told.extend(["--words", "12"]);
+        let output = run(&folder, &told);
+        let phrase = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(phrase.split_whitespace().count(), 12, "{phrase}");
+    }
+}
+
 #[test]
 fn the_next_encode_plans_cards_of_its_own() {
     let folder = folder("fresh-plan");

@@ -666,13 +666,25 @@ The mode the record or `given` names.
 static read(backup: any, seedshift_only: boolean, share_reader: any, words: number): ReadBackup;
 ```
 
-Reads `backup`, codes or a record; `share_reader` names where the page reads Shamir shares, and `words` (NaN: all) says how many words the phrase has, of codes that end with decoys.
+Reads `backup`, codes or a record; `share_reader` names where the page reads Shamir shares, and `words` (NaN: all) says how many words the phrase has, of codes that end with decoys; codes of fewer words are refused when they are read.
 
 ```ts
 static repaired(backup: any, mode: any, form: any, words: number, repair: number): ReadBackup;
 ```
 
 Reads `backup`, codes without a record that end with `repair` repair words (3 or 6) after `words` words, in `mode` and `form` as the person names them, put right by the repair words; a ? stands for a code that cannot be read.
+
+```ts
+unsaidRepairMode(form: any): string | undefined;
+```
+
+The mode of the codes that `unsaidRepair` tells of, for `repaired`: "direct" or "seedshift"; undefined where it tells of none.
+
+```ts
+unsaidRepair(form: any): number | undefined;
+```
+
+How many repair words, 3 or 6, the codes in `form` end with although neither a record nor the words given tell of any; undefined where they agree with none.
 
 ```ts
 readonly hasRecord: boolean;

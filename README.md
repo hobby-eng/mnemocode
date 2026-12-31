@@ -197,7 +197,7 @@ A QR code contains the real codes, **without a mode, format header or dates**. K
 
 Each file of the cards, a PDF, PNG or JPEG, also keeps the codes as named color swatches in its design metadata (XMP), as files from design programs do. Decode, Re-encode and Restore from shares read them from the file, or from the folder of the cards, without typing; it does not read a photograph or a scan of a sheet.
 
-Printed sets also contain extra random codes. When typing codes from cards, give `--words` for the original phrase length and omit those extra codes. The sheet for heirs records the length. Recheck a backup before relying on it.
+Printed sets also contain extra random codes. For codes from cards, give `--words` for the original phrase length; card files are not read without it. When you type the codes, omit the extra ones. The sheet for heirs records the length. Recheck a backup before relying on it.
 
 Files and folders are never overwritten: taken names receive a number, which MnemoCode reports. Use that reported name when decoding. A command line's files are made, empty, before the seed phrase is read, and filled when the result is saved; a command that ends before it, refused or cancelled, can leave them empty, and names them. Folder exports can be incomplete after interruption; [export precautions](SECURITY.md#secret-lifecycle-and-local-boundaries) explain what may remain.
 
@@ -390,7 +390,7 @@ mnemocode recover-word --ask-secrets
 mnemocode recover-word --ask-secrets --master-fingerprint 73c5da0a
 ```
 
-On a terminal, when unfiltered candidates do not fit on the screen, MnemoCode offers to check them against a wallet reference or, if you allowed a list before typing the words, save an encrypted list. This also works with a pattern read using `--mnemonic-file`. All candidates remain available in redirected output. See [input handling](docs/CLI.md#input-files-and-limits) and `mnemocode recover-word --help` for options and limits.
+On a terminal, when unfiltered candidates do not fit on the screen, MnemoCode offers to check them against a wallet reference or, if you allowed a list before typing the words, save an encrypted list. This also works with a pattern read using `--mnemonic-file`. Redirected output holds every candidate where there are at most 2,048; more are saved with `--candidates-file`. See [input handling](docs/CLI.md#input-files-and-limits) and `mnemocode recover-word --help` for options and limits.
 
 ### Codes that cannot be read
 

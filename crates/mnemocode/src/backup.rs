@@ -34,6 +34,13 @@ pub enum BackupError {
     GivesSeveral,
     /// A last word that does not fit the codes' own, given for codes that do not take one.
     LastWord,
+    /// Another number of words given than the codes hold.
+    WordsDiffer {
+        /// The words given.
+        given: usize,
+        /// The words the codes hold.
+        held: usize,
+    },
     /// The form's refusal.
     Form(FormError),
     /// The mode's refusal.
@@ -48,6 +55,10 @@ impl fmt::Display for BackupError {
             Self::CodeCount(count, unit) => write!(f, "These are {count} {unit}; an encoded seed phrase has {}.", word_counts_text()),
             Self::FormAlwaysMasked => f.write_str("English words and word numbers are always masked: unmasked, they are the seed phrase itself. Choose a Seedshift, or Unicode codes or colors."),
             Self::GivesSeveral => f.write_str("These Original Seedshift codes can give two phrases: take their candidates."),
+            Self::WordsDiffer { given, held } => write!(
+                f,
+                "These codes hold {held} words, not the {given} words given."
+            ),
             Self::LastWord => f.write_str("This is not the last word that Encode named: it does not fit the last word of the backup."),
             Self::Form(error) => error.fmt(f),
             Self::Mode(error) => error.fmt(f),
@@ -65,6 +76,7 @@ impl Refusal for BackupError {
             Self::FormAlwaysMasked => "core.encoded-backup.form-always-masked",
             Self::GivesSeveral => "core.encoded-backup.codes-give-several-phrases",
             Self::LastWord => "core.encoded-backup.last-word-does-not-fit",
+            Self::WordsDiffer { .. } => "core.encoded-backup.words-differ",
             Self::Form(error) => error.code(),
             Self::Mode(error) => error.code(),
             Self::Record(error) => error.code(),
