@@ -11,6 +11,7 @@ use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, Mask, Paint, PathBuilder, Pattern, Pixmap,
     Rect, SpreadMode, Stroke, Transform,
 };
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::pdf::WipingBuffer;
 use crate::scene::{
@@ -153,10 +154,27 @@ pub fn jpeg_size(file: &[u8]) -> Option<(u32, u32)> {
     Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
 }
 
+/// Pixels that show the codes of a page or a picture of it, wiped where they end (CORE-24).
+struct WipedPixmap(Pixmap);
+
+impl WipedPixmap {
+    /// Clear pixels; `what` is empty where there are none.
+    fn new(width: u32, height: u32, what: &str) -> Result<Self, RasterError> {
+        Pixmap::new(width, height)
+            .map(Self)
+            .ok_or_else(|| RasterError(format!("an empty {what}")))
+    }
+}
+
+impl Drop for WipedPixmap {
+    fn drop(&mut self) {
+        self.0.data_mut().zeroize();
+    }
+}
+
 /// `picture` as premultiplied pixels.
-fn pixmap_of(picture: &Picture) -> Result<Pixmap, RasterError> {
-    let mut pixmap = Pixmap::new(picture.width, picture.height)
-        .ok_or_else(|| RasterError("an empty image".to_owned()))?;
+fn pixmap_of(picture: &Picture) -> Result<WipedPixmap, RasterError> {
+    let mut wiped = WipedPixmap::new(picture.width, picture.height, "image")?;
     let decoded;
     let (rgb, alpha) = match &picture.pixels {
         Pixels::Rgb { data, alpha } => (data.as_slice(), alpha.as_deref()),
@@ -169,7 +187,7 @@ fn pixmap_of(picture: &Picture) -> Result<Pixmap, RasterError> {
             (decoded.as_slice(), None)
         }
     };
-    for (index, pixel) in pixmap.pixels_mut().iter_mut().enumerate() {
+    for (index, pixel) in wiped.0.pixels_mut().iter_mut().enumerate() {
         let opacity = alpha.map_or(255, |alpha| alpha[index]);
         let channel = |at: usize| u16::from(rgb[index * 3 + at]) * u16::from(opacity) / 255;
         if let Some(value) = tiny_skia::PremultipliedColorU8::from_rgba(
@@ -181,14 +199,14 @@ fn pixmap_of(picture: &Picture) -> Result<Pixmap, RasterError> {
             *pixel = value;
         }
     }
-    Ok(pixmap)
+    Ok(wiped)
 }
 
 /// Draws `page` on a new pixmap: JPEG has no transparency, so `white` lays white paper first.
-fn drawn(font: &UiFont, page: &Page, white: bool) -> Result<Pixmap, RasterError> {
+fn drawn(font: &UiFont, page: &Page, white: bool) -> Result<WipedPixmap, RasterError> {
     let (width, height) = (covered_pixels(page.width), covered_pixels(page.height));
-    let mut pixmap =
-        Pixmap::new(width, height).ok_or_else(|| RasterError("an empty page".to_owned()))?;
+    let mut wiped = WipedPixmap::new(width, height, "page")?;
+    let pixmap = &mut wiped.0;
     if white {
         pixmap.fill(Color::WHITE);
     }
@@ -294,7 +312,7 @@ fn drawn(font: &UiFont, page: &Page, white: bool) -> Result<Pixmap, RasterError>
                 let paint = Paint {
                     anti_alias: true,
                     shader: Pattern::new(
-                        image.as_ref(),
+                        image.0.as_ref(),
                         SpreadMode::Pad,
                         FilterQuality::Bicubic,
                         1.0,
@@ -337,7 +355,7 @@ fn drawn(font: &UiFont, page: &Page, white: bool) -> Result<Pixmap, RasterError>
             }
         }
     }
-    Ok(pixmap)
+    Ok(wiped)
 }
 
 /// RGBA pixels as a PNG file.
@@ -383,23 +401,23 @@ pub fn page_image(
     page: &Page,
     format: ImageFormat,
 ) -> Result<SecretBytes, RasterError> {
-    let pixmap = drawn(font, page, format == ImageFormat::Jpg)?;
+    let drawn = drawn(font, page, format == ImageFormat::Jpg)?;
+    let pixmap = &drawn.0;
     let (width, height) = (pixmap.width(), pixmap.height());
     // The file keeps the codes as text too: what it leaves as it grows is wiped (CORE-24).
     let mut file = WipingBuffer::default();
     match format {
         ImageFormat::Png => {
-            let rgba = pixmap.clone().take_demultiplied();
+            let rgba = Zeroizing::new(pixmap.clone().take_demultiplied());
             write_png(&mut file, (width, height), &rgba, page.kept.as_ref())?;
         }
         ImageFormat::Jpg => {
-            let rgb: Vec<u8> = pixmap
-                .data()
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|&[red, green, blue, _]| [red, green, blue])
-                .collect();
+            let (pixels, _) = pixmap.data().as_chunks::<4>();
+            // Room for all of them first: what a growing vector leaves would not be wiped.
+            let mut rgb = Zeroizing::new(Vec::with_capacity(pixels.len() * 3));
+            for &[red, green, blue, _] in pixels {
+                rgb.extend([red, green, blue]);
+            }
             let mut encoder = Encoder::new(&mut file, JPEG_QUALITY);
             encoder.set_density(PixelDensity::dpi(IMAGE_DPI as u16));
             encoder

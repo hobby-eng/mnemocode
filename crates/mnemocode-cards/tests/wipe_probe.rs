@@ -12,8 +12,10 @@ mod common;
 #[path = "../../mnemocode/tests/common/freed_blocks.rs"]
 mod freed_blocks;
 
+use std::rc::Rc;
+
 use common::{PHRASE, last_choices};
-use freed_blocks::{found_during, mark, mark_text};
+use freed_blocks::{found_during, mark, mark_bytes, mark_text};
 use mnemocode::backup::Backup;
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::forms::Form;
@@ -21,6 +23,9 @@ use mnemocode::modes::Mode;
 use mnemocode_cards::content::backup_card_content;
 use mnemocode_cards::export::{CardJob, render_cards};
 use mnemocode_cards::raster::{ImageFormat, page_image};
+use mnemocode_cards::scene::{
+    Blend, Page, Picture, Pixels, PointRect, Step, UiFont, rectangle_path, rgb,
+};
 use mnemocode_cards::settings::CardSettings;
 use mnemocode_cards::templates::{CardDrawing, select_template};
 
@@ -61,5 +66,51 @@ fn the_codes_of_cards_are_wiped_where_they_end() {
     for format in [ImageFormat::Png, ImageFormat::Jpg] {
         let drawn = || drop(page_image(&drawing.font, page, format).expect("an image"));
         assert_eq!(found_during(drawn), 0, "{format:?}");
+    }
+    check_pixels(&drawing.font);
+}
+
+/// The pixels of a page, which show its codes, on one small enough for the probe: a path and a
+/// picture, each of a color of its own (AUD-029-SEC003).
+fn check_pixels(font: &UiFont) {
+    let (filled, pictured) = ([18, 52, 86], [171, 101, 67]);
+    let square = |from: f64| PointRect {
+        x: from,
+        y: from,
+        width: 3.0,
+        height: 3.0,
+    };
+    let [red, green, blue] = filled;
+    let mut page = Page::new(6.0, 6.0);
+    page.steps.push(Step::Fill {
+        path: rectangle_path(square(0.0)),
+        color: rgb(
+            f64::from(red) / 255.0,
+            f64::from(green) / 255.0,
+            f64::from(blue) / 255.0,
+        ),
+        opacity: 1.0,
+        blend: Blend::Normal,
+    });
+    let place = square(3.0);
+    for format in [ImageFormat::Png, ImageFormat::Jpg] {
+        for [red, green, blue] in [filled, pictured] {
+            let picture = Rc::new(Picture {
+                width: 8,
+                height: 8,
+                pixels: Pixels::Rgb {
+                    data: pictured.repeat(64),
+                    alpha: None,
+                },
+            });
+            page.steps.truncate(1);
+            page.steps.push(Step::Image { picture, place });
+            // Two pixels, as the page holds them and as the JPEG encoder takes them.
+            for pixel in [&[red, green, blue, 255][..], &[red, green, blue]] {
+                mark_bytes(&pixel.repeat(2));
+                let drawn = || drop(page_image(font, &page, format).expect("an image"));
+                assert_eq!(found_during(drawn), 0, "{format:?} {pixel:?}");
+            }
+        }
     }
 }
