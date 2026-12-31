@@ -421,10 +421,10 @@ fn units_of(root: &Path, crate_name: &str) -> Result<Vec<String>, Failure> {
         .collect())
 }
 
-/// Gate `features`: each unit of the library and the cards alone, none and all, then the tests
+/// Gate `features`: each unit of the library, the cards and the patterns alone, none and all, then the tests
 /// with what they leave out by default.
 pub(crate) fn features(root: &Path) -> Result<(), Failure> {
-    for crate_name in ["mnemocode", "mnemocode-cards"] {
+    for crate_name in ["mnemocode", "mnemocode-cards", "mnemocode-embroidery"] {
         check_features(root, crate_name, "")?;
         let units = units_of(root, crate_name)?;
         for unit in &units {

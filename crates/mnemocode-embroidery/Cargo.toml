@@ -24,7 +24,7 @@ jpeg-encoder.workspace = true
 [features]
 default = []
 # Patterns of SSKR shares, one share to a legend: written and read back as shares.
-sskr = ["mnemocode/sskr"]
+sskr = ["mnemocode/sskr", "mnemocode-cards/sskr"]
 
 [lints]
 workspace = true
