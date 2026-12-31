@@ -1,0 +1,90 @@
+name: Deep checks 2
+
+# Temporary: more analysis of an audit, on the tree of the commit below this one.
+on:
+  push:
+    branches: ["draft-aud028-deep2"]
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY: nightly-2026-12-19
+
+jobs:
+  panic-abort:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: rustup toolchain install $NIGHTLY --profile minimal
+      - name: The tests with a panic that aborts, as the release builds
+        env:
+          CARGO_PROFILE_DEV_PANIC: abort
+          CARGO_PROFILE_TEST_PANIC: abort
+        run: |
+          cargo +$NIGHTLY test --locked --no-fail-fast -Z panic-abort-tests \
+            -p mnemocode -p mnemocode-cards -p mnemocode-embroidery -p mnemocode-cli
+
+  semver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install
+        run: |
+          rustup show
+          cargo install cargo-semver-checks --locked
+      - name: The public interfaces against the last release
+        run: |
+          set +e
+          for p in mnemocode mnemocode-cards mnemocode-embroidery; do
+            echo "=== $p"
+            cargo semver-checks -p $p --baseline-rev v0.3.0 --release-type patch --all-features 2>&1 | tee -a semver.log
+          done
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: semver
+          path: semver.log
+
+  lints:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup show
+          rustup target add x86_64-pc-windows-msvc aarch64-unknown-linux-gnu x86_64-apple-darwin
+      - name: The audit's lints
+        run: |
+          set +e
+          cargo clippy --locked --workspace --message-format=json -- \
+            -W clippy::arithmetic_side_effects -W clippy::cast_possible_truncation -W clippy::cast_sign_loss \
+            -W clippy::cast_possible_wrap -W clippy::indexing_slicing -W clippy::string_slice \
+            -W clippy::mem_forget -W clippy::multiple_unsafe_ops_per_block -W clippy::unwrap_used \
+            -W clippy::expect_used -W clippy::panic -W clippy::unreachable -W clippy::todo \
+            -W clippy::significant_drop_tightening -W clippy::integer_division > lints.json 2> lints.err
+          tail -3 lints.err
+          jq -r 'select(.reason=="compiler-message") | .message.code.code // empty' lints.json | sort | uniq -c | sort -rn
+      - name: The targets that check leaves out
+        if: always()
+        run: |
+          for t in aarch64-unknown-linux-gnu x86_64-pc-windows-msvc x86_64-apple-darwin; do
+            cargo clippy --locked --workspace --all-targets --target $t -- -D warnings || exit 1
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lints
+          path: lints.json
