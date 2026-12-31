@@ -79,6 +79,8 @@ enum StitchError {
     NotWithShares(&'static str),
     /// An option for the patterns of shares, given without --shares.
     OnlyWithShares(&'static str),
+    /// A legend with a row, or a part of one, marked with ?.
+    MarkedLegend,
 }
 
 impl fmt::Display for StitchError {
@@ -93,6 +95,9 @@ impl fmt::Display for StitchError {
                 f,
                 "{option} is for the patterns of Shamir shares: add --threshold and --shares."
             ),
+            Self::MarkedLegend => f.write_str(
+                "A cross-stitch legend takes no ?: type each row as well as you can read it, and one mistyped row is corrected.",
+            ),
         }
     }
 }
@@ -105,6 +110,7 @@ impl Refusal for StitchError {
             Self::NoPicture => "cli.stitch.no-picture",
             Self::NotWithShares(_) => "cli.stitch.not-with-shares",
             Self::OnlyWithShares(_) => "cli.stitch.only-with-shares",
+            Self::MarkedLegend => "cli.stitch.marked-legend",
         }
     }
 }
@@ -686,8 +692,12 @@ fn read_legend(text: &str) -> Result<Option<SecretText>, Stop> {
 ///
 /// # Errors
 ///
-/// The legend's refusals: `embroidery.legend.*` and `embroidery.phrase.legend-*`.
+/// The legend's refusals: `embroidery.legend.*` and `embroidery.phrase.legend-*`, and
+/// [`StitchError::MarkedLegend`].
 pub(crate) fn text_of_legend(text: &str) -> Result<Option<SecretText>, Stop> {
+    if is_marked_legend(text) {
+        return Err(StitchError::MarkedLegend.into());
+    }
     let read = match read_legend(text) {
         Ok(read) => read,
         // Legends of several shares, one after another.
@@ -699,6 +709,17 @@ pub(crate) fn text_of_legend(text: &str) -> Result<Option<SecretText>, Stop> {
     };
     LEGEND_READ.store(read.is_some(), Ordering::Relaxed);
     Ok(read)
+}
+
+/// Whether `text` is a legend line but for rows marked with ?, or with a ? in them.
+fn is_marked_legend(text: &str) -> bool {
+    text.contains('?') && {
+        let rows: Vec<&str> = text
+            .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';'))
+            .filter(|row| !row.contains('?'))
+            .collect();
+        legend::is_line(&Zeroizing::new(rows.join(" ")))
+    }
 }
 
 /// Whether the backup read last was a legend: its phrase is read as word numbers, which the person
@@ -767,7 +788,7 @@ fn legend_end(pieces: &[&str], at: usize) -> usize {
 ///
 /// # Errors
 ///
-/// The legend's refusals for a legend line that does not read.
+/// The legend's refusals for a legend line that does not read, and [`StitchError::MarkedLegend`].
 pub(crate) fn shares_of_legends(text: &str) -> Result<Option<SecretText>, Stop> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let pieces: Vec<&str> = text
@@ -775,6 +796,9 @@ pub(crate) fn shares_of_legends(text: &str) -> Result<Option<SecretText>, Stop> 
         .map(str::trim)
         .filter(|piece| !piece.is_empty())
         .collect();
+    if is_marked_legend(text) || pieces.iter().any(|piece| is_marked_legend(piece)) {
+        return Err(StitchError::MarkedLegend.into());
+    }
     let mut parts = Vec::new();
     let mut at = 0;
     while at < pieces.len() {

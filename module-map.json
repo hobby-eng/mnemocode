@@ -723,6 +723,7 @@
     "cli.stitch.no-picture": "the port's own SeedStitch command (crates/mnemocode-cli/src/commands/stitch.rs): TS has no such command",
     "cli.stitch.not-with-shares": "the port's own SeedStitch command (crates/mnemocode-cli/src/commands/stitch.rs): TS has no such command",
     "cli.stitch.only-with-shares": "the port's own SeedStitch command (crates/mnemocode-cli/src/commands/stitch.rs): TS has no such command",
+    "cli.stitch.marked-legend": "the port's own SeedStitch legends (crates/mnemocode-cli/src/commands/stitch.rs): TS has none",
     "embroidery.phrase.share": "the port's own SeedStitch embroidery (crates/mnemocode-embroidery): TS has no such feature",
     "cli.input.folder-too-deep": "a folder with folders below the deepest level read, refused before any file is read, so that a backup below them is not missed (AUD-023-FUN001 review)",
     "sskr.share-input.no-digest": "marked shares of a set each of whose shares restores it alone, which keeps no digest to repair them together by (AUD-026-API001)",

@@ -217,6 +217,23 @@ fn the_legend_saved_reads_back_as_the_phrase_and_a_mistyped_row_is_named() {
     let errors = decoded_legend(&folder, ("legend.txt", true));
     let named = format!("Row {} of the legend did not fit", place + 1);
     assert!(errors.contains(&named), "{errors}");
+    // A row marked with ? is told what to do instead: the codes' marks are none of a legend's
+    // (AUD-029-UI002).
+    for marked in [
+        format!("{symbol}:?"),
+        format!("{symbol}:29 ?"),
+        "?".to_owned(),
+    ] {
+        let mut changed = rows.clone();
+        changed[place] = marked.as_str();
+        fs::write(folder.join("legend.txt"), changed.join(" ")).expect("a line");
+        for command in ["decode", "recover-date"] {
+            let given = [command, "--input-file", "legend.txt", "--dates-file", DATES];
+            assert_refused(&folder, &given, "A cross-stitch legend takes no ?");
+        }
+        let share = ["sskr-combine", "--share-file", "legend.txt"];
+        assert_refused(&folder, &share, "A cross-stitch legend takes no ?");
+    }
 }
 
 // A pattern is a new backup like any other: the legend line as text, a QR code of it, the copies
