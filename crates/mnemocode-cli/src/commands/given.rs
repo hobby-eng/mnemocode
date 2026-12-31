@@ -8,12 +8,12 @@ use std::path::Path;
 
 use mnemocode::backup::record::Layout;
 use mnemocode::backup::{Backup, BackupError};
-use mnemocode::bip39::phrase::Phrase;
+use mnemocode::bip39::phrase::{Phrase, PhraseError, english_tokens};
 use mnemocode::bip39::sizes::{WORD_COUNTS, word_counts_text};
 use mnemocode::dates::answer::DatesAnswer;
 use mnemocode::dates::{DATE_FORMAT_TEXT, Date, maximum_dates, parse_date};
-use mnemocode::forms::Form;
 use mnemocode::forms::hints::BIP39;
+use mnemocode::forms::{Form, FormError};
 use mnemocode::modes::{DateWords, Mode};
 use mnemocode::recovery::reading::{
     BackupReading, ReadingError, ReadingRules, RepairReport, ShareKind, mode_conflict_of,
@@ -23,6 +23,7 @@ use mnemocode::repair::{Redundancy, places_text};
 use mnemocode::secret::{SecretText, SecretVec};
 use mnemocode::text::numbers::WholeRange;
 use mnemocode::text::words::list_in_words;
+use zeroize::Zeroizing;
 
 use crate::args::{Parsed, assert_asked_not_given, integer_option, is_on, value, values};
 use crate::gate::Stop;
@@ -31,8 +32,8 @@ use crate::input::{
     secret_ask,
 };
 use crate::terminal::{
-    Choice, Chosen, Lifetime, ListQuestion, NoticeKind, choose, keep_context, notice_lines,
-    terminal_available,
+    Choice, Chosen, Lifetime, ListQuestion, NoticeKind, choose, keep_context, lasting_warning,
+    notice_lines, terminal_available,
 };
 
 /// A phrase of 24 words of eight letters and the spaces between them: 215 bytes.
@@ -129,6 +130,10 @@ pub(crate) enum GivenError {
     },
     /// The codes of printed cards, which end with decoys, without --words.
     CardWords,
+    /// Codes marked with ? where every code is needed, as the library refuses them.
+    Marks(String),
+    /// More codes than a phrase has, as many as one with repair words, as the library refuses them.
+    RepairCounted(String),
 }
 
 impl fmt::Display for GivenError {
@@ -181,6 +186,14 @@ impl fmt::Display for GivenError {
                 f,
                 "These are {count} codes, which no seed phrase and these repair words make; mark an unreadable code with ? in its place."
             ),
+            Self::Marks(refusal) => write!(
+                f,
+                "{refusal} decode --ask-secrets finds them; a backup with repair words reads with --repair 3 or 6."
+            ),
+            Self::RepairCounted(refusal) => write!(
+                f,
+                "{refusal} If the last 3 or 6 are repair words, add --repair 3 or --repair 6."
+            ),
             Self::RepairWords {
                 given,
                 held,
@@ -193,12 +206,25 @@ impl fmt::Display for GivenError {
                 codes,
                 mode,
                 repair,
-            } => write!(
-                f,
-                "The last {repair} of these {codes} codes are repair words. Add --words {} to read the codes before them, or --words {codes} to read all of them as the codes of the seed phrase. Decode also corrects the codes by their repair words, with --repair {repair} --mode {}.",
-                codes.saturating_sub(*repair),
-                mode.id()
-            ),
+            } => {
+                write!(
+                    f,
+                    "The last {repair} of these {codes} codes are repair words. Add --words {} to read the codes before them",
+                    codes.saturating_sub(*repair)
+                )?;
+                // 27 and 30 codes are no phrase's.
+                if WORD_COUNTS.contains(codes) {
+                    write!(
+                        f,
+                        ", or --words {codes} to read all of them as the codes of the seed phrase"
+                    )?;
+                }
+                write!(
+                    f,
+                    ". Decode also corrects the codes by their repair words, with --repair {repair} --mode {}.",
+                    mode.id()
+                )
+            }
             Self::CardWords => f.write_str(
                 "The last printed cards hold codes that belong to nothing: add --words with the number of words of the seed phrase, which the sheet for heirs names.",
             ),
@@ -228,6 +254,8 @@ impl Refusal for GivenError {
             Self::RepairWords { .. } => "cli.input.repair-words-differ",
             Self::RepairWordsUnsaid { .. } => "cli.input.repair-words-unsaid",
             Self::CardWords => "cli.input.card-words",
+            Self::Marks(_) => "cli.input.marked-codes",
+            Self::RepairCounted(_) => "cli.input.repair-words-counted",
         }
     }
 }
@@ -427,6 +455,7 @@ pub(crate) fn backup_from_options(
             words: words.filter(|_| repair.is_none() && !from_legend),
         },
     )?;
+    let unnamed = given_mode(parsed)?.is_none() && reading.mode(None).is_none();
     let reading = match (repair, reading.repair(), reading.has_record()) {
         // --words agrees with the words an MNC2 record names, with --repair or without.
         (_, Some(named), _) if words.is_some_and(|given| given != named.layout.words) => {
@@ -452,7 +481,8 @@ pub(crate) fn backup_from_options(
     if let Some(conflict) = reading.form_conflict(given) {
         return Err(GivenError::FormConflict(conflict).into());
     }
-    let fitting = reading.forms(given)?;
+    let with_hint = |error: ReadingError| with_hint(error, text.as_str());
+    let fitting = reading.forms(given).map_err(with_hint)?;
     let mut form = fitting[0];
     // A record or --format names the form; only a detected one is announced.
     if !reading.has_record() && given.is_none() {
@@ -462,7 +492,25 @@ pub(crate) fn backup_from_options(
         }
         form = detected_form(&fitting, "cancels")?.ok_or(Stop::Cancelled)?;
     }
-    let backup = reading.codes(form)?;
+    // Before their count is refused: 24 words with repair words are 27 or 30 codes.
+    let unsaid = reading.unsaid_repair(form).ok().flatten();
+    if let Some((mode, redundancy)) = unsaid {
+        return Err(GivenError::RepairWordsUnsaid {
+            codes: form.places(text.as_str())?.len(),
+            mode,
+            repair: redundancy.words(),
+        }
+        .into());
+    }
+    let backup = match reading.codes(form) {
+        Ok(backup) => backup,
+        Err(error) => {
+            return Err(match reading.told_by_place(form) {
+                Some(told) => with_hint(told),
+                None => with_hint(error.into()),
+            });
+        }
+    };
     if let Some(given) = words.filter(|given| from_legend && *given != backup.words()) {
         return Err(BackupError::WordsDiffer {
             given,
@@ -470,30 +518,49 @@ pub(crate) fn backup_from_options(
         }
         .into());
     }
-    if let Some((mode, redundancy)) = reading.unsaid_repair(form)? {
-        return Err(GivenError::RepairWordsUnsaid {
-            codes: backup.words(),
-            mode,
-            repair: redundancy.words(),
-        }
-        .into());
-    }
-    if !seedshift_only && given_mode(parsed)?.is_none() && reading.mode(None).is_none() {
+    // Codes left over to check the repair with have checked the mode too, which it takes in.
+    let checked = reading
+        .repair()
+        .is_some_and(|report| report.read > report.layout.words);
+    if !seedshift_only && unnamed && !checked {
         keep_context(
-            notice_lines(unnamed_mode_note(mode), NoticeKind::Info),
+            notice_lines(&unnamed_mode_note("codes", mode), NoticeKind::Info),
             Lifetime::Question,
         );
     }
     Ok(backup.with_mode(mode)?)
 }
 
-/// What is said of codes read in `mode` that nothing named: another mode would give another phrase,
-/// often with a valid checksum too.
-const fn unnamed_mode_note(mode: Mode) -> &'static str {
+/// What is said of `what`, codes or shares, read in `mode` that nothing named: another mode would
+/// give another phrase, often with a valid checksum too.
+pub(crate) fn unnamed_mode_note(what: &str, mode: Mode) -> String {
     if mode.masked() {
-        "No mode was given for these codes: the dates are used with MnemoCode Seedshift. A backup made with the Original Seedshift needs the mode seedshift-legacy."
+        format!(
+            "No mode was given for these {what}: the dates are used with MnemoCode Seedshift. A backup made with the Original Seedshift needs the mode seedshift-legacy."
+        )
     } else {
-        "No mode was given for these codes: they are read as not masked. If Seedshift was used, this is the masked phrase (decoy), not the wallet's."
+        format!(
+            "No mode was given for these {what}: they are read as not masked. If Seedshift was used, this is the masked phrase (decoy), not the wallet's."
+        )
+    }
+}
+
+/// `error`, the refusal of the codes `text`, with the way on: where codes marked with ? are read,
+/// and what repair words add where the codes are as many as a phrase's with 3 or 6 more.
+fn with_hint(error: ReadingError, text: &str) -> Stop {
+    let count = match &error {
+        ReadingError::Marked(_) => return GivenError::Marks(error.to_string()).into(),
+        ReadingError::Backup(BackupError::CodeCount(count, _)) => *count,
+        ReadingError::Backup(BackupError::Form(FormError::Phrase(PhraseError::WordCount))) => {
+            Zeroizing::new(english_tokens(text)).len()
+        }
+        _ => return error.into(),
+    };
+    let repaired = |repair: &usize| WORD_COUNTS.contains(&count.saturating_sub(*repair));
+    if [3, 6].iter().any(repaired) {
+        GivenError::RepairCounted(error.to_string()).into()
+    } else {
+        error.into()
     }
 }
 
@@ -588,11 +655,26 @@ pub(crate) fn report_repair(report: &RepairReport) {
     } else if report.margin <= 0 {
         "the margin of correction is spent: check the result another way".to_owned()
     } else {
-        format!("{} codes were left to check the result with", report.margin)
+        let (codes, were) = if report.margin == 1 {
+            ("code", "was")
+        } else {
+            ("codes", "were")
+        };
+        format!(
+            "{} {codes} {were} left to check the result with",
+            report.margin
+        )
     };
     lines.push(format!("Read {} of {codes} codes; {check}.", report.read));
+    let damaged = !report.replaced.is_empty() || !report.filled.is_empty();
     for line in lines {
-        keep_context(notice_lines(&line, NoticeKind::Info), Lifetime::Question);
+        if damaged {
+            // The stored backup is to be put right: said in the summary too, once the result, which
+            // stands alone, is cleared.
+            lasting_warning(&line);
+        } else {
+            keep_context(notice_lines(&line, NoticeKind::Info), Lifetime::Question);
+        }
     }
 }
 

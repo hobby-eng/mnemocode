@@ -9,13 +9,13 @@ use zeroize::Zeroizing;
 use super::marked::{MarkedError, MissingCodes};
 use crate::backup::record::{Layout, RecordError, parse_record};
 use crate::backup::{Backup, BackupError};
-use crate::bip39::sizes::{SizesError, check_word_count};
+use crate::bip39::sizes::{SizesError, WORD_NUMBER_RANGE, check_word_count};
 use crate::forms::Form;
 use crate::forms::detection::detect;
 use crate::modes::Mode;
 use crate::refusal::{Refusal, RefusalKind};
 use crate::repair::{self, Redundancy, RepairError};
-use crate::secret::SecretText;
+use crate::secret::{SecretText, SecretVec};
 #[cfg(feature = "sskr")]
 use crate::sskr::forms::read_share;
 #[cfg(feature = "sskr")]
@@ -24,9 +24,10 @@ use crate::sskr::repair::reading::MarkedReading;
 use crate::sskr::set::SetError;
 #[cfg(feature = "sskr")]
 use crate::sskr::typed::ShareInput;
-use crate::text::codes::with_joined_marks_hint;
+use crate::text::codes::{code_tokens, with_joined_marks_hint};
 #[cfg(feature = "sskr")]
 use crate::text::space::trim;
+use crate::text::words::places_named;
 
 /// Why codes fit no form.
 const FIT_NO_FORM: &str = "These codes fit no form of an encoded seed phrase";
@@ -48,6 +49,10 @@ pub enum ReadingError {
     FitNoForm,
     /// Marked codes that fit no form, with a hint where they are run together.
     MarkedFitNoForm(String),
+    /// Codes that read but for those marked with ?, named by their places.
+    Marked(String),
+    /// An element that is no code of the form the others are in, at its place from 1.
+    NotACode(Form, usize),
     /// A length of a phrase that none has.
     Sizes(SizesError),
     /// What the codes refuse.
@@ -79,6 +84,17 @@ impl fmt::Display for ReadingError {
             ),
             Self::FitNoForm => write!(f, "{FIT_NO_FORM}."),
             Self::MarkedFitNoForm(message) => f.write_str(message),
+            Self::Marked(places) => {
+                write!(f, "{places}: marked with ?, and every code is needed here.")
+            }
+            Self::NotACode(form, place) => write!(
+                f,
+                "The code at place {place} is no {}: check it against the backup.",
+                match form {
+                    Form::Indexes => format!("word number from {}", WORD_NUMBER_RANGE.through()),
+                    _ => "Unicode code of a word, four hexadecimal digits".to_owned(),
+                }
+            ),
             Self::Sizes(error) => error.fmt(f),
             Self::Backup(error) => error.fmt(f),
             #[cfg(feature = "sskr")]
@@ -104,6 +120,8 @@ impl Refusal for ReadingError {
             Self::Share(_) => "core.backup-reading.shamir-share-not-encoded-seed-phrase-reads",
             Self::FitNoForm => "core.backup-reading.codes-fit-no-form",
             Self::MarkedFitNoForm(_) => "core.backup-reading.marked-codes-fit-no-form",
+            Self::Marked(_) => "core.backup-reading.codes-marked",
+            Self::NotACode(..) => "core.backup-reading.not-a-code",
             Self::Sizes(error) => error.code(),
             Self::Backup(error) => error.code(),
             #[cfg(feature = "sskr")]
@@ -375,15 +393,33 @@ impl BackupReading {
 
     /// The forms that the codes may be in: the record's, or `given`, or every form that they fit,
     /// of which the host asks for one when there are several. Codes that fit no form are refused as
-    /// the form that their characters most likely are refuses them, naming places or the count
-    /// only; codes that this form reads, but that fit no form as a whole, are refused as such.
+    /// [`BackupReading::told_by_place`] tells it, or as the form that most of them are in refuses
+    /// them, naming places or the count only; codes that this form reads, but that fit no form as a
+    /// whole, are refused as such. 27 and 30 codes that end with repair words are in the form they
+    /// agree in, for [`BackupReading::unsaid_repair`] to tell.
     pub fn forms(&self, given: Option<Form>) -> Result<Vec<Form>, ReadingError> {
         if let Some(forms) = self.named_or_fitting(given, detect) {
             return Ok(forms);
         }
         let likely = self.likely_payload();
-        Backup::read(&likely, Form::likely(&likely), Mode::Direct)?;
+        let nearest = Form::nearest(&likely);
+        if let Some(refusal) = refused_by_place(&likely, nearest) {
+            return Err(refusal);
+        }
+        if matches!(self.unsaid_repair(nearest), Ok(Some(_))) {
+            return Ok(vec![nearest]);
+        }
+        if self.marked() {
+            return Err(self.marks_unread());
+        }
+        Backup::read(&likely, nearest, Mode::Direct)?;
         Err(ReadingError::FitNoForm)
+    }
+
+    /// Why the codes, which [`BackupReading::codes`] refuses in `form`, do not read, where some are
+    /// marked with ? or one is no code of that form: named by their places; none otherwise.
+    pub fn told_by_place(&self, form: Form) -> Option<ReadingError> {
+        refused_by_place(&self.payload_in(form), form)
     }
 
     /// Whether `text`, given where the words of a seed phrase were asked for, is the codes of an
@@ -432,10 +468,15 @@ impl BackupReading {
         if let Some(forms) = self.named_or_fitting(given, MissingCodes::forms) {
             return Ok(forms);
         }
-        Err(ReadingError::MarkedFitNoForm(with_joined_marks_hint(
+        Err(self.marks_unread())
+    }
+
+    /// The refusal of marked codes that fit no form.
+    fn marks_unread(&self) -> ReadingError {
+        ReadingError::MarkedFitNoForm(with_joined_marks_hint(
             &format!("{FIT_NO_FORM}: mark each code that cannot be read with ?, in its place."),
             self.text.as_str(),
-        )))
+        ))
     }
 
     /// The marked codes in `form`, taken as not masked until the host gives their mode. Fewer than
@@ -473,8 +514,49 @@ impl BackupReading {
         if self.record.is_some() || self.words.is_some() {
             return Ok(None);
         }
-        Ok(repair::agreeing(self.codes(form)?.indexes())?)
+        // Colors have no code for each word, and no repair words.
+        if matches!(form, Form::Colors | Form::ColorsUnicode) {
+            return Ok(None);
+        }
+        if let Some(refusal) = self.told_by_place(form) {
+            return Err(refusal);
+        }
+        // Read without their count: 24 words with three or six repair words are 27 or 30 codes,
+        // which no phrase has.
+        let codes = form.places(self.text.as_str()).map_err(BackupError::Form)?;
+        let mut indexes = SecretVec::with_capacity(codes.len());
+        for index in codes.iter().flatten() {
+            // Room for every code was taken above.
+            let _kept = indexes.push(*index);
+        }
+        Ok(repair::agreeing(&indexes)?)
     }
+}
+
+/// The places of `text` marked with ?, where all the others read and are as many as no phrase has, as
+/// those with repair words may be; none for codes run together, whose marks cannot be counted.
+fn unread_places(text: &str, form: Form) -> Option<String> {
+    let codes = form.places(text).ok()?;
+    let written = Zeroizing::new(code_tokens(text)).len();
+    let marks = codes.iter().enumerate().filter(|(_, code)| code.is_none());
+    let marks: Vec<usize> = marks.map(|(place, _)| place + 1).collect();
+    (written == codes.len()).then(|| places_named(form.place_name(), &marks))
+}
+
+/// The refusal of the codes `text` in `form` that names places: those marked with ?, where all the
+/// others read, or the first element that is no code of the form.
+fn refused_by_place(text: &str, form: Form) -> Option<ReadingError> {
+    if MissingCodes::marked(text) {
+        let places = match MissingCodes::read(text, form, Mode::Direct) {
+            Ok(codes) => Some(codes.places_text()),
+            Err(_) => unread_places(text, form),
+        };
+        if let Some(places) = places {
+            return Some(ReadingError::Marked(places));
+        }
+    }
+    form.misread_place(text)
+        .map(|place| ReadingError::NotACode(form, place))
 }
 
 /// The line that says that a record made with `recorded` was given another mode, `given`, or none
@@ -528,6 +610,89 @@ mod tests {
             reading.form_conflict(Some(Form::Colors)).as_deref(),
             Some("The record holds english codes, not colors.")
         );
+    }
+
+    /// Codes that fit no form are refused by the place of the first that is marked or is no code of
+    /// the form the others are in, never as unknown English words; codes run together with marks,
+    /// whose places cannot be told, are said how to mark (AUD-029-UI002).
+    #[test]
+    fn codes_that_fit_no_form_are_refused_by_place() {
+        let stored = Form::English.read(TWELVE).unwrap();
+        let refused = |form: Form, place: usize, code: &str| {
+            // Colors have no code for each word alone.
+            let written = form.word_codes(&stored);
+            let written = written.unwrap_or_else(|| form.codes(&stored).unwrap());
+            let mut codes: Vec<&str> = written.as_str().split(' ').collect();
+            codes[place] = code;
+            let text = codes.join(" ");
+            let reading = BackupReading::of(&text, RULES).unwrap();
+            let refusal = reading.forms(None).unwrap_err();
+            assert_eq!(reading.told_by_place(form), Some(refusal.clone()));
+            refusal
+        };
+        let marks = [
+            (Form::Unicode, "Code 5: marked"),
+            (Form::Indexes, "Code 5: marked"),
+            // A color stands for parts of two words, which are named.
+            (Form::Colors, "Words 7 and 8: marked"),
+        ];
+        for (form, told) in marks {
+            let marked = refused(form, 4, "?");
+            assert_eq!(marked.code(), "core.backup-reading.codes-marked");
+            assert!(marked.to_string().starts_with(told), "{marked}");
+        }
+        for form in [Form::Unicode, Form::Indexes] {
+            let wrong = refused(form, 4, "zz9");
+            assert_eq!(wrong.code(), "core.backup-reading.not-a-code");
+            assert!(wrong.to_string().contains("at place 5 "), "{wrong}");
+        }
+        let unicode = Form::Unicode.word_codes(&stored).unwrap();
+        let joined = unicode
+            .as_str()
+            .replace(' ', "")
+            .replacen("5728", "????", 1);
+        let reading = BackupReading::of(&joined, RULES).unwrap();
+        let refusal = reading.forms(None).unwrap_err();
+        assert!(matches!(refusal, ReadingError::MarkedFitNoForm(_)));
+        assert!(refusal.to_string().contains("write the codes apart"));
+    }
+
+    /// 27 and 30 codes are no phrase's, and yet are known to end with repair words; the count itself
+    /// is refused only where they agree with none (AUD-029-UI003).
+    #[test]
+    fn codes_past_a_phrase_s_count_are_known_by_their_repair_words() {
+        use crate::repair::{Redundancy, repair_words};
+        let phrase = crate::self_check::vectors::PUBLIC_MNEMONIC_24;
+        let stored = Form::English.read(phrase).unwrap();
+        for redundancy in [Redundancy::Three, Redundancy::Six] {
+            for form in [Form::English, Form::Unicode, Form::Indexes] {
+                let repair = repair_words(&stored, Mode::Direct, redundancy).unwrap();
+                let mut all: Vec<u16> = stored.iter().chain(repair.iter()).copied().collect();
+                let codes = form.word_codes(&all).unwrap();
+                let reading = BackupReading::of(codes.as_str(), RULES).unwrap();
+                assert_eq!(reading.forms(None).unwrap(), [form]);
+                let unsaid = reading.unsaid_repair(form);
+                assert_eq!(unsaid, Ok(Some((Mode::Direct, redundancy))));
+                // One that is marked is named as such, as in a phrase's count.
+                let mut marked: Vec<&str> = codes.as_str().split(' ').collect();
+                marked[4] = "?";
+                let reading = BackupReading::of(&marked.join(" "), RULES).unwrap();
+                let refusal = reading.forms(None).unwrap_err();
+                assert_eq!(
+                    refusal.code(),
+                    "core.backup-reading.codes-marked",
+                    "{form:?}"
+                );
+                all[0] += 1;
+                let codes = form.word_codes(&all).unwrap();
+                let reading = BackupReading::of(codes.as_str(), RULES).unwrap();
+                assert_eq!(reading.unsaid_repair(form), Ok(None));
+                assert!(matches!(
+                    reading.forms(None).unwrap_err(),
+                    ReadingError::Backup(BackupError::CodeCount(..) | BackupError::Form(_))
+                ));
+            }
+        }
     }
 
     #[test]

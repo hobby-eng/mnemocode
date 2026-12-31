@@ -24,6 +24,9 @@
 - The sheet for heirs leads a backup with repair words past the answer that cuts them off, and says of an unmasked phrase that its repair words are never typed into a wallet. Make the sheet again if you saved one with repair words.
 - The sheet for heirs of a cross-stitch pattern names the answer to the question about Seedshift. The legend does not say which was used, and another answer gives another phrase with a valid checksum. Make the sheet again if you saved one for a pattern.
 - Files of shares kept in different folders are restored together: a folder or an image that holds too few shares of a set is read and counted with the others given. A damaged share in a folder is named and left out.
+- An unreadable or mistyped code is named by its place. The refusal used to speak of unknown English words.
+- Codes of a 24-word phrase with its repair words are told to need `--repair` or `--words`; they were refused by their count.
+- What the repair words replaced and filled is still shown once the result is cleared from the private screen.
 - Codes of fewer words than `--words` says are refused; they were read as a shorter phrase.
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
 - `--list-candidates` for Original Seedshift codes counts the phrases, not the sets of codes: a list of a few phrases was refused as one of hundreds. Marks that leave no phrase are said to leave none.
@@ -40,6 +43,7 @@
 - `recovery::reading::BackupReading::unsaid_repair` and, in the browser, `ReadBackup.unsaidRepair(form)` tell of codes that end with repair words nobody named; `unsaidRepairMode(form)` gives the mode `repaired` needs. `repair::agreeing` gives their mode and number.
 - `HeirRoute::decode_repaired` gives a program's own steps for a backup with repair words. `HeirRoute::read_pattern(mode, dates)` takes the mode, which its steps must name.
 - `recovery::reading::BackupReading::codes` and `missing_codes` refuse codes of another number of words than given: `BackupError::WordsDiffer` (`core.encoded-backup.words-differ`), `MarkedError::WordsDiffer` (`core.missing-codes.words-differ`).
+- `recovery::reading::ReadingError::Marked` (`core.backup-reading.codes-marked`) and `NotACode` (`core.backup-reading.not-a-code`) name a marked or mistyped code by its place. `BackupReading::forms` gives the form of codes that agree with repair words at their end.
 - `qr::read_all_png` and `qr::hidden::read_all_png` give every QR code of a picture; `read_png` refuses several different ones: `QrError::Several` (`cli.qr-input.several-codes`).
 - `mnemocode_embroidery::found::Item::short` and, in the browser, `FoundBackups.short(at)` tell a set of too few whole shares, which can be counted with others; `warning` tells of a damaged share left out of it.
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.

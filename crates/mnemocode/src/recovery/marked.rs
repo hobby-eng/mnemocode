@@ -28,6 +28,7 @@ use crate::refusal::Refusal;
 use crate::text::codes::{
     UNICODE_CODE_DIGITS, code_tokens, fits_pattern, hex_units, with_joined_marks_hint,
 };
+use crate::text::words::{lower_first, places_named};
 
 /// Codes found that a search keeps by default: more than any person compares by eye.
 pub const MAX_FOUND_CODES: u64 = 100;
@@ -494,6 +495,26 @@ impl MissingCodes {
                 unknown.into_iter().map(|index| index + 1).collect()
             })
             .collect()
+    }
+
+    /// Those places in words: "Code 6", "Codes 6 and 9"; "Words 10 and 11" for colours, whose marks
+    /// leave words open, and "Words 1 and 2 or words 11 and 12" where their tags leave two
+    /// placements open, of which one is right.
+    pub fn places_text(&self) -> String {
+        let name = self.form().place_name();
+        self.placements()
+            .iter()
+            .enumerate()
+            .map(|(placement, places)| {
+                let named = places_named(name, places);
+                if placement == 0 {
+                    named
+                } else {
+                    lower_first(&named)
+                }
+            })
+            .collect::<Vec<String>>()
+            .join(" or ")
     }
 
     /// The combinations of codes that the marks leave.

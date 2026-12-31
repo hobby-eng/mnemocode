@@ -164,6 +164,53 @@ impl Form {
             .unwrap_or(Self::English)
     }
 
+    /// The form that text which fits no form as a whole was most likely written in, for its refusal:
+    /// word numbers or Unicode codes where most of its elements are such codes, or where it is
+    /// hexadecimal digits run together; otherwise [`Self::likely`].
+    pub(crate) fn nearest(text: &str) -> Self {
+        let tokens = Zeroizing::new(code_tokens(text));
+        // An unread element says nothing of the form.
+        let read = |token: &&String| token.as_str() != "?";
+        let most = |fits: &dyn Fn(&str) -> bool| {
+            let fitting = tokens.iter().filter(read).filter(|token| fits(token));
+            2 * fitting.count() > tokens.iter().filter(read).count()
+        };
+        let joined = |token: &str| {
+            token.len() > 2 * UNICODE_CODE_DIGITS
+                && token.bytes().any(|byte| byte.is_ascii_digit())
+                && token
+                    .bytes()
+                    .all(|byte| byte == b'?' || byte.is_ascii_hexdigit())
+        };
+        if most(&|token| word_index_of_number(token).is_ok()) {
+            Self::Indexes
+        } else if most(&|token| index_of_unicode(token).is_some() || joined(token)) {
+            Self::Unicode
+        } else {
+            Self::likely(text)
+        }
+    }
+
+    /// The place, from 1, of the first element of `text` that is no code of this form, where most
+    /// are: word numbers and Unicode codes written apart, whose readers do not name it.
+    pub(crate) fn misread_place(self, text: &str) -> Option<usize> {
+        let tokens = Zeroizing::new(code_tokens(text));
+        let fits = |token: &String| match self {
+            // An unread element is no wrong one.
+            _ if token == "?" => true,
+            Self::Indexes => !matches!(
+                word_index_of_number(token),
+                Err(PhraseError::NotDecimal | PhraseError::NotWordNumber)
+            ),
+            // Longer ones are codes run together, which their reader counts out.
+            Self::Unicode => token.len() > UNICODE_CODE_DIGITS || index_of_unicode(token).is_some(),
+            _ => true,
+        };
+        let wrong = tokens.iter().filter(|token| !fits(token)).count();
+        let first = tokens.iter().position(|token| !fits(token))?;
+        (2 * wrong < tokens.len()).then_some(first + 1)
+    }
+
     /// Whether typed text looks like this form, judged by its characters alone.
     fn looks(self, text: &str) -> bool {
         match self {
