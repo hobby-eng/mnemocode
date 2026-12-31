@@ -284,14 +284,16 @@ impl ContentKind {
 /// Whether `payload`, the text of a QR code, holds `colors`: written as the colors themselves, or
 /// as Color Unicode codes that decode to them.
 fn payload_holds_colors(colors: &[SecretText], payload: &str) -> Result<bool, ColorsError> {
-    let written = colors.join(" ");
-    if payload == written {
+    // The colors joined and read back are kept in owners that wipe them (CORE-24).
+    let written = SecretText::take("the colors", colors.join(" "));
+    if payload == written.as_str() {
         return Ok(true);
     }
     if trim(payload).is_empty() || tokens(payload).all(is_rgb_reference) {
         return Ok(false);
     }
-    Ok(unicode_to_colors(payload)?.join(" ") == written)
+    let read = zeroize::Zeroizing::new(unicode_to_colors(payload)?);
+    Ok(SecretText::take("the colors", read.join(" ")).as_str() == written.as_str())
 }
 
 /// Refuses a seed phrase's QR code that holds another phrase than its cards print.
@@ -311,7 +313,7 @@ fn check_phrase_qr(
         }
         return Ok(());
     }
-    colors_to_indexes(colors)?;
+    let _wiped = SecretVec::new(colors_to_indexes(colors)?);
     if !payload_holds_colors(colors, payload)? {
         return Err(ContentError::QrMismatch);
     }

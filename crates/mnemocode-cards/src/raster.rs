@@ -12,6 +12,7 @@ use tiny_skia::{
     Rect, SpreadMode, Stroke, Transform,
 };
 
+use crate::pdf::WipingBuffer;
 use crate::scene::{
     Blend, POINTS_PER_INCH, Page, Path, Picture, Pixels, Rgb, Segment, Step, UiFont,
 };
@@ -341,19 +342,20 @@ fn drawn(font: &UiFont, page: &Page, white: bool) -> Result<Pixmap, RasterError>
 
 /// RGBA pixels as a PNG file.
 pub fn png_of(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, RasterError> {
-    png_with(width, height, rgba, None)
+    let mut file = Vec::new();
+    write_png(&mut file, (width, height), rgba, None)?;
+    Ok(file)
 }
 
-/// RGBA pixels as a PNG file that keeps `kept`, the codes the image shows, where there are any
-/// (see [`crate::printed`]).
-fn png_with(
-    width: u32,
-    height: u32,
+/// Writes RGBA pixels to `file` as a PNG file that keeps `kept`, the codes the image shows, where
+/// there are any (see [`crate::printed`]).
+fn write_png(
+    file: impl std::io::Write,
+    (width, height): (u32, u32),
     rgba: &[u8],
     kept: Option<&crate::printed::Kept>,
-) -> Result<Vec<u8>, RasterError> {
-    let mut file = Vec::new();
-    let mut encoder = png::Encoder::new(&mut file, width, height);
+) -> Result<(), RasterError> {
+    let mut encoder = png::Encoder::new(file, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     // As pdftocairo says them for TS's pages.
@@ -372,8 +374,7 @@ fn png_with(
             }
             writer.write_image_data(rgba)
         })
-        .map_err(|error| RasterError(error.to_string()))?;
-    Ok(file)
+        .map_err(|error| RasterError(error.to_string()))
 }
 
 /// `page` as an image file in `format`, held as a secret: it shows the codes.
@@ -384,10 +385,12 @@ pub fn page_image(
 ) -> Result<SecretBytes, RasterError> {
     let pixmap = drawn(font, page, format == ImageFormat::Jpg)?;
     let (width, height) = (pixmap.width(), pixmap.height());
-    let file = match format {
+    // The file keeps the codes as text too: what it leaves as it grows is wiped (CORE-24).
+    let mut file = WipingBuffer::default();
+    match format {
         ImageFormat::Png => {
             let rgba = pixmap.clone().take_demultiplied();
-            png_with(width, height, &rgba, page.kept.as_ref())?
+            write_png(&mut file, (width, height), &rgba, page.kept.as_ref())?;
         }
         ImageFormat::Jpg => {
             let rgb: Vec<u8> = pixmap
@@ -397,20 +400,33 @@ pub fn page_image(
                 .iter()
                 .flat_map(|&[red, green, blue, _]| [red, green, blue])
                 .collect();
-            let mut file = Vec::new();
             let mut encoder = Encoder::new(&mut file, JPEG_QUALITY);
             encoder.set_density(PixelDensity::dpi(IMAGE_DPI as u16));
-            if let Some(kept) = &page.kept {
-                let segment = crate::printed::jpeg_segment(kept);
-                encoder
-                    .add_app_segment(crate::printed::JPEG_SEGMENT, segment.to_vec())
-                    .map_err(|error| RasterError(error.to_string()))?;
-            }
             encoder
                 .encode(&rgb, width as u16, height as u16, ColorType::Rgb)
                 .map_err(|error| RasterError(error.to_string()))?;
-            file
+            if let Some(kept) = &page.kept {
+                let image = file.into_secret("a page image");
+                file = with_jpeg_segment(&image, &crate::printed::jpeg_segment(kept))
+                    .ok_or_else(|| RasterError("the codes do not fit a JPEG file".to_owned()))?;
+            }
         }
-    };
-    Ok(SecretBytes::large("a page image", file))
+    }
+    Ok(file.into_secret("a page image"))
+}
+
+/// Where the JFIF header of an encoded JPEG ends: the start marker and one segment of 16 bytes.
+const JFIF_END: usize = 20;
+
+/// The JPEG file `image` with `data` in an application segment after its header. The encoder would
+/// take the segment too, but keeps a copy that it frees unwiped (CORE-24).
+fn with_jpeg_segment(image: &[u8], data: &[u8]) -> Option<WipingBuffer> {
+    let (header, rest) = image.split_at_checked(JFIF_END)?;
+    let length = u16::try_from(data.len() + 2).ok()?.to_be_bytes();
+    let marker = [0xff, 0xe0 + crate::printed::JPEG_SEGMENT];
+    let mut file = WipingBuffer::default();
+    for part in [header, &marker, &length, data, rest] {
+        std::io::Write::write_all(&mut file, part).ok()?;
+    }
+    Some(file)
 }

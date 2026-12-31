@@ -49,9 +49,7 @@ impl Number {
     fn add_word_shifted(&mut self, value: u64, shift: usize) {
         let (limb, bit) = (shift / 32, shift % 32);
         let wide = u128::from(value) << bit;
-        if self.limbs.len() < limb + 4 {
-            self.limbs.resize(limb + 4, 0);
-        }
+        self.widen(limb + 4);
         let mut carry = 0_u64;
         for (i, part) in [
             wide as u32,
@@ -68,9 +66,7 @@ impl Number {
         }
         let mut at = limb + 4;
         while carry > 0 {
-            if at == self.limbs.len() {
-                self.limbs.push(0);
-            }
+            self.widen(at + 1);
             let sum = u64::from(self.limbs[at]) + carry;
             self.limbs[at] = sum as u32;
             carry = sum >> 32;
@@ -99,8 +95,23 @@ impl Number {
             carry = value >> 32;
         }
         if carry > 0 {
-            self.limbs.push(carry as u32);
+            self.widen(self.limbs.len() + 1);
+            if let Some(top) = self.limbs.last_mut() {
+                *top = carry as u32;
+            }
         }
+    }
+
+    /// Makes room for `limbs` limbs, the new ones zero: the block left, which holds the number, is
+    /// wiped, as a growing vector frees it as it was (CORE-24).
+    fn widen(&mut self, limbs: usize) {
+        if limbs > self.limbs.capacity() {
+            let mut wider = Vec::with_capacity(limbs.max(2 * self.limbs.capacity()));
+            wider.extend_from_slice(&self.limbs);
+            self.limbs.zeroize();
+            self.limbs = wider;
+        }
+        self.limbs.resize(limbs.max(self.limbs.len()), 0);
     }
 
     /// The number below 2 to the power of `bits` (a multiple of 8) left when this one is divided by

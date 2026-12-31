@@ -5,7 +5,7 @@
       "unsafe": {
         "level": "forbid",
         "allowedIn": [
-          "tests/wipe_probe.rs"
+          "tests/common/freed_blocks.rs"
         ]
       },
       "dependencies": {
