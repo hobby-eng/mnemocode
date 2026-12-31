@@ -5,6 +5,7 @@
 use std::fmt;
 use std::path::Path;
 
+use mnemocode::recovery::reading::BackupReading;
 use mnemocode::recovery::shares::{
     MarkedShares, SearchLimits, SharesRead, assessed, marked_search_decision, read_shares,
 };
@@ -27,11 +28,13 @@ use mnemocode::sskr::typed::{
 use super::asking::{
     AfterFailure, WHAT_NOW, after_failure, or_back_or_cancel, secret_until, value_until,
 };
-use super::given::{DECODE_ENTRY, PATH_LIMIT, SHARE_SET_LIMIT, read_qr_path};
+use super::given::{DECODE_ENTRY, PATH_LIMIT, SHARE_SET_LIMIT};
 use super::searching::{Refusal as SearchRefusal, SearchNotAllowed, ask_to_search, run_search};
 use crate::args::{Parsed, assert_asked_not_given, integer_option, is_on, values};
 use crate::gate::Stop;
-use crate::input::{Ask, dropped_path, read_input_path, read_input_text, secret_ask};
+use crate::input::{
+    Ask, InputError, dropped_path, read_input_path, read_input_text, read_qr_bytes, secret_ask,
+};
 use crate::terminal::{
     Channel, Choice, Chosen, ListQuestion, NoticeKind, ProgressLine, SEARCH_PROGRESS_SECONDS,
     TEXT_WIDTH, can_redraw, choose, error_line, hint, more_line, notice, on_private_screen, paint,
@@ -52,7 +55,7 @@ const REPAIR_GAP: &str = "   ";
 
 /// The refusals of the shares as they are given.
 #[derive(Debug)]
-enum ShareSourceError {
+pub(crate) enum ShareSourceError {
     StandardInputOnce,
     NoShare,
 }
@@ -133,6 +136,55 @@ enum SharesAnswer {
     Folder(std::path::PathBuf),
 }
 
+/// Whether `code` refuses a file that holds no whole share, or that is too damaged to read: with
+/// others given it is left out, named, and the restore counts the shares they hold.
+fn holds_none_whole(code: &str) -> bool {
+    super::card_files::NOTHING_WHOLE.contains(&code)
+        || code == InputError::PdfWithoutLegend.code()
+        || code == mnemocode::qr::QrError::NoCode.code()
+}
+
+/// The shares of the file or folder at `path`, or of standard input at "-", a line each: cards give
+/// the shares their files keep, a pattern's PDF and a legend line the share they hold.
+fn file_shares(path: &str) -> Result<SecretText, Stop> {
+    let held = match path {
+        "-" => None,
+        path => {
+            let asking = crate::terminal::can_redraw(crate::terminal::Channel::Error);
+            let wanted = super::card_files::Wanted::Shares;
+            match super::card_files::card_codes(Path::new(path), wanted, (asking, true))? {
+                Some(codes) => Some(codes),
+                None => crate::input::pattern_legend(Path::new(path))?,
+            }
+        }
+    };
+    let text = match held {
+        Some(line) => line,
+        None if path == "-" => read_input_text(path, "The text input", SHARE_SET_LIMIT)?,
+        None => read_input_path(Path::new(path), SHARE_FILE, SHARE_SET_LIMIT, false)?,
+    };
+    Ok(super::stitch::shares_of_legends(text.as_str())?.unwrap_or(text))
+}
+
+/// The shares of the QR codes in the PNG file at `path`, a line each, a legend line of a pattern
+/// taken for the share it holds: of a picture of several codes those that hold a share, as one of a
+/// link may stand beside them, or all where none does, for the refusal to say what they are.
+/// `regular_only` as [`read_qr_bytes`] takes it.
+fn qr_shares(path: &Path, regular_only: bool) -> Result<SecretText, Stop> {
+    let mut codes = mnemocode::qr::read_all_png(&read_qr_bytes(path, regular_only)?)?;
+    for code in &mut codes {
+        if let Some(share) = super::stitch::shares_of_legends(code.as_str())? {
+            *code = share;
+        }
+    }
+    let holds_share =
+        |code: &SecretText| !matches!(BackupReading::share_kind(code.as_str()), Ok(None));
+    if codes.iter().any(holds_share) {
+        codes.retain(holds_share);
+    }
+    super::stitch::line_text(&codes)
+}
+
 /// The shares of `answer`, as [`shares_in`] reads them, or the folder of patterns it names.
 fn shares_or_folder(
     input: &ShareInput,
@@ -201,56 +253,41 @@ impl TypedShares {
         }
         let mut shares = Self::new();
         shares.input.add(&values(parsed, "share"))?;
-        // The files of a damaged share alone: the restore counts the whole ones of the others.
-        let mut damaged: Vec<Stop> = Vec::new();
-        for path in files {
-            // Cards give the shares their files keep; a pattern's PDF the legend line it keeps.
-            let pattern = match path {
-                "-" => None,
-                path => match super::card_files::card_codes(
-                    Path::new(path),
-                    super::card_files::Wanted::Shares,
-                    (
-                        crate::terminal::can_redraw(crate::terminal::Channel::Error),
-                        true,
-                    ),
-                ) {
-                    Ok(Some(codes)) => Some(codes),
-                    Ok(None) => crate::input::pattern_legend(Path::new(path))?,
-                    Err(Stop::Refused(refusal))
-                        if refusal.code() == super::card_files::NO_WHOLE_SHARE =>
-                    {
-                        damaged.push(Stop::Refused(refusal));
-                        continue;
-                    }
-                    Err(stop) => return Err(stop),
-                },
+        // The files that hold no whole share: the restore counts the whole ones of the others.
+        let mut left_out: Vec<(&str, Box<dyn Refusal>)> = Vec::new();
+        let images = values(parsed, "share-qr");
+        let files = files.into_iter().map(|path| (path, false));
+        for (path, image) in files.chain(images.into_iter().map(|path| (path, true))) {
+            let read = if image {
+                qr_shares(Path::new(path), false)
+            } else {
+                file_shares(path)
             };
-            let text = match pattern {
-                Some(line) => line,
-                None if path == "-" => read_input_text(path, "The text input", SHARE_SET_LIMIT)?,
-                None => read_input_path(Path::new(path), SHARE_FILE, SHARE_SET_LIMIT, false)?,
+            let text = match read {
+                Ok(text) => text,
+                Err(Stop::Refused(refusal)) if holds_none_whole(refusal.code()) => {
+                    left_out.push((path, refusal));
+                    continue;
+                }
+                Err(stop) => return Err(stop),
             };
-            let legends = super::stitch::shares_of_legends(text.as_str())?;
-            let text = legends.unwrap_or(text);
-            let parts = shares.input.shares_of_text(&text, "The file holds")?;
+            let what = if image {
+                "The QR code holds"
+            } else {
+                "The file holds"
+            };
+            let parts = shares.input.shares_of_text(&text, what)?;
             shares.input.add(&parts)?;
         }
-        for path in values(parsed, "share-qr") {
-            let text = read_qr_path(Path::new(path), false)?;
-            let legend = super::stitch::shares_of_legends(text.as_str())?;
-            shares
-                .input
-                .add(&[legend.as_ref().unwrap_or(&text).as_str()])?;
-        }
         if shares.input.list().is_empty() {
-            return Err(damaged
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| ShareSourceError::NoShare.into()));
+            return Err(match left_out.into_iter().next() {
+                Some((_, refusal)) => Stop::Refused(refusal),
+                None => ShareSourceError::NoShare.into(),
+            });
         }
-        for left_out in damaged {
-            crate::terminal::lasting_warning(&left_out.message());
+        for (path, refusal) in left_out {
+            let path = crate::output::shown_path(path);
+            crate::terminal::lasting_warning(&format!("{path} is left out. {refusal}"));
         }
         Ok(shares)
     }
@@ -382,7 +419,7 @@ impl TypedShares {
                 None,
                 |answer: &str| -> Result<Vec<String>, String> {
                     let text =
-                        read_qr_path(&dropped_path(answer), true).map_err(|stop| stop.message())?;
+                        qr_shares(&dropped_path(answer), true).map_err(|stop| stop.message())?;
                     shares_in(input, text.as_str(), true)
                 },
             )?;

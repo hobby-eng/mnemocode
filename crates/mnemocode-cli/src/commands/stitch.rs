@@ -497,8 +497,8 @@ fn show_result(
     notice(&format!("{row} {reader}{dates}."), NoticeKind::Info);
 }
 
-/// The legend `lines` as a text file, one to a line.
-fn line_text(lines: &[SecretText]) -> Result<SecretText, Stop> {
+/// The legend `lines`, or shares, as one text, one to a line.
+pub(crate) fn line_text(lines: &[SecretText]) -> Result<SecretText, Stop> {
     let length: usize = lines.iter().map(|line| line.as_str().len() + 1).sum();
     Ok(SecretText::build("SeedStitch legends", length, |filler| {
         for line in lines {

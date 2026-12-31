@@ -13,7 +13,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::{PHRASE, assert_refused, folder, names, read, run, saved};
+use common::{PHRASE, SHARES, assert_refused, folder, names, read, run, saved};
 use mnemocode::self_check::vectors::PUBLIC_MNEMONIC;
 
 /// The public phrase split 2 of 3 without Seedshift, with `more` options.
@@ -118,11 +118,11 @@ fn shares_from_files_of_different_folders_are_restored_together() {
 
 /// A folder that holds one whole share and one with a card lost gives its whole share, which counts
 /// with another folder's; the damaged one is told. The damaged one named itself is refused
-/// (AUD-028-FUN005).
+/// alone (AUD-028-FUN005).
 #[test]
 fn a_whole_share_beside_a_damaged_one_counts_with_another_folder() {
     let folder = folder("shares-damaged");
-    let [first, second, _] = split_on_cards(&folder);
+    let [first, second, third] = split_on_cards(&folder);
     fs::rename(folder.join(second), folder.join("other")).unwrap();
     fs::remove_file(folder.join(&first).join("03.pdf")).unwrap();
     let apart = [
@@ -144,7 +144,84 @@ fn a_whole_share_beside_a_damaged_one_counts_with_another_folder() {
     );
     let card = format!("{first}/01.pdf");
     let damaged = ["sskr-combine", "--share-file", &card];
-    assert_refused(&folder, &damaged, "is missing");
+    let why = "This file holds no share that can be read whole: card 03 is missing.";
+    assert_refused(&folder, &damaged, why);
+    // Beside enough whole ones it is left out (AUD-029-FUN002).
+    let third = format!("{third}/01.pdf");
+    let (card, third) = (card.as_str(), third.as_str());
+    for files in [[card, "other", third], ["other", third, card]] {
+        let said = restored(&folder, &files);
+        assert!(said.contains(&format!("is left out. {why}")), "{said}");
+    }
+}
+
+/// So is a file too damaged to say what it held: an image without a readable code, given either way,
+/// a pattern's PDF that lost its legend and an empty folder are named and left out beside enough
+/// whole shares, wherever they stand. Alone each gives its own refusal (AUD-029-FUN002).
+#[test]
+fn a_file_too_damaged_to_read_is_left_out_beside_enough_whole_shares() {
+    let folder = folder("shares-unreadable");
+    split(&folder, &["--qr-dir", "images"]);
+    for (share, place) in [(1, "first"), (3, "third")] {
+        fs::create_dir(folder.join(place)).unwrap();
+        let image = folder.join(format!("images/share-{share}-qr.png"));
+        fs::rename(image, folder.join(place).join("share.png")).unwrap();
+    }
+    fs::create_dir(folder.join("empty")).unwrap();
+    fs::write(folder.join("pattern.pdf"), b"%PDF-1.7\n%%EOF\n").unwrap();
+    // The dark half of a code is lost, as under a stain.
+    let blank = side_by_side(&white(40), &white(40));
+    fs::write(folder.join("stained.png"), blank).unwrap();
+    let cases = [
+        (
+            "--share-file",
+            "stained.png",
+            "This picture holds no backup or share",
+        ),
+        ("--share-qr", "stained.png", "No readable QR code was found"),
+        ("--share-file", "pattern.pdf", "This PDF keeps no legend"),
+        (
+            "--share-file",
+            "empty",
+            "This folder holds no backup or share",
+        ),
+    ];
+    let whole = ["--share-file", "first", "--share-file", "third"];
+    for (option, file, refusal) in cases {
+        let damaged = [option, file];
+        for given in [
+            [&damaged[..], &whole].concat(),
+            [&whole[..], &damaged].concat(),
+        ] {
+            for command in ["sskr-combine", "sskr-export"] {
+                let output = run(&folder, &[&[command][..], &given].concat());
+                let said = String::from_utf8_lossy(&output.stderr);
+                assert!(output.status.success(), "{file}: {said}");
+                assert_eq!(said.matches("is left out.").count(), 1, "{file}: {said}");
+                assert!(said.contains(refusal), "{file}: {said}");
+            }
+        }
+        assert_refused(
+            &folder,
+            &[&["sskr-combine"][..], &damaged].concat(),
+            refusal,
+        );
+    }
+    // A file that is not there is a mistake in the command, not a damaged share.
+    let absent = over("sskr-combine", &["first", "third", "absent.png"], &[]);
+    assert_refused(&folder, &absent, "The file could not be read.");
+}
+
+/// A white image of `side` pixels a side.
+fn white(side: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, side, side);
+    encoder.set_color(png::ColorType::Grayscale);
+    let mut writer = encoder.write_header().unwrap();
+    let samples = usize::try_from(side * side).unwrap();
+    writer.write_image_data(&vec![255; samples]).unwrap();
+    writer.finish().unwrap();
+    png
 }
 
 /// One card names its whole share: two shares named by one card each are two shares, for every
@@ -242,8 +319,9 @@ fn side_by_side(left: &[u8], right: &[u8]) -> Vec<u8> {
     png
 }
 
-/// A picture that shows two QR codes gives both shares; as the QR code of one backup it is refused,
-/// for it does not say which is meant. The same code shown twice is one (AUD-029-UI006).
+/// A picture that shows two QR codes gives both shares, by either option, one of a link beside them
+/// left out; as the QR code of one backup it is refused, for it does not say which is meant. The same
+/// code shown twice is one (AUD-029-UI006, AUD-029-FUN010).
 #[test]
 fn a_picture_of_two_qr_codes_gives_both_shares_and_is_no_single_backup() {
     let folder = folder("shares-one-picture");
@@ -255,6 +333,15 @@ fn a_picture_of_two_qr_codes_gives_both_shares_and_is_no_single_backup() {
     let twice = side_by_side(&codes[0], &codes[0]);
     fs::write(folder.join("alone/twice.png"), twice).unwrap();
     restored(&folder, &["both.png"]);
+    let link = mnemocode::qr::png("https://example.org/").unwrap();
+    let three = side_by_side(&side_by_side(&codes[0], &link), &codes[1]);
+    fs::write(folder.join("three.png"), three).unwrap();
+    for image in ["both.png", "three.png"] {
+        let output = run(&folder, &["sskr-combine", "--share-qr", image]);
+        let phrase = String::from_utf8_lossy(&output.stdout);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(phrase.contains(PUBLIC_MNEMONIC), "{image}: {said}");
+    }
     assert_refused(
         &folder,
         &["decode", "--qr-file", "both.png"],
@@ -266,6 +353,23 @@ fn a_picture_of_two_qr_codes_gives_both_shares_and_is_no_single_backup() {
         &twice,
         "One share is not enough: this set needs 2.",
     );
+    // The code of a backup beside one of a link: of the two only one is a backup.
+    let codes = [
+        "--mode",
+        "direct",
+        "--format",
+        "unicode",
+        "--qr",
+        "backup.png",
+    ];
+    let encode = [&["encode", "--mnemonic-file", PHRASE][..], &codes].concat();
+    saved(&folder, &encode);
+    let backup = side_by_side(&link, &read(&folder, "backup.png"));
+    fs::write(folder.join("alone/linked.png"), backup).unwrap();
+    let output = run(&folder, &["decode", "--input-file", "alone/linked.png"]);
+    let phrase = String::from_utf8_lossy(&output.stdout);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(phrase.contains(PUBLIC_MNEMONIC), "{said}");
 }
 
 /// Shares do not tell whether their phrase was masked: restored without --mode, the phrase is called
@@ -327,6 +431,35 @@ fn shares_restored_without_a_mode_are_not_called_the_original_phrase() {
             &folder,
             &last,
             "This backup gives one seed phrase and takes no last word.",
+        );
+    }
+}
+
+/// A file that is not there is a mistake in its name, not a damaged share: it is refused also beside
+/// enough whole shares.
+#[test]
+fn a_file_that_is_not_there_is_refused_beside_enough_whole_shares() {
+    let folder = folder("shares-absent");
+    for args in [
+        &[
+            "sskr-combine",
+            "--share-file",
+            SHARES,
+            "--share-file",
+            "no.txt",
+        ][..],
+        &[
+            "sskr-combine",
+            "--share-file",
+            SHARES,
+            "--share-qr",
+            "no.png",
+        ],
+    ] {
+        assert_refused(
+            &folder,
+            args,
+            "could not be read. Check that the file exists",
         );
     }
 }

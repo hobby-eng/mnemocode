@@ -62,8 +62,13 @@ impl Wanted {
     }
 }
 
-/// The code of [`CardsError::NoWholeShare`], which a reader of several files passes over.
-pub(crate) const NO_WHOLE_SHARE: &str = "cli.card-files.no-whole-share";
+/// The codes of files that hold no whole share, a picture too damaged to read among them: a reader
+/// of several files leaves such a file out, named, and counts the shares of the others.
+pub(crate) const NOTHING_WHOLE: [&str; 3] =
+    [NO_WHOLE_SHARE, PICTURE_HOLDS_NOTHING, FOLDER_HOLDS_NOTHING];
+const NO_WHOLE_SHARE: &str = "cli.card-files.no-whole-share";
+const PICTURE_HOLDS_NOTHING: &str = "cli.card-files.picture-holds-nothing";
+const FOLDER_HOLDS_NOTHING: &str = "cli.card-files.folder-holds-nothing";
 
 /// Why the files give nothing to read.
 #[derive(Debug)]
@@ -72,8 +77,8 @@ pub(crate) enum CardsError {
     File(Box<InputError>),
     /// The one backup or set they hold is not complete, as said.
     Incomplete(String),
-    /// They hold shares, and none of them whole: the file or folder, and why.
-    NoWholeShare(String, String),
+    /// They hold shares, and none of them whole: "file" or "folder", and why.
+    NoWholeShare(&'static str, String),
     /// They hold several complete backups or sets, listed.
     Several(String),
     /// They hold nothing of the kind asked for, named.
@@ -92,8 +97,11 @@ impl std::fmt::Display for CardsError {
         match self {
             Self::File(error) => error.fmt(f),
             Self::Incomplete(what) => write!(f, "The backup is not complete: {what}."),
-            Self::NoWholeShare(place, why) => {
-                write!(f, "{place} holds no share that can be read whole: {why}.")
+            Self::NoWholeShare(what, why) => {
+                write!(
+                    f,
+                    "This {what} holds no share that can be read whole: {why}."
+                )
             }
             Self::Several(listed) => write!(
                 f,
@@ -128,8 +136,8 @@ impl Refusal for CardsError {
             Self::NoWholeShare(..) => NO_WHOLE_SHARE,
             Self::Several(_) => "cli.card-files.several",
             Self::NoneOfKind(_) => "cli.card-files.none-of-kind",
-            Self::PictureHoldsNothing => "cli.card-files.picture-holds-nothing",
-            Self::FolderHoldsNothing => "cli.card-files.folder-holds-nothing",
+            Self::PictureHoldsNothing => PICTURE_HOLDS_NOTHING,
+            Self::FolderHoldsNothing => FOLDER_HOLDS_NOTHING,
             Self::HoldsNoShare(_) => "cli.card-files.holds-no-share",
         }
     }
@@ -447,8 +455,8 @@ pub(crate) fn card_codes(
 }
 
 /// The set of the one share that the file at `path` holds, `only`, with the shares found beside it;
-/// none where they add nothing. Refused where the share named is damaged and they are too few
-/// without it.
+/// none where they add nothing. A damaged share named is told as one of a folder is, and the
+/// restore counts the whole ones over every file given (AUD-029-FUN002).
 fn set_beside(path: &Path, only: &Item) -> Result<Option<Item>, Ended> {
     let (Some(parent), Some(set), true) = (path.parent(), &only.set, only.trouble.is_some()) else {
         return Ok(None);
@@ -473,17 +481,9 @@ fn set_beside(path: &Path, only: &Item) -> Result<Option<Item>, Ended> {
             return Ok(None);
         }
     };
-    let more = beside
+    Ok(beside
         .into_iter()
-        .find(|item| item.set.as_ref() == Some(set) && (is_read(item) || !only.short));
-    if let Some(more) = &more
-        && let Some(trouble) = &more.trouble
-        // One that its other cards beside make whole is taken.
-        && only.damaged.iter().any(|share| more.damaged.contains(share))
-    {
-        return Err(CardsError::Incomplete(trouble.clone()).into());
-    }
-    Ok(more)
+        .find(|item| item.set.as_ref() == Some(set) && (is_read(item) || !only.short)))
 }
 
 /// [`card_codes`], its refusals kept apart from the person leaving the choice.
@@ -566,8 +566,8 @@ fn read(
                 .iter()
                 .all(|item| item.is_shares() && item.shares().is_empty());
             Err(Ended::Refused(if none_whole {
-                let place = crate::output::shown_path(&path.to_string_lossy());
-                CardsError::NoWholeShare(place, why)
+                let folder = local_folder(path).is_some();
+                CardsError::NoWholeShare(if folder { "folder" } else { "file" }, why)
             } else {
                 CardsError::Incomplete(why)
             }))
