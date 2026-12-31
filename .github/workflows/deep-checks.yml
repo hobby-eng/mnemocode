@@ -1,0 +1,152 @@
+name: Deep checks 5
+
+# Temporary: the deep checks of the fixes, on the tree of the commit below this one.
+on:
+  push:
+    branches: ["draft-aud028-deep5"]
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY: nightly-2026-12-19
+
+jobs:
+  asan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup toolchain install $NIGHTLY --profile minimal --component rust-src
+      - name: AddressSanitizer on the libraries
+        run: |
+          RUSTFLAGS=-Zsanitizer=address RUSTDOCFLAGS=-Zsanitizer=address cargo +$NIGHTLY test --locked --no-fail-fast \
+            -Zbuild-std --target x86_64-unknown-linux-gnu \
+            -p mnemocode -p mnemocode-cards -p mnemocode-embroidery -p mnemocode-wasm
+      - name: AddressSanitizer on the command line's unit tests
+        if: always()
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          RUSTFLAGS=-Zsanitizer=address cargo +$NIGHTLY test --locked --no-fail-fast \
+            -Zbuild-std --target x86_64-unknown-linux-gnu -p mnemocode-cli --lib
+
+  mutants-lib:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [14, 15]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup show
+          cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Mutation tests of the library's recovery
+        run: |
+          S=crates/mnemocode/src
+          set +e
+          # A mutant that asks for all of the memory ends itself, not the runner.
+          ulimit -v 12000000
+          cargo mutants --in-place -p mnemocode --shard ${{ matrix.shard }}/20 --timeout-multiplier 3 --no-shuffle \
+            -f $S/sskr/joint/solve.rs -f $S/secret.rs -f $S/secret/storage.rs -f $S/bip39/phrase.rs \
+            -f $S/dates.rs -f $S/modes.rs -f $S/modes/seedshift.rs -f $S/repair.rs \
+            -f $S/recovery/places.rs -f $S/recovery/marked_search.rs -f $S/recovery/marked_search/way.rs \
+            -f $S/recovery/word_search.rs -f $S/recovery/date_search.rs -f $S/recovery/backup_check.rs \
+            -f $S/sskr/restore.rs -f $S/sskr/set.rs -f $S/backup.rs -f $S/backup/record.rs \
+            -f $S/candidates/format.rs -f $S/candidates/age.rs
+          code=$?
+          cat mutants.out/missed.txt mutants.out/timeout.txt
+          test $code -eq 0 -o $code -eq 2 -o $code -eq 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-lib-${{ matrix.shard }}
+          path: mutants.out/*.txt
+
+  mutants-changed:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: mnemocode, shard: 0, of: 3 }
+          - { package: mnemocode, shard: 1, of: 3 }
+          - { package: mnemocode, shard: 2, of: 3 }
+          - { package: mnemocode-cards, shard: 0, of: 1 }
+          - { package: mnemocode-embroidery, shard: 0, of: 1 }
+          - { package: mnemocode-cli, shard: 0, of: 4 }
+          - { package: mnemocode-cli, shard: 1, of: 4 }
+          - { package: mnemocode-cli, shard: 2, of: 4 }
+          - { package: mnemocode-cli, shard: 3, of: 4 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install
+        run: |
+          rustup show
+          cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Mutation tests of the lines changed since the reviewed commit
+        run: |
+          git diff c73ece04dfb1e615519ca635f870ea2327436116 HEAD -- ':(glob)crates/*/src/**' > changed.diff
+          grep -c '^@@' changed.diff
+          set +e
+          ulimit -v 12000000
+          cargo mutants --in-place -p ${{ matrix.package }} --in-diff changed.diff \
+            --shard ${{ matrix.shard }}/${{ matrix.of }} --timeout-multiplier 3 --no-shuffle
+          code=$?
+          echo "caught $(wc -l < mutants.out/caught.txt)"; cat mutants.out/missed.txt mutants.out/timeout.txt
+          test $code -eq 0 -o $code -eq 2 -o $code -eq 3
+
+  reach:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [picture]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup toolchain install $NIGHTLY --profile minimal --component llvm-tools
+          cargo +$NIGHTLY install cargo-fuzz --locked --version 0.13.2
+      - name: Fuzz for 30 minutes, then see what the corpus reaches
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          T=x86_64-unknown-linux-gnu
+          cargo +$NIGHTLY fetch --locked --manifest-path fuzz/Cargo.toml
+          cargo +$NIGHTLY fuzz run --fuzz-dir fuzz --target $T "$TARGET" -- -max_total_time=1800 > fuzz.log 2>&1 || { grep -av "^#" fuzz.log | tail -120; ls -la fuzz/artifacts/$TARGET; base64 -w0 fuzz/artifacts/$TARGET/* | head -c 60000; exit 1; }
+          tail -5 fuzz.log
+          cargo +$NIGHTLY fuzz coverage --fuzz-dir fuzz --target $T "$TARGET" > /dev/null 2>&1
+          bin=$(find . -path '*coverage*' -type f -name "$TARGET" -perm -u+x | head -1)
+          cov=$(find "$(rustc +$NIGHTLY --print sysroot)" -name llvm-cov | head -1)
+          "$cov" report "$bin" -instr-profile=fuzz/coverage/"$TARGET"/coverage.profdata \
+            --ignore-filename-regex='(registry|rustc|git/checkouts|vendor)' > reach.txt
+          grep -E 'mnemocode|fuzz_targets' reach.txt > own.txt; head -150 own.txt
+          "$cov" report "$bin" -instr-profile=fuzz/coverage/"$TARGET"/coverage.profdata --show-functions \
+            --ignore-filename-regex='(registry|rustc|git/checkouts|vendor)' $(find crates -name '*.rs' -path '*src*') > functions.txt || true
+          git diff --exit-code -- fuzz/Cargo.lock
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reach-${{ matrix.target }}
+          path: |
+            reach.txt
+            functions.txt
+            fuzz/artifacts/
