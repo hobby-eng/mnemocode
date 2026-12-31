@@ -1,0 +1,73 @@
+name: Deep checks 3
+
+# Temporary: what the first deep checks left open, on the tree of the commit below this one.
+on:
+  push:
+    branches: ["draft-aud028-deep3"]
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY: nightly-2026-12-19
+
+jobs:
+  miri:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup toolchain install $NIGHTLY --profile minimal --component miri,rust-src
+          cargo install cargo-nextest --locked
+      - name: Miri, with what each test ran into
+        env:
+          MIRIFLAGS: -Zmiri-tree-borrows -Zmiri-disable-isolation
+        run: |
+          cargo +$NIGHTLY miri setup
+          printf '[profile.default]\nfail-fast = false\nslow-timeout = { period = "300s", terminate-after = 2 }\nfailure-output = "immediate"\n' > nextest-deep.toml
+          set +e
+          cargo +$NIGHTLY miri nextest run --config-file nextest-deep.toml \
+            -p mnemocode -p mnemocode-embroidery --lib > miri.log 2>&1
+          grep -aE '^ +(PASS|FAIL|TIMEOUT|SIG)' miri.log | awk '{print $1}' | sort | uniq -c
+          grep -a 'Summary' miri.log
+          echo "--- reasons"
+          grep -aE 'error: ' miri.log | sed 's/^ *//' | sort | uniq -c | sort -rn | head -40
+          echo "--- passed"
+          grep -aE '^ +PASS' miri.log | awk '{print $NF}' | sort
+          echo "--- not passed"
+          grep -aE '^ +(FAIL|TIMEOUT|SIG)' miri.log | awk '{print $1, $NF}' | sort -u
+          echo "--- one of each kind"
+          grep -a -m1 -A25 'unsupported operation' miri.log
+          ! grep -aq 'Undefined Behavior' miri.log
+
+  mutants-lib:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup show
+          cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Mutation tests of the library's recovery, the part whose runner ended
+        run: |
+          S=crates/mnemocode/src
+          set +e
+          # A mutant that asks for all of the memory ends itself, not the runner.
+          ulimit -v 12000000
+          cargo mutants --in-place -p mnemocode --shard 8/10 --timeout-multiplier 3 --no-shuffle \
+            -f $S/sskr/joint/solve.rs -f $S/secret.rs -f $S/secret/storage.rs -f $S/bip39/phrase.rs \
+            -f $S/dates.rs -f $S/modes.rs -f $S/modes/seedshift.rs -f $S/repair.rs \
+            -f $S/recovery/places.rs -f $S/recovery/marked_search.rs -f $S/recovery/marked_search/way.rs \
+            -f $S/recovery/word_search.rs -f $S/recovery/date_search.rs -f $S/recovery/backup_check.rs \
+            -f $S/sskr/restore.rs -f $S/sskr/set.rs -f $S/backup.rs -f $S/backup/record.rs \
+            -f $S/candidates/format.rs -f $S/candidates/age.rs
+          code=$?
+          cat mutants.out/missed.txt mutants.out/timeout.txt
+          test $code -eq 0 -o $code -eq 2 -o $code -eq 3
