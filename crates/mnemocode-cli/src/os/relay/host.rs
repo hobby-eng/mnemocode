@@ -676,8 +676,70 @@ mod tests {
         assert!(!may_fill(true, &made.join("..").join("elsewhere.txt")));
         assert!(!may_fill(true, Path::new("outputs/codes.txt")));
         assert!(!may_fill(true, &elsewhere));
+        // The folder of a task: made anywhere before the isolation, by a plain name; after it only
+        // given back where it was made.
+        let task = "design-files";
+        assert!(may_make_task(false, &root, task));
+        assert!(!may_make_task(false, &root, "../design-files"));
+        assert!(!may_make_task(true, &root, task));
+        prepared::task_folder(&root, task).unwrap();
+        assert!(may_make_task(true, &root, task));
+        assert!(!may_make_task(true, &root, "../design-files"));
+        assert!(!may_make_task(true, &made, task));
         // The record of what was made is the process's: other tests read it too, so it stays.
         let _gone = std::fs::remove_dir_all(&root);
+    }
+
+    /// The folder of an export and those a worker makes in it are filled by their number, with files
+    /// of the kinds the program writes; another number and another kind are refused.
+    #[test]
+    fn a_worker_fills_only_the_folders_it_was_given() {
+        let target =
+            std::env::temp_dir().join(format!("mnemocode-relay-fills-{}", std::process::id()));
+        let _gone = std::fs::remove_dir_all(&target);
+        let denied = |result: Result<(), FileError>| {
+            matches!(result, Err(FileError::System(error))
+                if error.kind() == io::ErrorKind::PermissionDenied)
+        };
+        files::publish_new_folder(&target, "taken", |folder| {
+            let mut folders = vec![folder.again()];
+            file_in(&folders, 0, "codes.txt", b"public")?;
+            assert!(denied(file_in(&folders, 0, "update.cmd", b"public")));
+            assert!(denied(file_in(&folders, 1, "codes.txt", b"public")));
+            assert_eq!(folder_in(&mut folders, 0, "share-1")?, 1);
+            assert_eq!(folder_in(&mut folders, 1, "cards")?, 2);
+            file_in(&folders, 2, "card.png", b"public")?;
+            assert!(denied(folder_in(&mut folders, 3, "more").map(drop)));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(target.join("codes.txt")).unwrap(), b"public");
+        assert!(
+            target
+                .join("share-1")
+                .join("cards")
+                .join("card.png")
+                .is_file()
+        );
+        assert!(!target.join("update.cmd").exists() && !target.join("more").exists());
+        std::fs::remove_dir_all(&target).unwrap();
+    }
+
+    /// A worker that the system refused to start is told apart from one that did not start clean,
+    /// with what helps against the refusal alone.
+    #[test]
+    fn a_worker_that_did_not_start_says_what_helps() {
+        let refused = not_started(&WorkerError::Start(refused()));
+        assert!(refused.starts_with("MnemoCode stops before any secret:"));
+        assert!(refused.ends_with(&denied_start()));
+        assert!(denied_start().contains(if cfg!(windows) {
+            "icacls"
+        } else {
+            "ptrace_scope"
+        }));
+        let missing = not_started(&WorkerError::Start(io::ErrorKind::NotFound.into()));
+        assert!(!missing.contains(&denied_start()));
+        assert!(not_started(&WorkerError::Unclean).ends_with("it did not start clean."));
     }
 
     #[cfg(windows)]

@@ -687,6 +687,156 @@ mod tests {
         assert_eq!(read.code(), failure.code());
     }
 
+    /// Every value of `kind` reads back as itself, told from the others by its bytes and by what it
+    /// shows; a tag past the last is malformed.
+    fn told_apart<T: Wire + std::fmt::Debug>(values: &[T], last: u8) {
+        let mut sent = Vec::new();
+        for value in values {
+            let bytes = Out::default().put(value).0;
+            let read = again(value);
+            assert_eq!(Out::default().put(&read).0, bytes, "{value:?}");
+            assert_eq!(format!("{read:?}"), format!("{value:?}"));
+            assert!(!sent.contains(&bytes), "{value:?}");
+            sent.push(bytes);
+        }
+        // Zeros enough for any value that such a tag could name.
+        let mut past = vec![0; 64];
+        past[0] = last + 1;
+        assert!(In::new(&past).get::<T>().is_err());
+    }
+
+    #[test]
+    fn every_kind_of_failure_reads_back_as_itself() {
+        let place = PathBuf::from("a folder/é");
+        let failures = [
+            FileError::Unreadable("The dates file"),
+            FileError::Changed("The dates file"),
+            FileError::NotRegular("The dates file"),
+            FileError::NotAFile("The dates file"),
+            FileError::TooLarge(InputTooLarge::new("The dates file", 64)),
+            FileError::Taken("Something is there.".to_owned()),
+            FileError::BlankPath,
+            FileError::System(io::Error::from_raw_os_error(2)),
+            FileError::LeftStagingCopy {
+                saved: place.clone(),
+                staging: PathBuf::from("staged"),
+            },
+            FileError::FailedSaveLeftCopy {
+                staging: place.clone(),
+                cause: Box::new(FileError::BlankPath),
+            },
+            FileError::FailedSaveLeftReservation {
+                reservation: place.clone(),
+                cause: Box::new(FileError::ReservationGone),
+            },
+            FileError::ReservationGone,
+            FileError::NotIsolated,
+            FileError::TooManyMade,
+            FileError::Replaced(place),
+        ];
+        told_apart(&failures, 15);
+        for failure in &failures {
+            let read = again(failure);
+            assert_eq!(read.to_string(), failure.to_string());
+            assert_eq!(read.code(), failure.code());
+        }
+        // A step's refusal comes back by its code and message.
+        let step = FileError::Step(Box::new(FileError::NotIsolated));
+        let read = again(&step);
+        assert_eq!(read.to_string(), step.to_string());
+        assert_eq!(read.code(), step.code());
+        // Failures under failures are read to a depth, which a worker cannot pass.
+        let mut nested = FileError::BlankPath;
+        for depth in 0..=MOST_CAUSES {
+            let bytes = Out::default().put(&nested).0;
+            assert!(In::new(&bytes).get::<FileError>().is_ok(), "{depth}");
+            nested = FileError::FailedSaveLeftCopy {
+                staging: PathBuf::new(),
+                cause: Box::new(nested),
+            };
+        }
+        let bytes = Out::default().put(&nested).0;
+        assert!(In::new(&bytes).get::<FileError>().is_err());
+    }
+
+    #[test]
+    fn every_look_and_every_thing_left_reads_back_as_itself() {
+        let looks = [
+            FileLook::Nothing,
+            FileLook::Folder,
+            FileLook::NoFile,
+            FileLook::File {
+                bytes: 5,
+                readable: true,
+            },
+        ];
+        told_apart(&looks, 3);
+        let place = || PathBuf::from("made/for the save");
+        let left = [
+            Left::EmptyFile(place()),
+            Left::EmptyFolder(place()),
+            Left::PartlyFilled(place()),
+            Left::Unchecked(place()),
+            Left::UncheckedFile(place()),
+        ];
+        told_apart(&left, 4);
+        told_apart(&[Entry::None, Entry::Folder, Entry::Other], 2);
+        told_apart(&[Stream::Input, Stream::Output, Stream::Error], 2);
+        let signals = [
+            Signal::Interrupt,
+            Signal::Quit,
+            Signal::Terminate,
+            Signal::Hangup,
+        ];
+        told_apart(&signals, 4);
+        assert!(In::new(&[2]).get::<bool>().is_err());
+    }
+
+    #[test]
+    fn the_environment_and_the_protection_read_back_field_by_field() {
+        // One flag set at a time, so that no two can change places unseen.
+        for set in 0..5 {
+            let environment = Environment {
+                no_color: set == 0,
+                force_color: set == 1,
+                clicolor_off: set == 2,
+                dumb_terminal: set == 3,
+                home: Some(PathBuf::from("home")),
+                onedrive: vec![PathBuf::from("one"), PathBuf::from("two")],
+                current: Some(PathBuf::from("current")),
+                for_menu: set == 4,
+            };
+            let read = again(&environment);
+            assert_eq!(format!("{read:?}"), format!("{environment:?}"));
+        }
+        for answers_name_folders in [false, true] {
+            let needs = Needs {
+                folders: vec![PathBuf::from("one"), PathBuf::from("two")],
+                answers_name_folders,
+            };
+            assert_eq!(format!("{:?}", again(&needs)), format!("{needs:?}"));
+        }
+        let view = View {
+            refused: Some("refused".to_owned()),
+            summary: "summary".to_owned(),
+            report: "report".to_owned(),
+            start_report: "at the start".to_owned(),
+            isolation_report: "isolated".to_owned(),
+            entered: true,
+        };
+        assert_eq!(format!("{:?}", again(&view)), format!("{view:?}"));
+    }
+
+    #[test]
+    fn a_secret_reads_back_whole_with_its_label_at_any_size() {
+        for size in [0, 5, LARGE_BYTES, LARGE_BYTES + 1] {
+            let bytes: Vec<u8> = (0..=u8::MAX).cycle().take(size).collect();
+            let read = again(&SecretBytes::copy_of("a public file", &bytes));
+            assert_eq!(read.label(), "a public file");
+            assert!(*read == *bytes, "{size}");
+        }
+    }
+
     #[test]
     fn labels_sent_without_end_are_not_kept_without_end() {
         // Other tests fill the same table meanwhile: a label reads as itself or as the other one.

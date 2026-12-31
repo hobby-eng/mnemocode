@@ -144,7 +144,7 @@ impl HeirRoute for MenuWords {
     }
 
     fn date_digit_help(&self) -> Option<String> {
-        Some("If a digit of a date is unclear, menu entry 6 tries every possibility.".to_owned())
+        Some("If a digit of a date is unclear, type ? for it: every digit is tried.".to_owned())
     }
 }
 
@@ -282,7 +282,7 @@ fn a_sheet_leads_through_the_route_of_any_program() {
     assert_eq!(text.basics, own.basics);
     // Without a search for a date digit, the advice offers none.
     assert!(!text.trouble.contains("digit"));
-    assert!(own.trouble.contains("menu entry 6 tries every possibility"));
+    assert!(own.trouble.contains("type ? for it: every digit is tried"));
 }
 
 /// Expects the route `tool` to make no sheet: it prints an address too many.
@@ -456,8 +456,12 @@ fn the_words_of_a_host_with_a_character_outside_the_font_are_refused() {
 fn a_word_of_a_host_wider_than_the_page_is_refused() {
     // A subtitle without a space, which no line break can split, would run off the page
     // (AUD-039-UI001).
+    const WIDE: &str = match str::from_utf8(&[b'W'; 100]) {
+        Ok(wide) => wide,
+        Err(_) => panic!("letters"),
+    };
     let wide = WalletTool {
-        subtitle: "W".repeat(100).leak(),
+        subtitle: WIDE,
         ..WalletTool::new()
     };
     let text = heir_sheet_text(&wide, &direct(shares(ShareFormat::Words, 2, 3))).expect("words");
