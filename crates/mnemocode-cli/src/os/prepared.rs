@@ -596,6 +596,11 @@ mod tests {
                 .made_within(0, 0, &[], || SAVES.make_folders(&b))
                 .unwrap();
             assert_eq!(above.made, 2);
+            // The last one that the bound leaves room for is made.
+            above
+                .made_within(nearly - 1, 0, &[&c], || SAVES.make_folders(&c))
+                .unwrap();
+            assert!(c.exists());
         })
         .unwrap();
     }

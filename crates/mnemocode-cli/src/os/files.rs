@@ -743,6 +743,16 @@ mod tests {
         assert!(read.is_ok_and(|bytes| bytes.as_ref() == b"abc"));
         let refused = read_bounded(&b"abcdefghij"[..], 8, "The file");
         assert!(matches!(refused, Err(FileError::TooLarge(_))));
+        // A file that holds no secret, too: as large as the limit it is read, a byte more not.
+        crate::os::in_temporary_folder("mnemocode-limit-", |folder| {
+            let path = folder.join("picture");
+            publish_new_file(&path, b"abcdefgh").unwrap();
+            let whole = read_public_file(&path, 8, "The picture");
+            assert!(whole.is_ok_and(|bytes| bytes == b"abcdefgh"));
+            let refused = read_public_file(&path, 7, "The picture");
+            assert!(matches!(refused, Err(FileError::TooLarge(_))));
+        })
+        .unwrap();
     }
 
     #[test]

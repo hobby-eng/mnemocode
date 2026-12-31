@@ -603,4 +603,39 @@ mod tests {
             ListError::PassphraseTooLong("passphrase of candidate 2".to_owned())
         );
     }
+
+    /// The largest passphrase is taken and read back, one byte more is refused, and the largest
+    /// list is as long as the format makes it: 11 bytes of header, a passphrase of 256 for all, then
+    /// 32 bytes and a passphrase of 256 for each of 524,288, and 4 of checksum, padded.
+    #[test]
+    fn the_limits_of_a_list_are_held_at_their_edge() {
+        let longest = "x".repeat(MAX_PASSPHRASE_BYTES);
+        let longer = "x".repeat(MAX_PASSPHRASE_BYTES + 1);
+        assert_eq!(check_list_passphrase(&longest), Ok(()));
+        assert_eq!(
+            check_list_passphrase(&longer),
+            Err(ListError::PassphraseTooLong(
+                "BIP39 passphrase that the list stores".to_owned()
+            ))
+        );
+        let entropies = SecretBytes::copy_of("test entropies", &[0; 32]);
+        let list =
+            CandidateList::new(entropies, 16, Some(&longest), &[None, Some(&longest)]).unwrap();
+        let read = CandidateList::decode(&list.encode()).unwrap();
+        for place in [0, 1] {
+            assert_eq!(read.candidate(place).unwrap().1, longest);
+        }
+        assert_eq!(MAX_CANDIDATE_LIST_BYTES, 155_189_248);
+        assert_eq!(
+            CandidateList::decode(&vec![0; MAX_CANDIDATE_LIST_BYTES + 1]).unwrap_err(),
+            ListError::TooLarge
+        );
+        assert_eq!(
+            read.candidate(2).unwrap_err().kind(),
+            RefusalKind::Range,
+            "a place past the end"
+        );
+        let shown = format!("{:?}", read.own);
+        assert!(!shown.contains("256"), "{shown}");
+    }
 }

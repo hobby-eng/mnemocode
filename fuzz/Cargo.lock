@@ -772,8 +772,10 @@ dependencies = [
 name = "mnemocode-fuzz"
 version = "0.0.0"
 dependencies = [
+ "image-webp",
  "libfuzzer-sys",
  "mnemocode",
+ "mnemocode-cards",
  "mnemocode-cli",
  "mnemocode-embroidery",
 ]

@@ -8,8 +8,10 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
+image-webp = "=0.2.5"
 libfuzzer-sys = "=0.4.13"
 mnemocode = { path = "../crates/mnemocode" }
+mnemocode-cards = { path = "../crates/mnemocode-cards" }
 mnemocode-embroidery = { path = "../crates/mnemocode-embroidery", features = ["sskr"] }
 mnemocode-cli = { path = "../crates/mnemocode-cli" }
 

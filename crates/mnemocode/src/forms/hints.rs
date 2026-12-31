@@ -112,7 +112,7 @@ impl WordList {
         if word.len() <= self.longest {
             return Some(word.to_ascii_lowercase());
         }
-        let Some(width) = self.run_together else {
+        let Some(width) = self.run_together.filter(|&width| width > 0) else {
             return Some(String::new());
         };
         let begun = match word.len() % width {
@@ -294,5 +294,10 @@ mod tests {
         );
         assert_eq!(list.hint("ableac"), WordHint::Words(vec!["acid"]));
         assert_eq!(list.hint("ableacid"), WordHint::Nothing);
+        // Words of no length, which a host may name, are words that stand apart.
+        let list = |run_together| {
+            WordList::new(("Word", "Words"), &WORDS, is_ecmascript_space, run_together)
+        };
+        assert_eq!(list(Some(0)).hint("ableac"), list(None).hint("ableac"));
     }
 }

@@ -853,6 +853,21 @@ mod tests {
             ]
         );
         assert_eq!(choices(2, 3).count(), 0);
+        // Every choice of every size, against the subsets counted by their bits.
+        for items in 0..=8_usize {
+            for count in 1..=items {
+                let mut expected: Vec<Vec<usize>> = (0..1_u32 << items)
+                    .filter(|subset| subset.count_ones() as usize == count)
+                    .map(|subset| (0..items).filter(|&item| subset >> item & 1 == 1).collect())
+                    .collect();
+                expected.sort();
+                assert_eq!(
+                    choices(items, count).collect::<Vec<_>>(),
+                    expected,
+                    "{count} of {items}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -922,5 +937,53 @@ mod tests {
             ShareSet::combine(&alone, None).unwrap_err().code(),
             "sskr.share-set.more-shares-needed"
         );
+    }
+
+    /// Two candidates of one phrase become one set: what they filled in differently stays
+    /// unsettled, what either left unchecked stays unchecked, and a digest is said to check it only
+    /// where it checked both.
+    #[test]
+    fn two_candidates_of_one_phrase_leave_unsettled_what_they_fill_differently() {
+        let shares = urs(2, 3);
+        let of = |first: usize, filled: &[(usize, &str)], format, unchecked: &[usize], digest| {
+            let phrase = Phrase::of_entropy(&ENTROPY).unwrap();
+            let mut read: Vec<SetShare> = read_set(&[&shares[first], &shares[1]], true)
+                .unwrap()
+                .into_iter()
+                .map(SetShare::from)
+                .collect();
+            for share in &mut read {
+                share.format = format;
+                share.filled = filled
+                    .iter()
+                    .map(|&(position, value)| FilledElement {
+                        position,
+                        value: SecretText::copy_of("an element", value),
+                    })
+                    .collect();
+            }
+            ShareSet::new(phrase, read, Vec::new(), unchecked, digest)
+        };
+        let places = |set: &ShareSet| -> Vec<(usize, usize)> {
+            set.unsettled
+                .iter()
+                .map(|element| (element.share, element.position))
+                .collect()
+        };
+        let one = [(2, "aa"), (5, "bb"), (7, "cc")];
+        let other = [(2, "aa"), (5, "dd"), (8, "cc")];
+        let ur = ShareFormat::Ur;
+        // The second share is the same in both, however it was filled.
+        let merged = of(0, &one, ur, &[1], true).merged(of(2, &other, ur, &[0, 1], true));
+        assert_eq!(places(&merged), [(1, 5), (1, 7)]);
+        assert_eq!(merged.unchecked, [1, 2]);
+        assert!(merged.digest_checked);
+        // Elements of two forms are never the same.
+        let words = of(2, &one, ShareFormat::Words, &[], false);
+        let merged = of(0, &one, ur, &[], true).merged(words);
+        assert_eq!(places(&merged), [(1, 2), (1, 5), (1, 7)]);
+        assert!(!merged.digest_checked && merged.unchecked.is_empty());
+        let phrase = ExtendedKey::of_phrase(merged.phrase(), "").unwrap();
+        assert_eq!(merged.fingerprint(), phrase.fingerprint().ok());
     }
 }

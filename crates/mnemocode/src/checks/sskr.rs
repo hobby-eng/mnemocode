@@ -15,6 +15,7 @@ use crate::self_check::vectors::{
 };
 use crate::self_check::vectors::{MASKED_DATE, MASKED_ENGLISH, PUBLIC_MNEMONIC};
 use crate::self_check::{CheckFailure, Tier, expect_refused, expect_same};
+use crate::sskr::bytewords::BYTEWORDS;
 use crate::sskr::engine::{Group, combine, split_seeded};
 use crate::sskr::forms::{ShareFormat, read_share};
 use crate::sskr::joint::plan_joint_repair;
@@ -34,6 +35,8 @@ pub(crate) const OFFICIAL_ENTROPY: &str = "7daa851251002874e1a1995f0897e6b1";
 const FIRST_NUMBERS: &str =
     "527 288 1158 1328 5 1544 734 1605 1692 1812 710 1654 2045 598 582 241 365 1779 1467 551 897";
 const FIRST_BYTEWORDS: &str = "tuna next keep gyro gear runs body acid able film nail barn cost aqua epic veto quad fern jump buzz epic slot frog apex taxi grim fern twin leaf";
+/// SHA-256 of the 256 Bytewords joined by line feeds, of a list typed from BCR-2020-012.
+const BYTEWORDS_SHA256: &str = "812727eb20d0b91e63e762deff425bc46d0b1514479a487cca9bbbbcdeaae055";
 /// A set of one group, two of three, from the entropy 000102…0f (vectors/sskr-v1.json,
 /// "bip39-128-2-of-3"), the colors of its first two shares and the phrase of its entropy.
 pub(crate) const SET_SHARES: [&str; 3] = [
@@ -145,6 +148,11 @@ fn pairs<T: Copy>(items: &[T]) -> Vec<[T; 2]> {
 
 /// The forms of a share, a set and its refusals: no engine is used.
 fn transport() -> Result<(), CheckFailure> {
+    expect_same(
+        super::digest(&BYTEWORDS).as_str(),
+        BYTEWORDS_SHA256,
+        "Bytewords list SHA-256",
+    )?;
     let first = share(OFFICIAL_SHARES[0])?;
     expect_same(
         standard_bytewords(first.payload()).as_str(),
