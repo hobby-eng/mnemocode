@@ -636,7 +636,7 @@ What the record says against `given`.
 forms(given: any): string[];
 ```
 
-The forms that fit the codes, by name.
+The forms that fit the codes, by name; of 27 or 30 codes, those of codes that agree with the repair words at their end, which `codes` refuses and `repaired` reads.
 
 ```ts
 markedCandidates(form: any, mode: any): number;

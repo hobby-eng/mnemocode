@@ -215,7 +215,8 @@ impl ReadBackup {
         Ok(self.0.form_conflict(form_of(&given)?))
     }
 
-    /// The forms that fit the codes, by name.
+    /// The forms that fit the codes, by name; of 27 or 30 codes, those of codes that agree with the
+    /// repair words at their end, which `codes` refuses and `repaired` reads.
     pub fn forms(&self, given: JsValue) -> Result<Vec<String>, JsValue> {
         after_secret(|| Ok(names_of(&self.0.forms(form_of(&given)?).map_err(fail)?)))
     }

@@ -250,8 +250,21 @@ fn codes_of_a_long_phrase_with_repair_words_are_told_how_to_be_read() {
         assert_refused(
             &dir,
             &decode_of("wrong.txt"),
-            "If the last 3 or 6 are repair words, add --repair 3 or --repair 6.",
+            "If the last 3 or 6 are repair words, decode corrects the codes by them, with --repair 3 or --repair 6.",
         );
+        // Commands without --repair are told of the command that has it, not of the option as theirs.
+        let mut recover = vec!["recover-date", "--input-file", "wrong.txt"];
+        recover.extend(["--mode", "seedshift", "--dates-file", common::DATES]);
+        recover.extend(["--master-fingerprint", "73c5da0a"]);
+        assert_refused(&dir, &recover, "decode corrects the codes by them");
+        // A mistyped word is named, as among as many words as a phrase has.
+        if form == "english" {
+            codes[0] = first;
+            codes[4] = "abuot";
+            fs::write(dir.join("mistyped.txt"), codes.join(" ")).unwrap();
+            let unknown = "Unknown English BIP39 word at position 5.";
+            assert_refused(&dir, &decode_of("mistyped.txt"), unknown);
+        }
     }
 }
 
@@ -354,4 +367,12 @@ fn a_repair_with_nothing_left_to_check_says_that_no_mode_was_given() {
     let output = run(&dir, &named);
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success() && !said.contains(note), "{said}");
+    // So does one code that the repair words replaced beside one unread: codes masked with Seedshift,
+    // of which a mistyped one happens to agree as codes of the direct mode.
+    let mistyped = "4FB5 758A 54E9 6E20 760B 81C2 7DB8 5FBD 5BE8 66FC 81DF 6C42 74E6 72E0 ?";
+    fs::write(dir.join("damaged.txt"), mistyped).unwrap();
+    let output = run(&dir, &decode);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("the margin of correction is spent"), "{said}");
+    assert!(said.contains(note), "{said}");
 }

@@ -197,11 +197,11 @@ impl fmt::Display for GivenError {
             ),
             Self::Marks(refusal) => write!(
                 f,
-                "{refusal} decode --ask-secrets finds them; a backup with repair words reads with --repair 3 or 6."
+                "{refusal} decode --ask-secrets finds them; those of a backup with repair words decode fills in with --repair 3 or --repair 6."
             ),
             Self::RepairCounted(refusal) => write!(
                 f,
-                "{refusal} If the last 3 or 6 are repair words, add --repair 3 or --repair 6."
+                "{refusal} If the last 3 or 6 are repair words, decode corrects the codes by them, with --repair 3 or --repair 6."
             ),
             Self::RepairWords {
                 given,
@@ -518,10 +518,9 @@ pub(crate) fn backup_from_options(
         }
         .into());
     }
-    // Codes left over to check the repair with have checked the mode too, which it takes in.
-    let checked = reading
-        .repair()
-        .is_some_and(|report| report.read > report.layout.words);
+    // Codes left over to check the repair with have checked the mode too, which it takes in; those
+    // that a correction spent have checked nothing.
+    let checked = reading.repair().is_some_and(|report| report.margin > 0);
     if !seedshift_only && unnamed && !checked {
         keep_context(
             notice_lines(&unnamed_mode_note("codes", mode), NoticeKind::Info),
@@ -557,11 +556,26 @@ fn with_hint(error: ReadingError, text: &str) -> Stop {
         _ => return error.into(),
     };
     let repaired = |repair: &usize| WORD_COUNTS.contains(&count.saturating_sub(*repair));
-    if [3, 6].iter().any(repaired) {
-        GivenError::RepairCounted(error.to_string()).into()
-    } else {
-        error.into()
+    if ![3, 6].iter().any(repaired) {
+        return error.into();
     }
+    // Words of such a count may be right but for one, which their count hides.
+    let error = match unknown_word(text) {
+        Some(unknown) if !matches!(error, ReadingError::Backup(BackupError::CodeCount(..))) => {
+            ReadingError::Backup(BackupError::Form(FormError::Phrase(unknown)))
+        }
+        _ => error,
+    };
+    GivenError::RepairCounted(error.to_string()).into()
+}
+
+/// The refusal of the first word of `text` that is no English BIP39 word; none where all are.
+fn unknown_word(text: &str) -> Option<PhraseError> {
+    let words = Zeroizing::new(english_tokens(text));
+    let place = words
+        .iter()
+        .position(|word| mnemocode::bip39::table::index_of_english(word).is_none())?;
+    Some(PhraseError::UnknownWord(place + 1))
 }
 
 /// The repair words that --repair names: 3 or 6.
