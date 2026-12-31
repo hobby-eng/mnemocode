@@ -159,8 +159,8 @@ pub(crate) fn card_outputs(parsed: &Parsed) -> CardOutputs {
     }
 }
 
-/// The card outputs that the options name, after refusing a folder of separate cards given twice,
-/// and any of `settings`, the card settings of a command, given without a card output.
+/// The card outputs that the options name, after refusing a folder of separate cards given twice and
+/// any of `settings`, the card settings of a command, given without a card output.
 pub(crate) fn check_card_output(parsed: &Parsed, settings: &[&str]) -> Result<CardOutputs, Stop> {
     if parsed.contains_key("cards-dir") && value(parsed, "cards-dir").is_none() {
         return Err(CardOptionError::CardFolderOnce.into());
@@ -272,6 +272,10 @@ pub(crate) fn validate_card_options(parsed: &Parsed, form: Form) -> Result<(), S
     }
     check_qr_image(parsed, settings.card_qr)?;
     card_template(parsed)?;
+    // Separate cards have a size of their own.
+    if outputs.cards {
+        mnemocode_cards::settings::check_separate_card_size(settings.page_size)?;
+    }
     Ok(())
 }
 

@@ -679,14 +679,23 @@ fn check_old_backup(old: &Parsed) -> Result<(), Stop> {
     })
 }
 
-/// The checks of the new backup's options, which read no secret, before its outputs are made: where
+/// The checks of both backups' options, which read no secret, before the new outputs are made: where
 /// the private screen asks for the new backup, it checks them there.
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     if asks_new_backup(parsed) {
         return Ok(());
     }
-    let (_, fresh) = split_options(parsed);
-    prepare_encode(&fresh).map(drop)
+    let (old, fresh) = split_options(parsed);
+    prepare_encode(&fresh)?;
+    check_old_options(parsed, &old)
+}
+
+/// The options of the old backup that say what it is and how its phrase is confirmed; a wallet's
+/// secret files are only looked at.
+fn check_old_options(parsed: &Parsed, old: &Parsed) -> Result<(), Stop> {
+    check_given_wallet(old)?;
+    given_confirmation(parsed, wallet_evidence_given(old))?;
+    check_old_backup(old)
 }
 
 /// Runs the command.
@@ -709,9 +718,7 @@ pub(crate) fn run(parsed: &Parsed, protection: &mut Protection) -> Result<(), St
     // without them it is asked first: the rules on writes stand before the old phrase is read, and
     // every option given is checked before that first question, the secret files only looked at.
     let encode = if asks_new_backup(parsed) {
-        check_given_wallet(&old)?;
-        given_confirmation(parsed, wallet_evidence_given(&old))?;
-        check_old_backup(&old)?;
+        check_old_options(parsed, &old)?;
         assert_terminal()?;
         let prepared = new_backup_asked_until_taken(protection)?;
         clear_private_screen();

@@ -3,12 +3,13 @@ use super::resolved;
 use super::saving::{ResultName, save_output};
 use crate::args::{ArgsError, Parsed, is_on, value};
 use crate::gate::Stop;
-use crate::input::read_input_text;
+use crate::input::{InputError, read_input_text};
 use crate::os;
 use crate::output::shown_path;
 use crate::terminal::saved;
 use mnemocode::qr::{self, QrError};
 use mnemocode::secret::SecretBytes;
+use mnemocode::text::limits::InputTooLarge;
 use mnemocode_cards::details::card_identity;
 use mnemocode_cards::settings::CardProfile;
 
@@ -20,10 +21,15 @@ pub(crate) const OPEN_OPTIONS: [&str; 2] = ["qr-file", "output"];
 
 pub(crate) const OPTIONS: [&str; 4] = ["input-file", "qr-text", "qr", "qr-hidden"];
 
+/// The text that ordinary scanners show of a hidden QR code.
+fn shown_text(parsed: &Parsed) -> &str {
+    value(parsed, "qr-text").unwrap_or(DEFAULT_VISIBLE)
+}
+
 /// A plain QR, or an exact hidden record with the chosen public text.
 pub(crate) fn image(parsed: &Parsed, record: &str) -> Result<SecretBytes, QrError> {
     if is_on(parsed, "qr-hidden") {
-        qr::hidden::png(value(parsed, "qr-text").unwrap_or(DEFAULT_VISIBLE), record)
+        qr::hidden::png(shown_text(parsed), record)
     } else {
         qr::png(record)
     }
@@ -31,21 +37,38 @@ pub(crate) fn image(parsed: &Parsed, record: &str) -> Result<SecretBytes, QrErro
 
 /// The most bytes of a record that qr-hide reads.
 const MOST_RECORD_BYTES: usize = 4096;
+/// The record of qr-hide in its messages.
+const RECORD: &str = "The hidden record";
 
 /// The checks of qr-hide's options before its image is reserved. The record is secret and read
 /// only later; its size, which its file tells, says already where it cannot fit beside the text.
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     let input = required(parsed)?;
+    check_shown_text(parsed)?;
     let Ok(os::FileLook::File { bytes, .. }) = os::look_at_file(&resolved(input)) else {
         return Ok(());
     };
     let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
-    let shown = value(parsed, "qr-text").unwrap_or(DEFAULT_VISIBLE);
     if bytes == 0 {
         return Err(QrError::Empty.into());
     }
-    if bytes <= MOST_RECORD_BYTES && !qr::hidden::fits(shown.len(), bytes) {
+    if bytes > MOST_RECORD_BYTES {
+        return Err(InputError::File(os::FileError::TooLarge(InputTooLarge::new(
+            RECORD,
+            MOST_RECORD_BYTES,
+        )))
+        .into());
+    }
+    if !qr::hidden::fits(shown_text(parsed).len(), bytes) {
         return Err(QrError::TooLarge.into());
+    }
+    Ok(())
+}
+
+/// Refuses an empty --qr-text, which no QR code can show, before any file is made.
+fn check_shown_text(parsed: &Parsed) -> Result<(), Stop> {
+    if shown_text(parsed).is_empty() {
+        return Err(QrError::Empty.into());
     }
     Ok(())
 }
@@ -63,9 +86,8 @@ fn required(parsed: &Parsed) -> Result<&str, Stop> {
 /// Wrap an already protected record or a SeedStitch legend in a separate QR image.
 pub(crate) fn run(parsed: &Parsed) -> Result<(), Stop> {
     let input = required(parsed)?;
-    let record = read_input_text(input, "The hidden record", MOST_RECORD_BYTES)?;
-    let shown = value(parsed, "qr-text").unwrap_or(DEFAULT_VISIBLE);
-    let image = qr::hidden::png(shown, record.as_str())?;
+    let record = read_input_text(input, RECORD, MOST_RECORD_BYTES)?;
+    let image = qr::hidden::png(shown_text(parsed), record.as_str())?;
     let at = save_output(
         &mut parsed.clone(),
         "qr",
@@ -110,25 +132,29 @@ pub(crate) fn open(parsed: &Parsed) -> Result<(), Stop> {
     Ok(())
 }
 
-/// Reject public-text options that would otherwise be silently ignored.
-pub(crate) fn validate(parsed: &Parsed) -> Result<(), Stop> {
+/// The outputs that hold a QR code image of their own.
+const IMAGES: [&str; 2] = ["qr", "qr-dir"];
+/// The outputs that print a QR code on their sheets.
+const SHEETS: [&str; 3] = ["pdf", "images-dir", "cards-dir"];
+
+/// Refuses options of a hidden QR code that would otherwise be ignored in silence; `on_sheets` says
+/// whether the command's sheets print a QR code, as a cross-stitch pattern does not.
+pub(crate) fn validate(parsed: &Parsed, on_sheets: bool) -> Result<(), Stop> {
+    let named = |keys: &[&str]| keys.iter().any(|key| value(parsed, key).is_some());
     if value(parsed, "qr-text").is_some() && !is_on(parsed, "qr-hidden") {
         return Err(ArgsError::Required("--qr-hidden with --qr-text".to_owned()).into());
     }
     // The QR code of a sheet shows the contact printed on it, not this text.
-    if value(parsed, "qr-text").is_some()
-        && !["qr", "qr-dir"]
-            .iter()
-            .any(|key| value(parsed, key).is_some())
-    {
+    if value(parsed, "qr-text").is_some() && !named(&IMAGES) {
         return Err(ArgsError::Required("--qr or --qr-dir with --qr-text".to_owned()).into());
     }
-    if is_on(parsed, "qr-hidden")
-        && !["qr", "qr-dir", "pdf", "images-dir", "cards-dir"]
-            .iter()
-            .any(|key| value(parsed, key).is_some())
-    {
-        return Err(ArgsError::Required("a QR output destination".to_owned()).into());
+    if is_on(parsed, "qr-hidden") && !named(&IMAGES) && !(on_sheets && named(&SHEETS)) {
+        let wanted = if on_sheets {
+            "a QR output destination"
+        } else {
+            "--qr or --qr-dir with --qr-hidden"
+        };
+        return Err(ArgsError::Required(wanted.to_owned()).into());
     }
-    Ok(())
+    check_shown_text(parsed)
 }

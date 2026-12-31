@@ -168,7 +168,8 @@ fn run_command_line(argv: &[String], protection: &mut Protection) -> Result<(), 
         return run(protection);
     }
     if command.name != "qr-hide" {
-        commands::hidden_qr::validate(&parsed)?;
+        // A cross-stitch pattern prints no QR code.
+        commands::hidden_qr::validate(&parsed, command.name != "stitch")?;
     }
     // A refusal that the start recorded, as for a copy without the hardened runtime on macOS,
     // stops a secret command before anything is made for its outputs, the folders that the

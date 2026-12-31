@@ -287,8 +287,29 @@ fn expected(args: &[&str], text: &str) -> String {
 /// status now. Of the Original Seedshift: a 0.1.0 record named seedshift-legacy-valid reads as the
 /// Original Seedshift, --legacy-valid-last-word is gone, and a date search of codes that pass the
 /// checksum needs the wallet, as MnemoCode Seedshift's does. A QR code for separate cards, which
-/// never carry one, is refused.
-const CHANGED: [(&str, &str, &str, i64); 6] = [
+/// never carry one, is refused. Shares restored without a mode are said to be read as not masked.
+const CHANGED: [(&str, &str, &str, i64); 8] = [
+    (
+        "sskr-combine --share-file shares.txt",
+        RESTORED,
+        concat!(
+            "No mode was given for these shares: they are read as not masked. If Seedshift was used, this is the masked phrase (decoy), not the wallet's.\n",
+            "Original BIP32 master fingerprint (empty BIP39 passphrase): 73c5da0a\n",
+        ),
+        0,
+    ),
+    (
+        "sskr-combine --share-file marked-shares.txt",
+        RESTORED,
+        concat!(
+            "✓ Marked elements: settled by the shares together\n",
+            "No mode was given for these shares: they are read as not masked. If Seedshift was used, this is the masked phrase (decoy), not the wallet's.\n",
+            "Share 1: element 4 is 705.\n",
+            "Correct the written copy; then check the wallet that comes back.\n",
+            "Original BIP32 master fingerprint (empty BIP39 passphrase): 73c5da0a\n",
+        ),
+        0,
+    ),
     (
         "recover-date --input-file masked.txt --mode seedshift-legacy --dates-file pattern.txt --progress-every 2",
         "",
@@ -326,6 +347,9 @@ const CHANGED: [(&str, &str, &str, i64); 6] = [
         1,
     ),
 ];
+
+/// What a restore of the recorded shares writes.
+const RESTORED: &str = "Seed phrase of these shares:\nabandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about\n";
 
 /// The refusal of a date search without the wallet where every date gives a valid phrase.
 const WALLET_NEEDED: &str = "mnemocode: This recovery mode can produce checksum-valid candidates for every date. Provide a master fingerprint, address, public key, extended public key, or WIF to identify the intended wallet.\n";

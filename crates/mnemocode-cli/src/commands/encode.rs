@@ -508,7 +508,7 @@ pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
 /// Checks every option of Encode, the destinations included, before the phrase is asked or read,
 /// and gives what then encodes: a plain backup, or with --sskr its shares.
 pub(crate) fn prepare_encode(parsed: &Parsed) -> Result<PreparedEncode, Stop> {
-    super::hidden_qr::validate(parsed)?;
+    super::hidden_qr::validate(parsed, true)?;
     if is_on(parsed, "sskr") {
         if parsed.contains_key("repair") {
             return Err(EncodeOptionError::RepairShares.into());

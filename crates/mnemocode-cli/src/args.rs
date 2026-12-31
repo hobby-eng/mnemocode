@@ -155,10 +155,15 @@ const PRIVATE_MATERIAL_FLAGS: [(&str, &str); 8] = [
     ("--last-word", "--last-word-file PATH or --ask-secrets"),
 ];
 
-/// Refuses a flag that would carry secret material, without looking at its value.
+/// Refuses a flag that would carry secret material, its value after a space or after the sign =,
+/// without looking at the value.
 pub(crate) fn assert_safe_material_argv(argv: &[String]) -> Result<(), ArgsError> {
     for item in argv {
-        if let Some((flag, advice)) = PRIVATE_MATERIAL_FLAGS.iter().find(|(flag, _)| item == flag) {
+        let named = before_equals(item);
+        if let Some((flag, advice)) = PRIVATE_MATERIAL_FLAGS
+            .iter()
+            .find(|(flag, _)| named == *flag)
+        {
             return Err(ArgsError::PrivateMaterial(
                 (*flag).to_owned(),
                 (*advice).to_owned(),
@@ -193,6 +198,11 @@ const LIST_OPTIONS: [(&str, &str); 2] = [("dates", "date"), ("old-dates", OLD_DA
 /// The key of the dates of the old backup, which Re-encode reads beside the new backup's.
 pub(crate) const OLD_DATES_KEY: &str = "old-date";
 
+/// What `item` names before a sign =, as "words" in "words=12"; all of it without one.
+fn before_equals(item: &str) -> &str {
+    item.split_once('=').map_or(item, |(name, _)| name)
+}
+
 /// The option that `key` names before a sign =, as in "words=12"; none where it holds no such sign
 /// or names no option. The value after it is not repeated, as it may be a secret.
 fn named_before_equals(key: &str) -> Option<&'static str> {
@@ -212,7 +222,10 @@ pub(crate) fn parse_arguments(items: &[String]) -> Result<Parsed, ArgsError> {
         let Some(key) = item.strip_prefix("--") else {
             return Err(ArgsError::UnnamedValue);
         };
-        if let Some(&(removed, instead)) = REMOVED_OPTIONS.iter().find(|(flag, _)| *flag == key) {
+        if let Some(&(removed, instead)) = REMOVED_OPTIONS
+            .iter()
+            .find(|(flag, _)| *flag == before_equals(key))
+        {
             return Err(ArgsError::Removed(removed, instead));
         }
         if let Some(name) = named_before_equals(key) {
@@ -653,11 +666,39 @@ mod tests {
 
     #[test]
     fn secret_flags_are_refused_before_parsing() {
-        let refused = assert_safe_material_argv(&strings(&["encode", "--mnemonic", "abandon"]));
+        for written in [&["--mnemonic", "abandon"][..], &["--mnemonic=abandon"]] {
+            let refused = assert_safe_material_argv(&strings(&[&["encode"], written].concat()));
+            assert_eq!(
+                refused.map_err(|error| error.to_string()),
+                Err("Secret material for --mnemonic must not be passed as a command-line value. Use --mnemonic-file PATH or --ask-secrets.".to_owned())
+            );
+        }
+        // Each of them after a space and after the sign =; an option that names a file is taken.
+        for (flag, _) in PRIVATE_MATERIAL_FLAGS {
+            for written in [flag.to_owned(), format!("{flag}=x")] {
+                assert!(
+                    matches!(
+                        assert_safe_material_argv(&[written]),
+                        Err(ArgsError::PrivateMaterial(named, _)) if named == flag
+                    ),
+                    "{flag}"
+                );
+            }
+        }
         assert_eq!(
-            refused.map_err(|error| error.to_string()),
-            Err("Secret material for --mnemonic must not be passed as a command-line value. Use --mnemonic-file PATH or --ask-secrets.".to_owned())
+            assert_safe_material_argv(&strings(&["--mnemonic-file=a", "--dates-file=b", "a=b"])),
+            Ok(())
         );
+        // An option that is gone says so in both ways too.
+        for written in ["--bitcoin-profile", "--bitcoin-profile=1"] {
+            assert!(
+                matches!(
+                    parse_arguments(&strings(&[written])),
+                    Err(ArgsError::Removed("bitcoin-profile", _))
+                ),
+                "{written}"
+            );
+        }
     }
 
     #[test]

@@ -253,7 +253,7 @@ pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     }
     let mode = given_mode(parsed)?.unwrap_or(Mode::Seedshift);
     check_date_input(parsed, mode, DateWords::Codes)?;
-    super::hidden_qr::validate(parsed)?;
+    super::hidden_qr::validate(parsed, false)?;
     original_copy_requested(parsed)?;
     masked_words_requested(parsed, mode)?;
     validate_heir_sheet_options(parsed)?;
@@ -283,7 +283,7 @@ fn run_with_dates(parsed: &Parsed, dates: Option<&[mnemocode::dates::Date]>) -> 
     let mode = given_mode(parsed)?.unwrap_or(Mode::Seedshift);
     check_date_input(parsed, mode, DateWords::Codes)?;
     // What every new backup may ask for, checked before a secret is read, as Encode checks it.
-    super::hidden_qr::validate(parsed)?;
+    super::hidden_qr::validate(parsed, false)?;
     let original_copy = original_copy_requested(parsed)?;
     let masked_words = masked_words_requested(parsed, mode)?;
     validate_heir_sheet_options(parsed)?;
@@ -763,12 +763,11 @@ fn legend_end(pieces: &[&str], at: usize) -> usize {
 
 /// `text` of shares with each SeedStitch legend line in it taken for the share it holds: the parts
 /// split as shares are, a legend wrapped over several of them joined again. None where no part is a
-/// legend line, or where they make more legends than a set has shares. A share whose phrase is
-/// masked, or not, where `masked` says otherwise is refused.
+/// legend line, or where they make more legends than a set has shares.
 ///
 /// # Errors
 ///
-/// The legend's refusals for a legend line that does not read, and `cli.stitch.share-mode`.
+/// The legend's refusals for a legend line that does not read.
 pub(crate) fn shares_of_legends(text: &str) -> Result<Option<SecretText>, Stop> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let pieces: Vec<&str> = text

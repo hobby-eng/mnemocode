@@ -212,7 +212,7 @@ pub(crate) fn export_options(
     parsed: &Parsed,
     format: ShareFormat,
 ) -> Result<Option<ShareCards>, Stop> {
-    let settings_names: Vec<&str> = ["card-layout", "template"]
+    let settings_names: Vec<&str> = ["card-layout", "template", "card-qr-png"]
         .into_iter()
         .chain(BUSINESS_OPTIONS)
         .collect();

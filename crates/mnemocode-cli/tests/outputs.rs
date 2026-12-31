@@ -16,7 +16,7 @@ mod common;
 use std::fs;
 use std::process::{Command, Stdio};
 
-use common::{DATES, PHRASE, assert_refused, folder, full, outputs, run, saved};
+use common::{DATES, PHRASE, SHARES, assert_refused, folder, full, outputs, run, saved};
 #[cfg(unix)]
 use common::{names, read};
 
@@ -512,5 +512,133 @@ fn a_result_that_standard_output_does_not_take_ends_the_command_with_its_reason(
     assert!(
         said.contains("The result could not be written to standard output"),
         "{said}"
+    );
+}
+
+/// Wrong options are refused before the new files are made, so that none is left empty, by every
+/// command that saves: the old backup's options of Re-encode, the recovery's of the export, and what
+/// a QR code cannot hold (AUD-029-FUN007).
+#[test]
+fn a_wrong_option_leaves_no_empty_file_behind() {
+    let folder = folder("early-refusals");
+    saved(&folder, &encode(&["--output", "codes.txt"]));
+    let before = outputs(&folder);
+    let re_encode = [
+        "re-encode",
+        "--input-file",
+        "codes.txt",
+        "--mode",
+        "direct",
+        "--format",
+        "colors",
+        "--output",
+        "new.txt",
+    ];
+    let fingerprint = ["--recognised", "--master-fingerprint", "73c5da0a"];
+    let old: [(&[&str], &str); 4] = [
+        (
+            &[],
+            "Say how the seed phrase of the old backup is confirmed",
+        ),
+        (
+            &fingerprint,
+            "two ways to confirm the seed phrase: give one.",
+        ),
+        (
+            &["--recognised", "--old-mode", "bogus"],
+            "The transformation mode must be",
+        ),
+        (
+            &["--recognised", "--old-format", "9"],
+            "The representation format must be",
+        ),
+    ];
+    for (more, refusal) in old {
+        assert_refused(&folder, &[&re_encode[..], more].concat(), refusal);
+    }
+    let export = ["sskr-export", "--share-file", SHARES, "--output", "new.txt"];
+    let recovery: [(&[&str], &str); 7] = [
+        (&["--mode", "bogus"], "The transformation mode must be"),
+        (&["--mode", "seedshift"], "requires its original dates."),
+        (&["--dates-file", DATES], "give the wallet too."),
+        (
+            &["--max-tries", "0"],
+            "The share repair search limit value must be",
+        ),
+        (
+            &["--max-candidates", "x"],
+            "The candidate search limit value must be",
+        ),
+        (
+            &["--master-fingerprint", "zz"],
+            "must be eight hexadecimal characters.",
+        ),
+        (
+            &["--network", "testnet"],
+            "applies to a wallet given as an option",
+        ),
+    ];
+    for (more, refusal) in recovery {
+        assert_refused(&folder, &[&export[..], more].concat(), refusal);
+    }
+    let hide = ["qr-hide", "--input-file", "codes.txt", "--qr", "new.png"];
+    assert_refused(
+        &folder,
+        &[&hide[..], &["--qr-text", ""]].concat(),
+        "QR payload must not be empty.",
+    );
+    assert_refused(
+        &folder,
+        &encode(&["--qr", "new.png", "--qr-hidden", "--qr-text", ""]),
+        "QR payload must not be empty.",
+    );
+    assert_eq!(outputs(&folder), before);
+}
+
+/// An option that would do nothing is refused, for shares and patterns as for the cards of a phrase:
+/// a page size beside separate cards, a card's QR image without cards, and a hidden QR code where no
+/// QR code is made (AUD-029-FUN006, AUD-029-FUN008, AUD-029-FUN009).
+#[test]
+fn an_option_without_anything_to_act_on_is_refused() {
+    let folder = folder("idle-options");
+    let cards = encode(&["--cards-dir", "cards", "--page-size", "a4"]);
+    assert_refused(&folder, &cards, "Separate cards have the business size.");
+    let split = [
+        "sskr-split",
+        "--mnemonic-file",
+        PHRASE,
+        "--threshold",
+        "2",
+        "--shares",
+        "3",
+        "--output",
+        "new.txt",
+        "--card-qr-png",
+    ];
+    let export = ["sskr-export", "--share-file", SHARES, "--card-qr-png"];
+    for shares in [&split[..], &export] {
+        assert_refused(&folder, shares, "Card settings require a PDF file");
+    }
+    fs::write(
+        folder.join("picture.png"),
+        mnemocode_embroidery::sample::gradient_png(),
+    )
+    .unwrap();
+    let pattern = [
+        "stitch",
+        "--mnemonic-file",
+        PHRASE,
+        "--mode",
+        "direct",
+        "--picture",
+        "picture.png",
+        "--pdf",
+        "pattern.pdf",
+        "--qr-hidden",
+    ];
+    assert_refused(
+        &folder,
+        &pattern,
+        "--qr or --qr-dir with --qr-hidden is required.",
     );
 }
