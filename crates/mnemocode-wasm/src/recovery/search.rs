@@ -259,7 +259,8 @@ impl Recovery {
     /// The restore of `shares` as typed, each in any form, in `mode` with `dates`, which may hold
     /// ?, by the limits set. `decode_entry` names where the page reads an encoded phrase. With
     /// Original Seedshift shares, `last_word`, the English word Encode named, picks the one phrase
-    /// of complete dates; undefined gives both. The page calls `begin`, then steps it.
+    /// of complete dates; undefined gives both, and a word is refused in another mode and beside ?.
+    /// The page calls `begin`, then steps it.
     #[wasm_bindgen(js_name = restoreShares)]
     pub fn restore_shares(
         &self,

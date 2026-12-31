@@ -16,7 +16,7 @@ use mnemocode::recovery::date_search::{MAX_SHOWN_MATCHES, MatchLimits};
 use mnemocode::recovery::shares::flow::{NoPhrase, PhrasesFound, RestoredPhrases, phrases_of};
 use mnemocode::recovery::shares::unmasking::ShareUnmasking;
 use mnemocode::recovery::shares::{
-    SearchLimits, SharesRead, date_search_decision, several_sets_note,
+    SearchLimits, ShareFlowError, SharesRead, date_search_decision, several_sets_note,
 };
 use mnemocode::refusal::Refusal;
 use mnemocode::search::{Search, Step as SearchStep};
@@ -240,6 +240,12 @@ pub(crate) fn recovery_settings(parsed: &Parsed) -> Result<RecoverySettings, Sto
         dates: max_candidates_of(parsed)?,
     };
     let dates = (!given.is_empty()).then(|| Rc::new(DatesAnswer::of(&given)));
+    let searched = dates
+        .as_ref()
+        .is_some_and(|dates| dates.has_forgotten_digits());
+    if last_word.is_some() && searched {
+        return Err(ShareFlowError::LastWordInSearch.into());
+    }
     Ok(RecoverySettings {
         interactive,
         mode,
@@ -319,7 +325,7 @@ fn ask_share_dates(r: &Recovery, words: Option<usize>) -> Result<DatesAnswer, St
 /// How the sets of this restore become seed phrases: with its mode, its dates and the wallet,
 /// keeping every date match for a candidate list.
 fn unmasking_of(r: &Recovery) -> Result<ShareUnmasking, Stop> {
-    Ok(ShareUnmasking::new(
+    let unmasking = ShareUnmasking::new(
         r.mode,
         r.dates.clone(),
         r.wallet.check.clone(),
@@ -327,8 +333,8 @@ fn unmasking_of(r: &Recovery) -> Result<ShareUnmasking, Stop> {
             max_shown: Some(MAX_SHOWN_MATCHES),
             keep: r.listing.then_some(LIST_KEEP as u64),
         },
-    )?
-    .with_last_word(r.last_word))
+    )?;
+    Ok(unmasking.with_last_word(r.last_word)?)
 }
 
 /// The last word Encode named, asked on the private screen for one set of Original Seedshift
@@ -651,6 +657,8 @@ pub(crate) fn restore_phrases(r: &mut Recovery, rules: &RestoreRules) -> Result<
                 // Also after "It was masked with Seedshift", which comes here.
                 hand.show_encoded(r);
                 r.dates = Some(Rc::new(ask_share_dates(r, hand.words)?));
+                // It was asked for the dates before.
+                r.last_word = None;
                 Step::Wallet
             }
             Step::Wallet => match wallet_for_search(r)? {

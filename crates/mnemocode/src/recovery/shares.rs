@@ -10,6 +10,7 @@ pub mod unmasking;
 use std::fmt;
 
 use crate::backup::BackupError;
+use crate::backup::re_encoding::ReEncodingError;
 use crate::bip32::Bip32Error;
 use crate::bip39::phrase::PhraseError;
 use crate::modes::ModeError;
@@ -82,6 +83,10 @@ pub enum ShareFlowError {
     Places(PlacesRefused),
     /// A pace that a report cannot tell a time with.
     Pace(PaceRefused),
+    /// What a last word given refuses.
+    LastWord(ReEncodingError),
+    /// A last word beside dates with ?.
+    LastWordInSearch,
 }
 
 impl fmt::Display for ShareFlowError {
@@ -101,6 +106,10 @@ impl fmt::Display for ShareFlowError {
             Self::Keys(error) => error.fmt(f),
             Self::Places(error) => error.fmt(f),
             Self::Pace(error) => error.fmt(f),
+            Self::LastWord(error) => error.fmt(f),
+            Self::LastWordInSearch => f.write_str(
+                "The last word tells the two seed phrases of complete dates apart: where a digit is ?, the wallet tells them. Leave out the last word.",
+            ),
         }
     }
 }
@@ -122,6 +131,8 @@ impl Refusal for ShareFlowError {
             Self::Keys(error) => error.code(),
             Self::Places(error) => error.code(),
             Self::Pace(error) => error.code(),
+            Self::LastWord(error) => error.code(),
+            Self::LastWordInSearch => "sskr.share-unmasking.last-word-in-search",
         }
     }
 
@@ -139,6 +150,8 @@ impl Refusal for ShareFlowError {
             Self::Keys(error) => error.kind(),
             Self::Places(error) => error.kind(),
             Self::Pace(error) => error.kind(),
+            Self::LastWord(error) => error.kind(),
+            Self::LastWordInSearch => RefusalKind::Error,
         }
     }
 }

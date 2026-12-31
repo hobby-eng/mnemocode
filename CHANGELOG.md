@@ -55,6 +55,7 @@
 - `recovery::reading::ReadingError::Marked` (`core.backup-reading.codes-marked`) and `NotACode` (`core.backup-reading.not-a-code`) name a marked or mistyped code by its place. `BackupReading::forms` gives the form of codes that agree with repair words at their end.
 - `recovery::marked_search::MissingCodesFound::matched` gives the phrase the wallet matched.
 - `qr::read_all_png` gives what every QR code of a picture holds, its hidden record or else its text; `qr::read_one_png` and `read_png` refuse several different ones: `QrError::Several` (`cli.qr-input.several-codes`). In the browser `readQrPng`, `readHiddenQrPng` and `readBackupFile` refuse them too.
+- A restore of shares refuses a last word that would pick nothing: `ShareFlowError::LastWord` for a mode that takes none (`core.re-encoding.last-word-not-taken`), `LastWordInSearch` beside dates with `?` (`sskr.share-unmasking.last-word-in-search`). `restoreShares` in the browser does the same; both ignored it.
 - `mnemocode_embroidery::found::Item::short` and, in the browser, `FoundBackups.short(at)` tell a set of too few whole shares, which can be counted with others; `warning` tells of a damaged share left out of it.
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.
 - `PhraseError::NoMemory` (`core.words.no-memory`): the system gave no memory for a passphrase's normal form.

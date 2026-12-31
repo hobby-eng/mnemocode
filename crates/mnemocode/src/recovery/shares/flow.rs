@@ -39,7 +39,8 @@ pub struct ShareRestoreRequest {
     pub limits: SearchLimits,
     /// Whether the person said yes to the long search that a question announced.
     pub confirmed: bool,
-    /// The last word Encode named, an index, for Original Seedshift shares; none otherwise.
+    /// The last word Encode named, an index, for Original Seedshift shares with complete dates; none
+    /// otherwise, where it is refused.
     pub last_word: Option<u16>,
 }
 
@@ -292,7 +293,7 @@ pub struct RestoreFlow {
 }
 
 impl RestoreFlow {
-    /// The flow of `request`; refuses the mode, the dates and `keep` first.
+    /// The flow of `request`; refuses the mode, the dates, `keep` and the last word first.
     pub fn new(request: ShareRestoreRequest) -> Result<Self, ShareFlowError> {
         let limits = MatchLimits {
             max_shown: None,
@@ -304,7 +305,7 @@ impl RestoreFlow {
             request.wallet.clone(),
             limits,
         )?
-        .with_last_word(request.last_word);
+        .with_last_word(request.last_word)?;
         Ok(Self {
             needs_wallet: unmasking.needs_wallet(),
             phase: Phase::Waiting(Box::new(request.input)),

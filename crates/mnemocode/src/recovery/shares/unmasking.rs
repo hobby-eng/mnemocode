@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use super::ShareFlowError;
+use crate::backup::re_encoding::ReEncodingError;
 use crate::backup::{Backup, BackupError};
 use crate::bip39::phrase::Phrase;
 use crate::bip39::sizes::WORD_COUNTS;
@@ -115,11 +116,17 @@ impl ShareUnmasking {
     }
 
     /// The unmasking with `word`, the last word Encode named, which picks the one phrase of
-    /// Original Seedshift shares with complete dates.
-    #[must_use]
-    pub const fn with_last_word(mut self, word: Option<u16>) -> Self {
+    /// Original Seedshift shares with complete dates; refused where it would pick nothing: in
+    /// another mode, and in a search of dates, which the wallet decides.
+    pub fn with_last_word(mut self, word: Option<u16>) -> Result<Self, ShareFlowError> {
+        if word.is_some() && !self.mode.gives_several() {
+            return Err(ShareFlowError::LastWord(ReEncodingError::LastWordNotTaken));
+        }
+        if word.is_some() && self.searches() {
+            return Err(ShareFlowError::LastWordInSearch);
+        }
         self.last_word = word;
-        self
+        Ok(self)
     }
 
     /// Whether the last word Encode named was given.

@@ -524,6 +524,34 @@ fn original_seedshift_restore(last_word: impl Fn(u16) -> u16) -> (ShareRestoreOu
     (restore_of(request).expect("a restore"), word)
 }
 
+// A last word is refused where it would pick nothing: in a mode that gives one phrase, and beside a
+// date with ?, whose search the wallet decides. It was left out without a word (AUD-029-FUN011).
+#[test]
+fn a_last_word_that_would_pick_nothing_is_refused() {
+    let request = |mode, dates: Option<&str>| ShareRestoreRequest {
+        input: ShareInput::new(DECODE),
+        mode,
+        dates: dates.map(|dates| Rc::new(DatesAnswer::parse(dates, None, true).unwrap())),
+        wallet: Some(Rc::new(wallet("73c5da0a"))),
+        keep: None,
+        limits: SearchLimits {
+            shares: None,
+            dates: None,
+        },
+        confirmed: false,
+        last_word: Some(3),
+    };
+    let refusal = |mode, dates| RestoreFlow::new(request(mode, dates)).unwrap_err().code();
+    let not_taken = "core.re-encoding.last-word-not-taken";
+    assert_eq!(refusal(Mode::Direct, None), not_taken);
+    assert_eq!(refusal(Mode::Seedshift, Some("23-09-2026")), not_taken);
+    assert_eq!(
+        refusal(Mode::SeedshiftLegacy, Some("2?-09-2026")),
+        "sskr.share-unmasking.last-word-in-search"
+    );
+    assert!(RestoreFlow::new(request(Mode::SeedshiftLegacy, Some("23-09-2026"))).is_ok());
+}
+
 // A last word that fits no phrase of Original Seedshift shares, without a wallet, says so with its
 // own code; the word the split named gives the phrase.
 #[test]
