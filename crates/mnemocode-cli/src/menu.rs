@@ -26,7 +26,8 @@ use crate::commands::encode_questions::{
     ask_encoding, file_questions, seedshift_explanation, variant_explanation,
 };
 use crate::commands::menu_entries::{
-    self, Guide, MENU_GUIDE, MenuEntry, PHRASE_WORDS_QUESTION, TYPED_SOURCE, phrase_words_answer,
+    self, ALL_CODES_ANSWER, Guide, MENU_GUIDE, MenuEntry, PHRASE_WORDS_QUESTION, TYPED_SOURCE,
+    phrase_words_answer,
 };
 use crate::commands::output_questions::{forget_claimed, input_file, output_file};
 use crate::commands::wallet_question::{Asker, WalletAnswer, ask_wallet_evidence_by};
@@ -115,7 +116,7 @@ fn re_encode_action() -> Result<Action, Stop> {
 /// belong to nothing: an inner none where all the codes typed are read, an outer none for back.
 fn ask_phrase_words() -> Result<Option<Option<usize>>, Stop> {
     let mut choices = vec![Choice::noted(
-        "All the codes I type",
+        ALL_CODES_ANSWER,
         "from paper or a record",
         None,
     )];

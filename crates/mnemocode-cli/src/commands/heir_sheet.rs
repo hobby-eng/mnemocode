@@ -19,9 +19,10 @@ use super::backup_questions::{
     share_seedshift_label,
 };
 use super::menu_entries::{
-    DECODE, PATTERN_SOURCE, PHRASE_WORDS_QUESTION, RECOVER, RESTORE, TYPED_SOURCE,
-    phrase_words_answer, shown_entry,
+    ALL_CODES_ANSWER, DECODE, PATTERN_SOURCE, PHRASE_WORDS_QUESTION, RECOVER, RESTORE,
+    TYPED_SOURCE, phrase_words_answer, shown_entry,
 };
+use super::repair_questions::repair_answer;
 use super::resolved;
 use super::saving::{ResultName, save_output};
 use crate::args::{Parsed, value};
@@ -89,6 +90,28 @@ impl HeirRoute for MenuRoute {
         ]
     }
 
+    /// The number of words would cut the repair words off, as it cuts the decoys of printed cards.
+    fn decode_repaired(
+        &self,
+        mode: Mode,
+        words: usize,
+        repair: usize,
+        dates: Option<&str>,
+    ) -> Vec<String> {
+        vec![
+            format!(
+                "Choose \"{}\", then \"{TYPED_SOURCE}\". To \"{PHRASE_WORDS_QUESTION}\" answer \"{ALL_CODES_ANSWER}\", and to \"{ENCODED_SEEDSHIFT_QUESTION}\" answer \"{}\".",
+                shown_entry(DECODE),
+                encoded_seedshift_label(mode)
+            ),
+            format!(
+                "Type the backup with its repair words, ? for a code you cannot read, and answer \"{}\"{}. MnemoCode shows the seed phrase.",
+                repair_answer(words, repair),
+                dates.map_or_else(String::new, |dates| format!(", then type {dates}"))
+            ),
+        ]
+    }
+
     fn restore(&self, mode: Mode, threshold: usize, dates: Option<&str>) -> Vec<String> {
         vec![
             format!(
@@ -119,15 +142,16 @@ impl HeirRoute for MenuRoute {
         ]
     }
 
-    fn read_pattern(&self, dates: Option<&str>) -> Vec<String> {
+    fn read_pattern(&self, mode: Mode, dates: Option<&str>) -> Vec<String> {
         vec![
             format!(
                 "Choose \"{}\", then \"{PATTERN_SOURCE}\" and give its PDF, or \"{TYPED_SOURCE}\" and type its legend line.",
                 shown_entry(DECODE)
             ),
-            dates.map_or_else(
-                || "MnemoCode shows the seed phrase.".to_owned(),
-                |dates| format!("When MnemoCode asks, type {dates}. It shows the seed phrase."),
+            format!(
+                "To \"{ENCODED_SEEDSHIFT_QUESTION}\" answer \"{}\"{}. MnemoCode shows the seed phrase.",
+                encoded_seedshift_label(mode),
+                dates.map_or_else(String::new, |dates| format!(", then type {dates}"))
             ),
         ]
     }
@@ -174,4 +198,72 @@ pub(crate) fn save_heir_sheet(parsed: &mut Parsed, facts: &HeirSheetFacts) -> Re
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use mnemocode::forms::Form;
+    use mnemocode_cards::heir::HeirBackup;
+
+    use super::*;
+
+    /// The steps for `backup` in `mode`, on sheets of both sizes.
+    fn steps_of(backup: HeirBackup, mode: Mode) -> String {
+        let facts = HeirSheetFacts {
+            backup,
+            mode,
+            dates: if mode.masked() { 2 } else { 0 },
+        };
+        let text = heir_sheet_text(&MenuRoute, &facts).unwrap();
+        for size in HeirSheetSize::ALL {
+            render_heir_sheet(&UiFont::load(), &text, size).unwrap();
+        }
+        text.steps.join(" ")
+    }
+
+    /// The legend of a pattern does not name its mode, and the wrong answer gives another valid
+    /// phrase: the sheet names the answer, on sheets of both sizes (AUD-028-UI003).
+    #[test]
+    fn the_route_of_a_pattern_names_the_answer_to_the_seedshift_question() {
+        for (mode, answer) in [
+            (Mode::Direct, "answer \"No\". MnemoCode"),
+            (
+                Mode::Seedshift,
+                "answer \"MnemoCode Seedshift\", then type the secret dates",
+            ),
+            (
+                Mode::SeedshiftLegacy,
+                "answer \"Original Seedshift\", then type the secret dates",
+            ),
+        ] {
+            let steps = steps_of(HeirBackup::Pattern { words: 24 }, mode);
+            assert!(steps.contains(ENCODED_SEEDSHIFT_QUESTION), "{steps}");
+            assert!(steps.contains(answer), "{steps}");
+        }
+    }
+
+    /// The answer with the number of words is for printed cards and cuts the repair words off: a
+    /// backup with them is led past it, on sheets of both sizes (AUD-028-UI002).
+    #[test]
+    fn the_route_of_a_backup_with_repair_words_keeps_them() {
+        for (mode, form) in [
+            (Mode::Direct, Form::Unicode),
+            (Mode::Direct, Form::Indexes),
+            (Mode::Seedshift, Form::English),
+            (Mode::Seedshift, Form::Unicode),
+        ] {
+            for (words, repair) in [(12, 3), (24, 6)] {
+                let backup = HeirBackup::Encoded {
+                    form,
+                    words,
+                    repair,
+                };
+                let steps = steps_of(backup, mode);
+                assert!(steps.contains("answer \"All the codes I type\""), "{steps}");
+                let layout = format!("answer \"{words} words, then {repair} repair words\"");
+                assert!(steps.contains(&layout), "{steps}");
+                assert!(!steps.contains(&format!("\"{words} words\"")), "{steps}");
+            }
+        }
+    }
 }

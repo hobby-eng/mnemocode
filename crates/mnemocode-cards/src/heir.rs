@@ -579,6 +579,18 @@ pub trait HeirRoute {
     fn start(&self) -> Vec<String>;
     /// The steps that open the restore of an encoded backup and type it, then `dates`.
     fn decode(&self, mode: Mode, words: usize, dates: Option<&str>) -> Vec<String>;
+    /// The same steps for a backup whose codes `repair` repair words follow, 3 or 6, which its
+    /// reader is told of: by default those of [`HeirRoute::decode`].
+    fn decode_repaired(
+        &self,
+        mode: Mode,
+        words: usize,
+        repair: usize,
+        dates: Option<&str>,
+    ) -> Vec<String> {
+        let _ = repair;
+        self.decode(mode, words, dates)
+    }
     /// The steps that open the restore from shares and type `threshold` of them, then `dates`.
     fn restore(&self, mode: Mode, threshold: usize, dates: Option<&str>) -> Vec<String>;
     /// The steps that restore the seed phrase from `threshold` cross-stitch patterns, a share each,
@@ -587,13 +599,16 @@ pub trait HeirRoute {
     fn restore_patterns(&self, mode: Mode, threshold: usize, dates: Option<&str>) -> Vec<String> {
         self.restore(mode, threshold, dates)
     }
-    /// The steps that read the legend of a cross-stitch pattern back, then `dates`.
-    fn read_pattern(&self, dates: Option<&str>) -> Vec<String> {
+    /// The steps that read the legend of a cross-stitch pattern in `mode` back, then `dates`. The
+    /// legend does not name the mode, and another one gives another valid phrase, so the steps name
+    /// it.
+    fn read_pattern(&self, mode: Mode, dates: Option<&str>) -> Vec<String> {
         vec![
             "Open Decode and give it the pattern's PDF, or type its legend line.".to_owned(),
-            dates.map_or_else(
-                || "The program shows the seed phrase.".to_owned(),
-                |dates| format!("When the program asks, type {dates}. It shows the seed phrase."),
+            format!(
+                "When the program asks, answer that {} was used{}. It shows the seed phrase.",
+                mode.name(),
+                dates.map_or_else(String::new, |dates| format!(" and type {dates}"))
             ),
         ]
     }
@@ -651,12 +666,20 @@ fn backup_words(backup: HeirBackup, mode: Mode) -> Result<BackupWords, HeirError
         } => {
             check_word_count(words)?;
             if form.written_in_words() && !mode.masked() {
+                let mut needs = vec![format!(
+                    "The seed phrase itself: {words} English words, not masked."
+                )];
+                let mut trouble = Vec::new();
+                if repair > 0 {
+                    needs.push(format!(
+                        "{repair} repair words follow them. They are not of the seed phrase: never type them into a wallet."
+                    ));
+                    trouble.push("If a word is wrong or unreadable, Decode in the program named at the top puts it right with the repair words.".to_owned());
+                }
                 return Ok(BackupWords {
-                    needs: vec![format!(
-                        "The seed phrase itself: {words} English words, not masked."
-                    )],
+                    needs,
                     plain_phrase: true,
-                    trouble: Vec::new(),
+                    trouble,
                 });
             }
             let count = if repair > 0 {
@@ -667,8 +690,13 @@ fn backup_words(backup: HeirBackup, mode: Mode) -> Result<BackupWords, HeirError
                 format!("The seed phrase has {words} words.")
             };
             let printed = if form.has_cards() {
+                let without = if repair > 0 {
+                    ", which have no repair words,"
+                } else {
+                    ""
+                };
                 format!(
-                    "{count} On printed cards its backup is the first {} codes; {DECOYS_AFTER}.",
+                    "{count} On printed cards{without} its backup is the first {} codes; {DECOYS_AFTER}.",
                     form.element_count(words)
                 )
             } else {
@@ -834,11 +862,15 @@ pub fn heir_sheet_text(
     if !words.plain_phrase {
         steps.extend(route.start());
         match backup {
-            HeirBackup::Encoded { words, .. } => {
-                steps.extend(route.decode(mode, words, typed_dates.as_deref()));
+            HeirBackup::Encoded { words, repair, .. } => {
+                let dates = typed_dates.as_deref();
+                steps.extend(match repair {
+                    0 => route.decode(mode, words, dates),
+                    repair => route.decode_repaired(mode, words, repair, dates),
+                });
             }
             HeirBackup::Pattern { .. } => {
-                steps.extend(route.read_pattern(typed_dates.as_deref()));
+                steps.extend(route.read_pattern(mode, typed_dates.as_deref()));
             }
             #[cfg(feature = "sskr")]
             HeirBackup::PatternShares { threshold, .. } => {

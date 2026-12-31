@@ -37,6 +37,14 @@ pub(crate) fn ask_repair() -> Result<Option<Option<Redundancy>>, Stop> {
     ask_list("Add repair words?", "Repair", &choices, Some(&explanation))
 }
 
+/// The question of the repair words of typed codes, which the sheet for heirs names.
+const REPAIR_QUESTION: &str = "Do these codes end with repair words?";
+
+/// Its answer for codes of `words` words with `repair` repair words after them.
+pub(crate) fn repair_answer(words: usize, repair: usize) -> String {
+    format!("{words} words, then {repair} repair words")
+}
+
 /// Whether the codes `text` in `form` end with repair words, where their count allows it: the
 /// layout chosen, `Some(None)` for none or where no layout fits, none for back. The person says
 /// it: a count may fit a phrase alone and several layouts, and the program never picks one.
@@ -63,11 +71,7 @@ pub(crate) fn asked_layout(text: &str, form: Form) -> Result<Option<Option<Layou
     }
     for layout in layouts {
         choices.push(Choice::new(
-            &format!(
-                "{} words, then {} repair words",
-                layout.words,
-                layout.redundancy.words()
-            ),
+            &repair_answer(layout.words, layout.redundancy.words()),
             Some(layout),
         ));
     }
@@ -77,10 +81,5 @@ pub(crate) fn asked_layout(text: &str, form: Form) -> Result<Option<Option<Layou
         ],
         more: vec![readme_link("repair-words")],
     };
-    ask_list(
-        "Do these codes end with repair words?",
-        "Repair",
-        &choices,
-        Some(&explanation),
-    )
+    ask_list(REPAIR_QUESTION, "Repair", &choices, Some(&explanation))
 }

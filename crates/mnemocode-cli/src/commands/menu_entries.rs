@@ -148,6 +148,9 @@ pub(crate) const PATTERN_SOURCE: &str = "In a cross-stitch pattern";
 /// The question of how many words the typed codes stand for.
 pub(crate) const PHRASE_WORDS_QUESTION: &str = "How many words does the seed phrase have?";
 
+/// Its answer for codes that no decoys follow, repair words among them.
+pub(crate) const ALL_CODES_ANSWER: &str = "All the codes I type";
+
 /// The answer of that question for `words` words.
 pub(crate) fn phrase_words_answer(words: usize) -> String {
     format!("{words} words")

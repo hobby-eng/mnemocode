@@ -472,6 +472,39 @@ fn a_word_of_a_host_wider_than_the_page_is_refused() {
     }
 }
 
+/// Repair words are named wherever they follow a backup: apart from printed cards, which have none,
+/// and apart from an unmasked phrase, whose reader would type them into a wallet (AUD-028-UI002).
+#[test]
+fn a_sheet_tells_repair_words_from_the_backup() {
+    let encoded = |form, mode, repair| {
+        text_of(HeirSheetFacts {
+            backup: HeirBackup::Encoded {
+                form,
+                words: 12,
+                repair,
+            },
+            mode,
+            dates: usize::from(mode.masked()),
+        })
+    };
+    let unicode = encoded(Form::Unicode, Mode::Seedshift, 3);
+    assert_eq!(
+        unicode.needs[1],
+        "The seed phrase has 12 words; 3 repair words follow its codes. In Decode, answer that the backup has 3 repair words. On printed cards, which have no repair words, its backup is the first 12 codes; the cards after them belong to nothing."
+    );
+    let plain = encoded(Form::English, Mode::Direct, 6);
+    assert_eq!(
+        plain.needs[..2],
+        [
+            "The seed phrase itself: 12 English words, not masked.",
+            "6 repair words follow them. They are not of the seed phrase: never type them into a wallet."
+        ]
+    );
+    assert!(plain.trouble.contains("with the repair words"));
+    let alone = encoded(Form::English, Mode::Direct, 0);
+    assert!(!format!("{:?}{}", alone.needs, alone.trouble).contains("repair"));
+}
+
 #[test]
 fn a_quorum_that_no_set_has_is_refused_and_each_that_a_restore_reads_is_kept() {
     let needs = |threshold, count| text_of(direct(shares(ShareFormat::Ur, threshold, count))).needs;
@@ -526,11 +559,25 @@ fn a_sheet_names_a_cross_stitch_pattern_and_how_its_legend_is_read() {
     assert!(text.needs[2].contains("The owner's 2 secret dates"));
     let steps = text.steps.join(" ");
     assert!(steps.contains("legend line"), "{steps}");
-    assert!(steps.contains("the secret dates"), "{steps}");
+    assert!(
+        steps.contains("answer that MnemoCode Seedshift was used and type the secret dates"),
+        "{steps}"
+    );
+    // The legend does not say which Seedshift masked it, and the other one gives another phrase
+    // with a valid checksum (AUD-028-UI003).
+    let legacy = text_of(HeirSheetFacts {
+        backup: HeirBackup::Pattern { words: 12 },
+        mode: Mode::SeedshiftLegacy,
+        dates: 2,
+    });
+    let steps = legacy.steps.join(" ");
+    assert!(steps.contains("the Original Seedshift was used"), "{steps}");
     assert!(text.trouble.contains("misread row"), "{}", text.trouble);
     // Without dates, none are asked.
     let plain = text_of(direct(HeirBackup::Pattern { words: 24 }));
-    assert!(!plain.steps.join(" ").contains("dates"));
+    let steps = plain.steps.join(" ");
+    assert!(steps.contains("no Seedshift was used. It"), "{steps}");
+    assert!(!steps.contains("dates"), "{steps}");
     assert!(
         heir_sheet_text(
             &WalletTool::new(),

@@ -597,7 +597,10 @@ pub struct HeirPage {
 impl HeirPage {
     /// A route: the line under the title, the one address that the sheet prints, the steps that
     /// open the page, those that lead to the phrase, what to do with an unclear digit of a date,
-    /// and the size of the sheet, the default where it is left out.
+    /// and the size of the sheet, the default where it is left out. The steps for a pattern name
+    /// the Seedshift that was used, which its legend does not say, and those for a backup with
+    /// repair words tell the reader to type them with the codes: otherwise another phrase can come
+    /// out with a valid checksum.
     #[wasm_bindgen(constructor)]
     pub fn new(
         subtitle: String,
@@ -734,7 +737,7 @@ impl HeirRoute for HeirPage {
         self.steps_with(dates)
     }
 
-    fn read_pattern(&self, dates: Option<&str>) -> Vec<String> {
+    fn read_pattern(&self, _mode: Mode, dates: Option<&str>) -> Vec<String> {
         self.steps_with(dates)
     }
 
