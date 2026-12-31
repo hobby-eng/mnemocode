@@ -125,8 +125,14 @@ pub fn png_behind(contact: Option<&str>, record: &str) -> Result<SecretBytes, Qr
 }
 
 /// Reads an exact hidden record from an admitted PNG, correcting level-M QR codewords.
-/// Ordinary QR codes and damaged hidden records are refused, never returned as a visible contact.
+/// Ordinary QR codes and damaged hidden records are refused, never returned as a visible contact,
+/// and so are several codes that hide different records.
 pub fn read_png(bytes: &[u8]) -> Result<SecretText, QrError> {
+    super::only(read_all_png(bytes)?)
+}
+
+/// The hidden record of every QR code in the PNG `bytes`, each once, as [`read_png`] reads one.
+pub fn read_all_png(bytes: &[u8]) -> Result<Vec<SecretText>, QrError> {
     super::validate_png(bytes)?;
     let (grey, width, height) = super::grey_pixels(bytes)?;
     for inverted in [false, true] {
@@ -134,23 +140,28 @@ pub fn read_png(bytes: &[u8]) -> Result<SecretText, QrError> {
             let v = grey[y * width + x];
             if inverted { 255 - v } else { v }
         });
-        for grid in img.detect_grids() {
-            if let Ok(record) = read_grid(&grid) {
-                return Ok(record);
-            }
+        if let Some(records) = records_of(&img.detect_grids()) {
+            return Ok(records);
         }
     }
     if !super::changes_at_most_pixels(&grey, width) {
         let mut img = rqrr::PreparedImage::prepare_from_bitmap(width * 2, height * 2, |x, y| {
             grey[y / 2 * width + x / 2] < 128
         });
-        for grid in img.detect_grids() {
-            if let Ok(record) = read_grid(&grid) {
-                return Ok(record);
-            }
+        if let Some(records) = records_of(&img.detect_grids()) {
+            return Ok(records);
         }
     }
     Err(QrError::NoHiddenRecord)
+}
+
+/// The records that `grids` hide, each once; none where none hides one.
+fn records_of<G: rqrr::BitGrid>(grids: &[rqrr::Grid<G>]) -> Option<Vec<SecretText>> {
+    let mut records = Vec::new();
+    for record in grids.iter().filter_map(|grid| read_grid(grid).ok()) {
+        super::add_text(&mut records, record);
+    }
+    (!records.is_empty()).then_some(records)
 }
 
 fn read_grid<G: rqrr::BitGrid>(grid: &rqrr::Grid<G>) -> Result<SecretText, QrError> {

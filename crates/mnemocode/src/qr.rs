@@ -37,6 +37,8 @@ pub enum QrError {
     InvalidPng,
     /// No QR code was found in the image.
     NoCode,
+    /// Several QR codes of different texts in one image, where one is read.
+    Several,
     /// The code's bytes are no UTF-8 text.
     NotText(NotUtf8),
     /// A matrix or an image made here did not read back as its payload.
@@ -55,6 +57,9 @@ impl fmt::Display for QrError {
             Self::Png(error) => error.fmt(f),
             Self::InvalidPng => f.write_str("The QR input is not a valid PNG file."),
             Self::NoCode => f.write_str("No readable QR code was found in the PNG file."),
+            Self::Several => f.write_str(
+                "This picture holds several QR codes with different texts: give a picture of each one alone.",
+            ),
             Self::NotText(error) => error.fmt(f),
             Self::TooLarge => f.write_str("The visible text and hidden record do not fit in one QR code."),
             Self::NoHiddenRecord => f.write_str("No valid MnemoCode hidden record was found in the QR image."),
@@ -74,6 +79,7 @@ impl Refusal for QrError {
             Self::Png(error) => error.code(),
             Self::InvalidPng => "cli.qr-input.invalid-png-input",
             Self::NoCode => "cli.qr-input.no-readable-qr-code-was-found-png-file",
+            Self::Several => "cli.qr-input.several-codes",
             Self::NotText(error) => error.code(),
             Self::VerificationFailed => "export.qr-image.qr-verification-failed",
             Self::TooLarge => "export.qr-image.capacity",
@@ -131,7 +137,7 @@ pub fn matrix(payload: &str) -> Result<Matrix, QrError> {
     let side = (matrix.size + 2 * QR_QUIET_MODULES) * CHECK_MODULE_PIXELS;
     let mut pixels = SecretBytes::zeroed("a QR raster", side * side);
     draw(&matrix, &mut pixels, side, CHECK_MODULE_PIXELS as f64);
-    check_reads_as(read_pixels(&pixels, side, side), payload)?;
+    check_reads_as(read_pixels(&pixels, side, side).and_then(only), payload)?;
     Ok(matrix)
 }
 
@@ -212,11 +218,34 @@ fn png_matrix(matrix: &Matrix) -> Result<SecretBytes, QrError> {
 
 /// The text of the QR code in the PNG `bytes`: admitted, inflated within the scanline bytes the
 /// admission counted, decoded, and read with rqrr, also inverted. Refused: what the admission
-/// refuses, a file that does not decode as admitted, no code found, and bytes of no UTF-8 text.
+/// refuses, a file that does not decode as admitted, no code found, several codes of different
+/// texts, and bytes of no UTF-8 text.
 pub fn read_png(bytes: &[u8]) -> Result<SecretText, QrError> {
+    only(read_all_png(bytes)?)
+}
+
+/// The text of every QR code in the PNG `bytes`, each once, read as [`read_png`] reads one: a
+/// picture may show the shares of a set side by side.
+pub fn read_all_png(bytes: &[u8]) -> Result<Vec<SecretText>, QrError> {
     validate_png(bytes)?;
     let (luma, width, height) = grey_pixels(bytes)?;
     read_pixels(&luma, width, height)
+}
+
+/// The one of `texts`, refused where there are several.
+pub(crate) fn only(mut texts: Vec<SecretText>) -> Result<SecretText, QrError> {
+    match (texts.pop(), texts.is_empty()) {
+        (Some(text), true) => Ok(text),
+        (Some(_), false) => Err(QrError::Several),
+        (None, _) => Err(QrError::NoCode),
+    }
+}
+
+/// Adds `text` to `texts` unless it is there: one code found twice is one code.
+pub(crate) fn add_text(texts: &mut Vec<SecretText>, text: SecretText) {
+    if !texts.iter().any(|known| known.as_str() == text.as_str()) {
+        texts.push(text);
+    }
 }
 
 fn validate_png(bytes: &[u8]) -> Result<(), QrError> {
@@ -281,21 +310,27 @@ fn grey_pixels(bytes: &[u8]) -> Result<(SecretBytes, usize, usize), QrError> {
 /// The longest text a QR code holds: 7,089 digits, numeric mode at version 40, level L.
 const MOST_QR_TEXT: usize = 7089;
 
-/// The text of the first of `grids` that decodes; none where none does.
-fn first_text<G: rqrr::BitGrid>(grids: &[rqrr::Grid<G>]) -> Option<Result<SecretText, QrError>> {
-    grids.iter().find_map(|grid| {
+/// The texts of those of `grids` that decode, each once; none where none does. Bytes of no UTF-8
+/// text are refused where no other code holds text.
+fn texts_of<G: rqrr::BitGrid>(grids: &[rqrr::Grid<G>]) -> Option<Result<Vec<SecretText>, QrError>> {
+    let mut texts = Vec::new();
+    let mut refused = None;
+    for grid in grids {
         // Room for the longest text a QR code holds, so that the writer never grows it and leaves
         // no part behind (AUD-019-SEC001).
         let mut bytes = Vec::with_capacity(MOST_QR_TEXT);
-        let decoded = grid.decode_to(&mut bytes);
-        let text = decoded.ok().map(|_| {
-            strict_utf8(&bytes, "The QR code")
-                .map(|text| SecretText::copy_of("a QR code's text", text))
-                .map_err(QrError::NotText)
-        });
+        if grid.decode_to(&mut bytes).is_ok() {
+            match strict_utf8(&bytes, "The QR code") {
+                Ok(text) => add_text(&mut texts, SecretText::copy_of("a QR code's text", text)),
+                Err(error) => refused = refused.or(Some(QrError::NotText(error))),
+            }
+        }
         zeroize::Zeroize::zeroize(&mut bytes);
-        text
-    })
+    }
+    match (texts.is_empty(), refused) {
+        (false, _) => Some(Ok(texts)),
+        (true, refused) => refused.map(Err),
+    }
 }
 
 /// Whether more than one pixel in [`NOISE_SHARE`] of `grey` lies on the other side of
@@ -310,18 +345,18 @@ fn changes_at_most_pixels(grey: &[u8], width: usize) -> bool {
     changes > grey.len() / NOISE_SHARE
 }
 
-/// The text of the first QR code rqrr finds in `grey`, a `width` × `height` image of grey levels:
+/// The texts of the QR codes rqrr finds in `grey`, a `width` × `height` image of grey levels:
 /// tried again inverted as jsQR's attemptBoth does, then with each pixel as four, black below
 /// [`MIDDLE_GREY`]. On a page of cards the modules are 3.5 pixels wide, black on white, and rqrr's
 /// own threshold, whose window follows the width of the image, loses most of those pages.
-fn read_pixels(grey: &[u8], width: usize, height: usize) -> Result<SecretText, QrError> {
+fn read_pixels(grey: &[u8], width: usize, height: usize) -> Result<Vec<SecretText>, QrError> {
     for inverted in [false, true] {
         let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, height, |x, y| {
             let level = grey[y * width + x];
             if inverted { 255 - level } else { level }
         });
-        if let Some(text) = first_text(&image.detect_grids()) {
-            return text;
+        if let Some(texts) = texts_of(&image.detect_grids()) {
+            return texts;
         }
     }
     if changes_at_most_pixels(grey, width) {
@@ -331,7 +366,7 @@ fn read_pixels(grey: &[u8], width: usize, height: usize) -> Result<SecretText, Q
     let mut image = rqrr::PreparedImage::prepare_from_bitmap(wide, high, |x, y| {
         grey[y / ENLARGED * width + x / ENLARGED] < MIDDLE_GREY
     });
-    first_text(&image.detect_grids()).unwrap_or(Err(QrError::NoCode))
+    texts_of(&image.detect_grids()).unwrap_or(Err(QrError::NoCode))
 }
 
 #[cfg(test)]
@@ -348,6 +383,48 @@ mod tests {
         let image = png(PAYLOAD).unwrap();
         assert!(admission::has_signature(&image));
         assert_eq!(read_png(&image).unwrap().as_str(), PAYLOAD);
+    }
+
+    /// `codes` drawn side by side in one picture.
+    fn side_by_side(codes: &[&str]) -> Vec<u8> {
+        let matrices: Vec<Matrix> = codes.iter().map(|code| matrix(code).unwrap()).collect();
+        let side = |matrix: &Matrix| (matrix.size() + 2 * QR_QUIET_MODULES) * CHECK_MODULE_PIXELS;
+        let height = matrices.iter().map(side).max().unwrap();
+        let width: usize = matrices.iter().map(side).sum();
+        let mut rgb = vec![255; width * height * 3];
+        let mut left = 0;
+        for matrix in &matrices {
+            let own = side(matrix);
+            let mut pixels = vec![0; own * own];
+            draw(matrix, &mut pixels, own, CHECK_MODULE_PIXELS as f64);
+            for (at, level) in pixels.iter().enumerate() {
+                let place = (at / own * width + left + at % own) * 3;
+                rgb[place..place + 3].fill(*level);
+            }
+            left += own;
+        }
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, width as u32, height as u32);
+        encoder.set_color(png::ColorType::Rgb);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&rgb).unwrap();
+        writer.finish().unwrap();
+        file
+    }
+
+    /// Every code of a picture is read, one shown twice once; asked for the one text of a picture,
+    /// different codes are refused rather than one of them picked (AUD-029-UI006).
+    #[test]
+    fn a_picture_of_several_codes_gives_each_and_no_single_one() {
+        let both = side_by_side(&[PAYLOAD, "another code"]);
+        let texts = read_all_png(&both).unwrap();
+        let mut texts: Vec<&str> = texts.iter().map(SecretText::as_str).collect();
+        texts.sort_unstable();
+        assert_eq!(texts, [PAYLOAD, "another code"]);
+        assert_eq!(read_png(&both).unwrap_err(), QrError::Several);
+        assert_eq!(QrError::Several.code(), "cli.qr-input.several-codes");
+        let twice = side_by_side(&[PAYLOAD, PAYLOAD]);
+        assert_eq!(read_png(&twice).unwrap().as_str(), PAYLOAD);
     }
 
     #[test]

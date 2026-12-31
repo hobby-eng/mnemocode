@@ -625,6 +625,7 @@
     "core.bip32.depth-exceeded": "BIP32 public library admission: a child beyond the one-byte depth cannot be serialized truthfully.",
     "export.qr-image.capacity": "Hidden QR records (ADR 0012): the visible and hidden UTF-8 texts exceed level-M version-40 capacity.",
     "export.qr-image.no-hidden-record": "Hidden QR records (ADR 0012): no valid checked hidden envelope was found.",
+    "cli.qr-input.several-codes": "A picture of several QR codes with different texts, of which one would otherwise be taken without a word.",
     "cli.card-files.incomplete": "Decode or Restore from card files: the one backup or set they hold lacks a card, or its shares differ or are damaged; too few whole shares are read and counted with others; TS read no card files",
     "cli.card-files.several": "Decode or Restore from card files without a terminal to choose on: they hold several complete backups; TS read no card files",
     "export.printed-codes.missing-card": "Decode from card files: a card of the backup is missing among the files given; TS read no card files",

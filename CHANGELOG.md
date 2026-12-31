@@ -40,6 +40,7 @@
 - `recovery::reading::BackupReading::unsaid_repair` and, in the browser, `ReadBackup.unsaidRepair(form)` tell of codes that end with repair words nobody named; `unsaidRepairMode(form)` gives the mode `repaired` needs. `repair::agreeing` gives their mode and number.
 - `HeirRoute::decode_repaired` gives a program's own steps for a backup with repair words. `HeirRoute::read_pattern(mode, dates)` takes the mode, which its steps must name.
 - `recovery::reading::BackupReading::codes` and `missing_codes` refuse codes of another number of words than given: `BackupError::WordsDiffer` (`core.encoded-backup.words-differ`), `MarkedError::WordsDiffer` (`core.missing-codes.words-differ`).
+- `qr::read_all_png` and `qr::hidden::read_all_png` give every QR code of a picture; `read_png` refuses several different ones: `QrError::Several` (`cli.qr-input.several-codes`).
 - `mnemocode_embroidery::found::Item::short` and, in the browser, `FoundBackups.short(at)` tell a set of too few whole shares, which can be counted with others; `warning` tells of a damaged share left out of it.
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.
 - `PhraseError::NoMemory` (`core.words.no-memory`): the system gave no memory for a passphrase's normal form.
