@@ -68,6 +68,17 @@ pub(crate) fn refused(error: &impl Refusal) -> Value {
     json!({ "code": error.code(), "message": error.to_string(), "kind": kind })
 }
 
+/// The recorded `lines` with the number of shares that would settle a repair said as the estimate it
+/// is.
+pub(crate) fn in_new_words(lines: &Value) -> Value {
+    let recorded = lines.to_string();
+    let written = recorded.replace(
+        " would settle everything.",
+        " would likely settle everything.",
+    );
+    serde_json::from_str(&written).expect("the same lines")
+}
+
 /// A line of a report as the recorder writes it.
 pub(crate) fn line_value(line: &ReportLine) -> Value {
     match line {

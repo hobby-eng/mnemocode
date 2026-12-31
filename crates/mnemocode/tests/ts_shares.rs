@@ -36,8 +36,8 @@ use serde_json::{Map, Value, json};
 mod common;
 
 use common::{
-    close, items, line_value, mode_named, optional, original_seedshift, refused, repairs_list,
-    text, texts,
+    close, in_new_words, items, line_value, mode_named, optional, original_seedshift, refused,
+    repairs_list, text, texts,
 };
 
 const RECORDED: &str = include_str!("../../../vectors/ts-0.1.0/shares-v1.json");
@@ -399,7 +399,7 @@ fn check_assessment(assessment: &JointAssessment, entry: &Value, name: &str) {
 fn check_report(assessment: &JointAssessment, places: &[usize], entry: &Value, name: &str) {
     let report = RepairReport::new(assessment.clone(), PACE, Some(places)).expect("a pace");
     let lines: Vec<Value> = report.lines().iter().map(line_value).collect();
-    assert_eq!(json!(lines), entry["lines"], "{name}");
+    assert_eq!(json!(lines), in_new_words(&entry["lines"]), "{name}");
     assert!(close(report.seconds(None), &entry["seconds"]), "{name}");
     assert!(
         close(report.seconds(Some(DATE_WORK)), &entry["secondsWithDates"]),
