@@ -595,6 +595,85 @@ fn a_wrong_option_leaves_no_empty_file_behind() {
     assert_eq!(outputs(&folder), before);
 }
 
+/// So are a secret that no option names, a folder in the place of its file and, for the old backup of
+/// Re-encode, a count of words, dates and a last word that its mode does not take (AUD-029-FUN007).
+#[test]
+fn a_command_without_its_secret_leaves_no_empty_file_behind() {
+    let folder = folder("early-sources");
+    saved(&folder, &encode(&["--output", "codes.txt"]));
+    fs::create_dir(folder.join("empty")).unwrap();
+    let before = outputs(&folder);
+    let no_phrase = "Provide the mnemonic in a file";
+    let no_codes = "Provide the encoded input in a file, in a QR image";
+    let no_share = "Provide at least one complete share";
+    let cases = [
+        (
+            "encode --mode direct --format unicode --output new.txt",
+            no_phrase,
+        ),
+        (
+            "encode --mode direct --format unicode --mnemonic-file empty --output new.txt",
+            "The mnemonic file must be a regular file.",
+        ),
+        (
+            "sskr-split --threshold 2 --shares 3 --output new.txt",
+            no_phrase,
+        ),
+        ("sskr-export --output new.txt", no_share),
+        (
+            "re-encode --recognised --mode direct --format unicode --output new.txt",
+            no_codes,
+        ),
+        (
+            "qr-hide --input-file empty --qr new.png",
+            "could not be read. Check that the file exists and is readable.",
+        ),
+        (
+            "recover-word --candidates-file new.age --plaintext-candidates",
+            no_phrase,
+        ),
+        (
+            "recover-date --candidates-file new.age --plaintext-candidates",
+            no_codes,
+        ),
+        (
+            "sskr-combine --candidates-file new.age --plaintext-candidates",
+            no_share,
+        ),
+        (
+            "sskr-combine --share-file shares.txt --candidates-file new.age",
+            "Protect the candidates",
+        ),
+        (
+            "recover-date --input-file codes.txt --candidates-file new.age --plaintext-candidates",
+            "Provide dates, including at least one pattern",
+        ),
+    ];
+    for (line, refusal) in cases {
+        let args: Vec<&str> = line.split(' ').collect();
+        assert_refused(&folder, &args, refusal);
+    }
+    let old = "re-encode --recognised --mode direct --format unicode --input-file codes.txt --output new.txt";
+    let old_backup = [
+        ("--words 13", "The mnemonic word count must be"),
+        (
+            "--old-mode direct --old-dates-file dates.txt",
+            "Dates cannot be used in direct mode.",
+        ),
+        ("--old-mode seedshift", "requires at least one date."),
+        (
+            "--old-mode direct --last-word-file dates.txt",
+            "takes no last word.",
+        ),
+    ];
+    for (more, refusal) in old_backup {
+        let line = format!("{old} {more}");
+        let args: Vec<&str> = line.split(' ').collect();
+        assert_refused(&folder, &args, refusal);
+    }
+    assert_eq!(outputs(&folder), before);
+}
+
 /// An option that would do nothing is refused, for shares and patterns as for the cards of a phrase:
 /// a page size beside separate cards, a card's QR image without cards, and a hidden QR code where no
 /// QR code is made (AUD-029-FUN006, AUD-029-FUN008, AUD-029-FUN009).

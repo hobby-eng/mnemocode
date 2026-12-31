@@ -29,6 +29,7 @@ use super::share_output::{
     Presentation, ShareCards, check_share_cards_printable, export_options, in_form, print_shares,
     save_shares, share_format, share_format_named,
 };
+use super::sources::check_phrase_source;
 use crate::args::{Parsed, assert_single_values, integer_option, option_label, value};
 use crate::gate::Stop;
 use crate::os::SystemRandom;
@@ -332,7 +333,8 @@ pub(crate) fn split_checked(
 
 /// The checks of the command's own options, which read no secret, before its outputs are made.
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
-    prepare_split(parsed, false).map(drop)
+    prepare_split(parsed, false)?;
+    check_phrase_source(parsed)
 }
 
 /// Runs the command.

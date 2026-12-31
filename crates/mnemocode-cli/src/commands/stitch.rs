@@ -31,6 +31,7 @@ use super::pattern_questions::ask_size;
 use super::resolved;
 use super::saving::{ResultName, folder_taken, save_output};
 use super::share_output::report_qr_verified;
+use super::sources::check_phrase_source;
 use super::sskr_split::SHARE_RANGE;
 use crate::args::{Parsed, integer_option, is_on, value};
 use crate::gate::Stop;
@@ -263,6 +264,9 @@ pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     original_copy_requested(parsed)?;
     masked_words_requested(parsed, mode)?;
     validate_heir_sheet_options(parsed)?;
+    if !is_on(parsed, "shares") {
+        check_phrase_source(parsed)?;
+    }
     // A picture that makes no pattern of that width is refused before the PDF is reserved; on the
     // private screen another picture is asked for instead, so it is read only there.
     if !is_on(parsed, "ask-secrets") {

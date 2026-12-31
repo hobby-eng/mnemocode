@@ -155,7 +155,9 @@ fn codes_that_end_with_repair_words_are_not_read_whole_without_an_option() {
     assert_refused(&dir, &decode, refusal);
     assert_refused(&dir, &decode, "with --repair 3 --mode direct.");
     // The commands without --repair for these codes are told the same, and --words settles it.
-    let recover = ["recover-date", "--input-file", "codes.txt"];
+    let mut recover = vec!["recover-date", "--input-file", "codes.txt"];
+    recover.extend(["--mode", "seedshift", "--dates-file", common::DATES]);
+    recover.extend(["--master-fingerprint", "73c5da0a"]);
     assert_refused(&dir, &recover, refusal);
     let mut re_encode = vec!["re-encode", "--input-file", "codes.txt", "--recognised"];
     re_encode.extend([

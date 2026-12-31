@@ -30,6 +30,7 @@ use super::share_output::{
     print_shares, save_shares, share_format,
 };
 use super::share_repair::{TypedShares, add_more_shares, mend_shares, report_repairs};
+use super::sources::check_share_source;
 use super::sskr_combine::{
     AfterFew, Recovery, RestoreRules, Restoring, check_recovery_settings, recovery_settings,
     restore_phrases,
@@ -461,7 +462,8 @@ fn restored_places(restored: &Restoring) -> &[usize] {
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     checked_options(parsed)?;
     let (mode, wallet) = check_recovery_settings(parsed)?;
-    check_repairable(mode, wallet)
+    check_repairable(mode, wallet)?;
+    check_share_source(parsed)
 }
 
 /// Refuses a mode and a wallet, given or not, by which a repair could not tell the right shares.

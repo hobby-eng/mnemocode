@@ -90,38 +90,40 @@ impl Refusal for CandidatesError {
     }
 }
 
-/// The protection chosen with the options; none when, on the private screen, a passphrase is asked
+/// The checks of the options of a list, which read no key and no passphrase, before its file is made:
+/// one protection beside --candidates-file, unless the private screen asks for a passphrase.
+pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
+    let protections = CANDIDATE_PROTECTION_OPTIONS
+        .iter()
+        .filter(|key| parsed.contains_key(**key))
+        .count();
+    let refusal = match (value(parsed, "candidates-file"), protections) {
+        (None, 1..) => CandidatesError::NoFile,
+        (Some(_), 0) if !is_on(parsed, "ask-secrets") => CandidatesError::NoProtection,
+        (Some(_), 2..) => CandidatesError::OneProtection,
+        _ => return Ok(()),
+    };
+    Err(refusal.into())
+}
+
+/// The protection chosen with the options, checked; none when, on the private screen, a passphrase is asked
 /// later.
 fn protection_of(parsed: &Parsed, gate: &mut Gate) -> Result<Option<Protection>, Stop> {
-    let key = value(parsed, "candidates-key");
-    let key_file = value(parsed, "candidates-key-file");
-    let passphrase_file = value(parsed, "candidates-passphrase-file");
-    let plaintext = is_on(parsed, "plaintext-candidates");
-    let given = [key, key_file, passphrase_file].iter().flatten().count();
-    if given + usize::from(plaintext) > 1 {
-        return Err(CandidatesError::OneProtection.into());
-    }
-    if let Some(key) = key {
+    if let Some(key) = value(parsed, "candidates-key") {
         gate.ready()?;
         return Ok(Some(Protection::key(key)?));
     }
-    if let Some(path) = key_file {
+    if let Some(path) = value(parsed, "candidates-key-file") {
         gate.ready()?;
         let text = read_input_path(Path::new(path), "The Scanner's key file", PATH_LIMIT, false)?;
         return Ok(Some(Protection::key(&text)?));
     }
-    if let Some(path) = passphrase_file {
+    if let Some(path) = value(parsed, "candidates-passphrase-file") {
         gate.ready()?;
         let text = read_input_path(Path::new(path), "The passphrase file", PATH_LIMIT, false)?;
         return Ok(Some(Protection::passphrase(&text)?));
     }
-    if plaintext {
-        return Ok(Some(Protection::None));
-    }
-    if is_on(parsed, "ask-secrets") {
-        return Ok(None);
-    }
-    Err(CandidatesError::NoProtection.into())
+    Ok(is_on(parsed, "plaintext-candidates").then_some(Protection::None))
 }
 
 /// The answer, with `value`, that stops after a search that found more candidates than a list
@@ -236,13 +238,8 @@ pub(crate) struct CandidatesFile {
 impl CandidatesFile {
     /// The candidates file given, and its protection, checked before any secret is asked.
     pub(crate) fn of(parsed: &Parsed) -> Result<Option<Self>, Stop> {
+        check(parsed)?;
         let Some(path) = value(parsed, "candidates-file") else {
-            if CANDIDATE_PROTECTION_OPTIONS
-                .iter()
-                .any(|key| parsed.contains_key(*key))
-            {
-                return Err(CandidatesError::NoFile.into());
-            }
             return Ok(None);
         };
         // A file that the outputs reserved before the secret was checked then and is this command's

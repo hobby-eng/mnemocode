@@ -17,7 +17,7 @@ use mnemocode::refusal::Refusal;
 use super::backup_questions::{
     BackupQuestion, ask_encoded_codes, show_encoded_fingerprint, typed_after_file,
 };
-use super::candidates_file::CandidatesFile;
+use super::candidates_file::{self, CandidatesFile};
 use super::date_search::{
     AfterDateSearch, AfterSearch, DateRequest, ask_after_date_search, ask_dates, date_match_notes,
     max_candidates_of, max_results_of, progress_every_of, recovery_dates_prompt,
@@ -25,11 +25,13 @@ use super::date_search::{
 };
 use super::decode::encoded_fingerprint_of;
 use super::given::{
-    assert_asked_encoded_input, backup_from_options, date_input_text, given_form, transform_mode,
+    assert_asked_encoded_input, backup_from_options, date_input_text, given_form, given_mode,
+    phrase_words,
 };
-use super::wallet_options::{GivenWallet, given_wallet};
+use super::sources::check_encoded_source;
+use super::wallet_options::{GivenWallet, check_given_wallet, given_wallet, wallet_evidence_given};
 use super::wallet_question::{WalletAnswer, ask_wallet_evidence};
-use crate::args::{Parsed, is_on, value};
+use crate::args::{Parsed, is_on};
 use crate::gate::Stop;
 use crate::terminal::{NoticeKind, leave_result, notice};
 
@@ -110,8 +112,8 @@ impl Refusal for RecoverDateError {
 }
 
 /// Refuses a mode that gives a valid phrase for every date without a wallet to tell them apart.
-fn check_evidence(mode: Mode, wallet: &GivenWallet) -> Result<(), RecoverDateError> {
-    if wallet_needed(mode) && wallet.check.is_none() {
+fn check_evidence(mode: Mode, wallet_given: bool) -> Result<(), RecoverDateError> {
+    if wallet_needed(mode) && !wallet_given {
         return Err(RecoverDateError::NoEvidence);
     }
     Ok(())
@@ -137,17 +139,9 @@ impl Settings {
         let progress_every = progress_every_of(parsed)?;
         let max_candidates = max_candidates_of(parsed)?;
         let target = CandidatesFile::of(parsed)?;
-        // A record may name another mode or format; the reading settles that.
-        let named_mode = value(parsed, "mode").is_some();
-        if named_mode && !transform_mode(parsed, None)?.masked() {
-            return Err(RecoverDateError::SeedshiftOnly.into());
-        }
-        given_form(parsed)?;
+        let named_mode = check_named(parsed)?;
         let wallet = given_wallet(parsed)?;
-        if !is_on(parsed, "ask-secrets") && named_mode {
-            // From the command line nothing can be asked later; a record names its own mode.
-            check_evidence(transform_mode(parsed, None)?, &wallet)?;
-        }
+        check_named_evidence(parsed, named_mode, wallet.check.is_some())?;
         if target.is_some() {
             CandidatesFile::check_listable(wallet.passphrase())?;
         }
@@ -196,6 +190,46 @@ impl Settings {
     }
 }
 
+/// The mode that --mode names, none where a record may name it, and the form: refused where dates
+/// recover nothing or the form is none.
+fn check_named(parsed: &Parsed) -> Result<Option<Mode>, Stop> {
+    let mode = given_mode(parsed)?;
+    if mode.is_some_and(|mode| !mode.masked()) {
+        return Err(RecoverDateError::SeedshiftOnly.into());
+    }
+    given_form(parsed)?;
+    Ok(mode)
+}
+
+/// Refuses a named mode that needs a wallet where none is given: from the command line nothing can
+/// be asked later.
+fn check_named_evidence(parsed: &Parsed, mode: Option<Mode>, wallet: bool) -> Result<(), Stop> {
+    match mode {
+        Some(mode) if !is_on(parsed, "ask-secrets") => Ok(check_evidence(mode, wallet)?),
+        _ => Ok(()),
+    }
+}
+
+/// The checks of the command's own options, which read no secret, before its candidate list is made.
+pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
+    max_results_of(parsed)?;
+    progress_every_of(parsed)?;
+    max_candidates_of(parsed)?;
+    candidates_file::check(parsed)?;
+    let mode = check_named(parsed)?;
+    check_given_wallet(parsed)?;
+    check_named_evidence(parsed, mode, wallet_evidence_given(parsed))?;
+    phrase_words(parsed)?;
+    check_encoded_source(parsed)?;
+    let dated = ["date", "dates-file"]
+        .iter()
+        .any(|key| parsed.contains_key(*key));
+    if !dated && !is_on(parsed, "ask-secrets") {
+        return Err(RecoverDateError::NoDates.into());
+    }
+    Ok(())
+}
+
 /// Runs the command.
 pub(crate) fn run(parsed: &Parsed) -> Result<(), Stop> {
     let mut settings = Settings::of(parsed)?;
@@ -212,7 +246,7 @@ fn recover_from_options(parsed: &Parsed, settings: &mut Settings) -> Result<(), 
     if !mode.masked() {
         return Err(RecoverDateError::SeedshiftOnly.into());
     }
-    check_evidence(mode, &settings.wallet)?;
+    check_evidence(mode, settings.wallet.check.is_some())?;
     let typed = date_input_text(parsed)?;
     if typed.is_empty() {
         return Err(RecoverDateError::NoDates.into());

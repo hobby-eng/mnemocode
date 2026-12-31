@@ -79,6 +79,15 @@ const WHICH_FORMAT: &str = "The input fits more than one format. Which format wa
 pub(crate) const DATES_OPTION: &str = "date";
 /// What a refusal of a file of the encoded seed phrase names it by.
 pub(crate) const ENCODED_INPUT_FILE: &str = "The encoded input file";
+/// The encoded seed phrase in the refusals of its source: what it is, its file, and where it may be.
+pub(crate) const ENCODED_SOURCE: (&str, &str, &str) = (
+    "the encoded input",
+    ENCODED_INPUT_FILE,
+    "in a file, in a QR image",
+);
+/// The seed phrase in the refusals of its source.
+pub(crate) const PHRASE_SOURCE: (&str, &str, &str) =
+    ("the mnemonic", "The mnemonic file", "in a file");
 /// Where the person reads Shamir shares, for a share given in place of the codes.
 pub(crate) const SHARE_READER: &str = "Restore a seed phrase from Shamir shares";
 /// The menu's entry that decodes, which a seed phrase typed in place of a share is sent to.
@@ -402,16 +411,7 @@ fn encoded_text(parsed: &Parsed, regular_only: bool) -> Result<SecretText, Stop>
                 true,
             )?);
         }
-        return text_input(
-            parsed,
-            "input",
-            (
-                "the encoded input",
-                ENCODED_INPUT_FILE,
-                "in a file, in a QR image",
-            ),
-            SHARE_SET_LIMIT,
-        );
+        return text_input(parsed, "input", ENCODED_SOURCE, SHARE_SET_LIMIT);
     };
     if value(parsed, "input").is_some() || value(parsed, "input-file").is_some() {
         return Err(GivenError::OneEncodedSource.into());
@@ -915,12 +915,7 @@ pub(crate) fn phrase_and_dates(
         let phrase = match known {
             Some(phrase) => phrase.copy(),
             None => {
-                let text = text_input(
-                    parsed,
-                    "mnemonic",
-                    ("the mnemonic", "The mnemonic file", "in a file"),
-                    PHRASE_LIMIT,
-                )?;
+                let text = text_input(parsed, "mnemonic", PHRASE_SOURCE, PHRASE_LIMIT)?;
                 Phrase::parse(&text)?
             }
         };

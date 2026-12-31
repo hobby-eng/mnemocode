@@ -31,6 +31,7 @@ use super::heir_sheet::{save_heir_sheet, validate_heir_sheet_options};
 use super::resolved;
 use super::saving::{ResultName, save_output};
 use super::share_output::{report_qr_verified, step_failed};
+use super::sources::check_phrase_source;
 use super::sskr_split::{CheckedSplit, prepare_split, split_checked};
 use crate::args::{Parsed, choice_option, is_on, option_label, value};
 use crate::gate::Stop;
@@ -502,7 +503,8 @@ pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     if super::configure::asks_options(parsed) {
         return Ok(());
     }
-    prepare_encode(parsed).map(drop)
+    prepare_encode(parsed)?;
+    check_phrase_source(parsed)
 }
 
 /// Checks every option of Encode, the destinations included, before the phrase is asked or read,

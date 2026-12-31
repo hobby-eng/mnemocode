@@ -25,12 +25,15 @@ use mnemocode::secret::{SecretBytes, SecretText};
 use mnemocode::wallet::evidence::{Place, WalletMatch};
 
 use super::asking::{AfterFailure, WHAT_NOW, after_failure, secret_until};
-use super::candidates_file::{CandidatesFile, ask_candidate_list, stop_without_list_answer};
+use super::candidates_file::{self, CandidatesFile, ask_candidate_list, stop_without_list_answer};
 use super::found::{candidate_label, candidate_lines, matched_at, matched_on_terminal};
-use super::given::{PATTERN_LIMIT, PHRASE_SECRET_OPTIONS, text_input};
+use super::given::{PATTERN_LIMIT, PHRASE_SECRET_OPTIONS, PHRASE_SOURCE, text_input};
 use super::output_questions::task_folder;
 use super::searching::run_search;
-use super::wallet_options::{AskedEvidence, GivenWallet, given_wallet, wallet_option_given};
+use super::sources::check_phrase_source;
+use super::wallet_options::{
+    AskedEvidence, GivenWallet, check_given_wallet, given_wallet, wallet_option_given,
+};
 use super::wallet_question::{
     WalletAnswer, ask_wallet_evidence, change_wallet_answer, check_wallet_answer,
 };
@@ -754,6 +757,13 @@ fn list_of(mut options: Vec<String>) -> Result<Option<CandidatesFile>, Stop> {
     CandidatesFile::of(&parsed)
 }
 
+/// The checks of the command's own options, which read no secret, before its candidate list is made.
+pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
+    candidates_file::check(parsed)?;
+    check_given_wallet(parsed)?;
+    check_phrase_source(parsed)
+}
+
 /// Runs the command.
 pub(crate) fn run(parsed: &Parsed, protection: &mut Protection) -> Result<(), Stop> {
     let rules = PhraseRules {
@@ -791,12 +801,7 @@ pub(crate) fn run(parsed: &Parsed, protection: &mut Protection) -> Result<(), St
     };
     let read = |listed: bool| -> Result<PhraseSearch, Stop> {
         if !asked {
-            let text = text_input(
-                parsed,
-                "mnemonic",
-                ("the mnemonic", "The mnemonic file", "in a file"),
-                PATTERN_LIMIT,
-            )?;
+            let text = text_input(parsed, "mnemonic", PHRASE_SOURCE, PATTERN_LIMIT)?;
             return parse_phrase(&text, rules, listed);
         }
         let ask = Ask {

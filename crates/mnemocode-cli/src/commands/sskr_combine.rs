@@ -27,7 +27,7 @@ use super::asking::{WHAT_NOW, or_back_or_cancel};
 use super::backup_questions::{
     SHARE_SEEDSHIFT_QUESTION, share_seedshift_choices, show_encoded_fingerprint,
 };
-use super::candidates_file::CandidatesFile;
+use super::candidates_file::{self, CandidatesFile};
 use super::date_search::{
     CHANGE_DATES_LABEL, DATES_AGAIN, PROGRESS_EVERY, ask_dates, max_candidates_of,
     wallet_explanation, with_date_progress,
@@ -830,6 +830,14 @@ fn name_mode(options: &mut Parsed, quit: &'static str) -> Result<bool, Stop> {
         Chosen::Back => Ok(false),
         Chosen::Cancelled => Err(Stop::Cancelled),
     }
+}
+
+/// The checks of the command's own options, which read no secret, before its candidate list is made.
+pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
+    assert_single_values(parsed, &REPEATABLE_OPTIONS)?;
+    check_recovery_settings(parsed)?;
+    candidates_file::check(parsed)?;
+    check_share_source(parsed)
 }
 
 /// Runs the command; the private screen asks for a mode that no option names, once the options are

@@ -41,6 +41,7 @@
 - A byte order mark at the start of a BIP39 passphrase file is no longer part of the passphrase.
 - `--card-qr-png` without a QR code on the sheets, and `--card-qr` with separate cards only, are refused; they left an empty file or did nothing. So is `--qr-text` without `--qr` or `--qr-dir`, which was ignored.
 - `--page-size` with separate cards only, and `stitch --qr-hidden` without a QR code, are refused before anything is asked; so is `--last-word-file` for shares in a mode that takes no last word, which was ignored.
+- Every command that saves refuses wrong options, a secret that no option names and a folder in the place of a file before it makes the new files; it left empty ones.
 - The legend of a pattern typed with `?` is refused with how to type it: a row as well as it can be read.
 - `qr-hide` and `qr-open` say where the file was saved, a folder that holds no backup is refused as one, and `--name=value` is refused by the option's name.
 - Codes read without `--mode` get a line that says how they were read: another mode gives another phrase.

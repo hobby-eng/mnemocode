@@ -45,8 +45,13 @@ const RECORD: &str = "The hidden record";
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     let input = required(parsed)?;
     check_shown_text(parsed)?;
-    let Ok(os::FileLook::File { bytes, .. }) = os::look_at_file(&resolved(input)) else {
-        return Ok(());
+    let bytes = match os::look_at_file(&resolved(input)) {
+        Ok(os::FileLook::File { bytes, .. }) => bytes,
+        // As its read refuses it.
+        Ok(os::FileLook::Folder) => {
+            return Err(InputError::File(os::FileError::Unreadable(RECORD)).into());
+        }
+        _ => return Ok(()),
     };
     let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
     if bytes == 0 {

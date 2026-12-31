@@ -10,8 +10,8 @@ use mnemocode::backup::re_encoding::{MatchedBy, ReEncoding, ReEncodingError, wor
 use mnemocode::bip39::phrase::Phrase;
 use mnemocode::dates::Date;
 use mnemocode::forms::Form;
-use mnemocode::modes::Mode;
 use mnemocode::modes::seedshift::Unmasked;
+use mnemocode::modes::{DateWords, Mode};
 use mnemocode::recovery::wallet_check::WalletCheck;
 use mnemocode::refusal::Refusal;
 use mnemocode::text::space::trim;
@@ -25,10 +25,13 @@ use super::decode::{
 use super::encode::{PreparedEncode, prepare_encode};
 use super::encode_questions::{ask_encoding_in, ask_form};
 use super::found::report_checksum;
-use super::given::{DATES_OPTION, PHRASE_LIMIT, given_form, text_input, transform_mode};
+use super::given::{
+    DATES_OPTION, PHRASE_LIMIT, check_date_input, given_form, given_mode, phrase_words, text_input,
+};
 use super::new_backup::Ending;
 use super::output_questions::forget_claimed;
 use super::share_repair::{FirstShare, report_repairs};
+use super::sources::{check_encoded_source, check_last_word_taken};
 use super::sskr_combine::{self, PhrasesAt, Restored, RestoredNext};
 use super::wallet_options::{
     AskedEvidence, GivenWallet, WALLET_EVIDENCE_OPTIONS, check_given_wallet, given_wallet,
@@ -669,12 +672,19 @@ const fn matched_by_of(asked: &AskedEvidence) -> MatchedBy {
     }
 }
 
-/// The old backup's mode and form, which Decode checks before its first question too, in its own
-/// words.
+/// The old backup's mode, form and words, which Decode checks before its first question too, in its
+/// own words; and from the command line, where nothing is asked later, whether its codes are given
+/// and its dates and last word suit the mode named. A record may name its own.
 fn check_old_backup(old: &Parsed) -> Result<(), Stop> {
     of_old_backup(|| {
-        transform_mode(old, None)?;
         given_form(old)?;
+        phrase_words(old)?;
+        check_encoded_source(old)?;
+        if let Some(mode) = given_mode(old)? {
+            check_date_input(old, mode, DateWords::Codes)?;
+            let last_word = [LAST_WORD_OPTION, "last-word-file"];
+            check_last_word_taken(mode, last_word.iter().any(|key| old.contains_key(*key)))?;
+        }
         Ok(())
     })
 }

@@ -159,7 +159,7 @@ pub(crate) const COMMANDS: [Command; 14] = [
         secret: true,
         run: Run::Options(recover_date::run),
         asks_outputs: None,
-        check: None,
+        check: Some(recover_date::check),
     },
     Command {
         name: "recover-word",
@@ -169,7 +169,7 @@ pub(crate) const COMMANDS: [Command; 14] = [
         secret: true,
         run: Run::Ruling(recover_word::run),
         asks_outputs: Some(recover_word::offers_candidate_list),
-        check: None,
+        check: Some(recover_word::check),
     },
     Command {
         name: "sskr-combine",
@@ -179,7 +179,7 @@ pub(crate) const COMMANDS: [Command; 14] = [
         secret: true,
         run: Run::Options(sskr_combine::run),
         asks_outputs: None,
-        check: None,
+        check: Some(sskr_combine::check),
     },
     Command {
         name: "sskr-export",

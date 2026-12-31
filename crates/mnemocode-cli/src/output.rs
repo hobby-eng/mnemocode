@@ -36,6 +36,9 @@ pub(crate) const FILE_INPUTS: [&str; 13] = [
     "picture",
 ];
 
+/// The file inputs that take a folder too, searched for backups or shares.
+const FOLDER_INPUTS: [&str; 2] = ["input-file", "share-file"];
+
 /// Why the outputs cannot be used.
 #[derive(Debug)]
 pub(crate) enum OutputError {
@@ -71,6 +74,8 @@ pub(crate) enum OutputError {
     NotResolved,
     /// An input that cannot be read, by its option's label.
     UnreadableInput(&'static str),
+    /// A folder in the place of an input's file, by its option's label.
+    FolderInput(&'static str),
     /// A result that standard output did not take: the system's words.
     ResultNotWritten(String),
     /// A file's folder is a file.
@@ -134,6 +139,7 @@ impl std::fmt::Display for OutputError {
                 f,
                 "The {label} could not be read. Check that the file exists and is readable."
             ),
+            Self::FolderInput(label) => write!(f, "The {label} must be a regular file."),
             Self::ResultNotWritten(words) => write!(
                 f,
                 "The result could not be written to standard output: {words}."
@@ -176,6 +182,7 @@ impl Refusal for OutputError {
             Self::WritesClosed => "cli.output-paths.writes-closed",
             Self::NotResolved => "cli.output-paths.output-path-could-not-resolved-safely",
             Self::UnreadableInput(label) => FileError::Unreadable(label).code(),
+            Self::FolderInput(label) => FileError::NotAFile(label).code(),
             Self::ResultNotWritten(_) => "cli.output-paths.result-not-written",
             Self::FileFolderIsAFile => "cli.output-paths.folder-file",
         }
@@ -380,6 +387,10 @@ pub(crate) fn validate_output_paths(parsed: &Parsed) -> Result<(), OutputError> 
                 }
                 let input = os::real_path(&resolved(source))
                     .map_err(|_| OutputError::UnreadableInput(option_label(key)))?;
+                let folder = matches!(os::look_at_file(&input), Ok(FileLook::Folder));
+                if folder && !FOLDER_INPUTS.contains(&key) {
+                    return Err(OutputError::FolderInput(option_label(key)));
+                }
                 if overlap(left, &input) {
                     return Err(OutputError::OverlapsInput(
                         option_label(left_key),
