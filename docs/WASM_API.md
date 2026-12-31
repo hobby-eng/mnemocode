@@ -1394,7 +1394,7 @@ The sheet for an encoded backup of `words` words in `form`, masked in `mode` wit
 constructor(subtitle: string, address: string, start: string[], steps: string[], date_digit_help?: string | null, size?: string | null);
 ```
 
-A route: the line under the title, the one address that the sheet prints, the steps that open the page, those that lead to the phrase, what to do with an unclear digit of a date, and the size of the sheet, the default where it is left out.
+A route: the line under the title, the one address that the sheet prints, the steps that open the page, those that lead to the phrase (for a pattern they must name the Seedshift that was used, and for a backup with repair words tell the reader to type them with the codes), what to do with an unclear digit of a date, and the size of the sheet, the default where it is left out.
 
 ```ts
 patternSharesSheet(threshold: number, count: number, mode: string, dates: number): Uint8Array;

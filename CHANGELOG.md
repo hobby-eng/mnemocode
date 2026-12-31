@@ -33,6 +33,7 @@
 - What the repair words replaced and filled is still shown once the result is cleared from the private screen.
 - Files of a folder that hold nothing MnemoCode reads are counted in a note.
 - Every QR code of a picture of shares is read. A picture of several different codes is refused where one backup is read; before, one of them was taken.
+- The sheet for heirs of Shamir shares no longer sends an unclear digit of a date to a menu entry that refuses shares.
 - Codes of fewer words than `--words` says are refused; they were read as a shorter phrase.
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
 - `--list-candidates` for Original Seedshift codes counts the phrases, not the sets of codes: a list of a few phrases was refused as one of hundreds. Marks that leave no phrase are said to leave none.

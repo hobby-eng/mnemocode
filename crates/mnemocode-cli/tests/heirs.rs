@@ -114,7 +114,7 @@ fn the_sheet_for_heirs_leads_through_the_menu_in_its_own_words() {
         "Choose \"5 Restore a seed phrase from Shamir shares\".",
         "To \"Was Seedshift used before it was split?\" answer \"MnemoCode Seedshift\".",
         "Type any 3 shares, separated by \";\", then the secret dates as day-month-year (23-09-2026). MnemoCode shows the seed phrase.",
-        "If a digit of a date is unclear, menu entry 6 tries every possibility.",
+        "If a digit of a date is unclear, type ? for it: every digit is tried.",
     ] {
         assert!(shares.contains(words), "{words}: {shares}");
     }

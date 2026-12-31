@@ -19,8 +19,8 @@ use super::backup_questions::{
     share_seedshift_label,
 };
 use super::menu_entries::{
-    ALL_CODES_ANSWER, DECODE, PATTERN_SOURCE, PHRASE_WORDS_QUESTION, RECOVER, RESTORE,
-    TYPED_SOURCE, phrase_words_answer, shown_entry,
+    ALL_CODES_ANSWER, DECODE, PATTERN_SOURCE, PHRASE_WORDS_QUESTION, RESTORE, TYPED_SOURCE,
+    phrase_words_answer, shown_entry,
 };
 use super::repair_questions::repair_answer;
 use super::resolved;
@@ -157,9 +157,9 @@ impl HeirRoute for MenuRoute {
     }
 
     fn date_digit_help(&self) -> Option<String> {
-        RECOVER.key.map(|key| {
-            format!("If a digit of a date is unclear, menu entry {key} tries every possibility.")
-        })
+        // Decode and Restore both take it where they ask for the dates; the menu's own entry for a
+        // forgotten digit reads no shares.
+        Some("If a digit of a date is unclear, type ? for it: every digit is tried.".to_owned())
     }
 }
 
