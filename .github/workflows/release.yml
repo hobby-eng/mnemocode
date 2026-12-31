@@ -178,6 +178,7 @@ jobs:
 
   # macOS needs Apple's SDK, so these two are built on macOS runners.
   macos:
+    needs: advisories
     strategy:
       matrix:
         include:

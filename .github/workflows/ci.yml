@@ -9,7 +9,8 @@ on:
 
 # A newer push to the same branch or pull request makes a running check pointless (CI-03).
 concurrency:
-  group: ci-${{ github.ref }}
+  # A release's call runs under its own name, so that no push to the same ref cancels it.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
