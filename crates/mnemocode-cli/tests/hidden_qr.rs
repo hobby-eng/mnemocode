@@ -4,12 +4,14 @@
 #![cfg(test)]
 #![expect(
     clippy::disallowed_methods,
+    clippy::disallowed_types,
     reason = "integration tests write public fixtures and run the protected CLI"
 )]
 mod common;
 use common::{folder, read, run, saved};
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 #[test]
 fn a_separate_hidden_qr_keeps_the_exact_record_and_the_chosen_public_text() {
@@ -49,6 +51,26 @@ fn a_separate_hidden_qr_keeps_the_exact_record_and_the_chosen_public_text() {
     );
     assert_eq!(read(&dir, "opened.txt"), text.as_bytes());
 }
+
+/// A record at "-" comes from standard input, whatever a folder or a file of that name is.
+#[test]
+fn a_record_from_standard_input_is_hidden_beside_a_folder_named_like_it() {
+    let dir = folder("hidden-qr-dash");
+    fs::create_dir(dir.join("-")).unwrap();
+    let record = dir.join("record.txt");
+    fs::write(&record, "public record").unwrap();
+    let output = common::colour::plain(&mut Command::new(env!("CARGO_BIN_EXE_mnemocode")))
+        .args(["qr-hide", "--input-file", "-", "--qr", "hidden.png"])
+        .current_dir(&dir)
+        .stdin(fs::File::open(&record).unwrap())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}");
+    let hidden = mnemocode::qr::hidden::read_png(&read(&dir, "hidden.png")).unwrap();
+    assert_eq!(hidden.as_str(), "public record");
+}
+
 #[test]
 fn encode_and_decode_use_hidden_qr_without_changing_the_backup() {
     let dir = folder("hidden-qr-backup");

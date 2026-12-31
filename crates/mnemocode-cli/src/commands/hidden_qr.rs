@@ -45,6 +45,9 @@ const RECORD: &str = "The hidden record";
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
     let input = required(parsed)?;
     check_shown_text(parsed)?;
+    if input == "-" {
+        return Ok(());
+    }
     let bytes = match os::look_at_file(&resolved(input)) {
         Ok(os::FileLook::File { bytes, .. }) => bytes,
         // As its read refuses it.
