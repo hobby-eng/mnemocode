@@ -33,6 +33,7 @@
 - `qr-hide` and `qr-open` say where the file was saved, a folder that holds no backup is refused as one, and `--name=value` is refused by the option's name.
 - Codes read without `--mode` get a line that says how they were read: another mode gives another phrase.
 - A marked share of a set whose shares each restore it alone, repaired with a wallet, is refused with the true reason: it is repaired without the wallet.
+- The title and the note of a pattern's chart no longer overlap on narrow pages, and `stitch` names the files saved after the last word to remember.
 
 ### Libraries
 

@@ -24,6 +24,11 @@ const PAGE: (f64, f64) = (210.0, 297.0);
 const MARGIN: f64 = 12.0;
 /// The height of the coloured band at the top of every page, in millimetres.
 const BAND: f64 = 16.0;
+/// The size of a page's title and of the note beside or below it, in points.
+const TITLE_TEXT: f64 = 15.0;
+const NOTE_TEXT: f64 = 8.0;
+/// The least room between a title and a note in one line, in millimetres.
+const BAND_GAP: f64 = 5.0;
 /// Where the line above the page's number lies, in millimetres from the bottom.
 const FOOTER: f64 = 10.0;
 /// The pages of the pattern.
@@ -193,8 +198,14 @@ fn dressed(
         height: BAND,
     });
     page.fill_rect(band, accent, 1.0);
-    page.text(font, title, (MARGIN, 4.6), 15.0, WHITE);
-    right_aligned(&mut page, font, (note, 8.0), (width - MARGIN, 6.6), WHITE);
+    if one_line(font, (title, note), width) {
+        page.text(font, title, (MARGIN, 4.6), TITLE_TEXT, WHITE);
+        let end = (width - MARGIN, 6.6);
+        right_aligned(&mut page, font, (note, NOTE_TEXT), end, WHITE);
+    } else {
+        page.text(font, title, (MARGIN, 2.6), TITLE_TEXT, WHITE);
+        page.text(font, note, (MARGIN, 10.0), NOTE_TEXT, WHITE);
+    }
     let (from, to) = (
         page.point(MARGIN, height - FOOTER),
         page.point(width - MARGIN, height - FOOTER),
@@ -204,6 +215,13 @@ fn dressed(
     let top = height - FOOTER + 2.5;
     right_aligned(&mut page, font, (&foot, 7.5), (width - MARGIN, top), MUTED);
     page
+}
+
+/// Whether the band of a page `width` millimetres wide holds its title and note in one line, with
+/// room between them: the chart page of a small pattern is narrow, and its note goes below.
+fn one_line(font: &UiFont, (title, note): (&str, &str), width: f64) -> bool {
+    let taken = (font.width(title, TITLE_TEXT) + font.width(note, NOTE_TEXT)) / MM;
+    taken + BAND_GAP <= width - 2.0 * MARGIN
 }
 
 /// `text` where the font has every character of it, else `plain`.
@@ -537,6 +555,22 @@ mod tests {
             legend::Reading::Read { entropy: read, .. } => assert_eq!(&*read, &[0x5a; 32]),
             _ => panic!("the PDF's line does not read"),
         }
+    }
+
+    /// The title and the note of a narrow chart page do not lie over each other: they stand one
+    /// below the other, and each fits the page alone (AUD-028-UI005).
+    #[test]
+    fn the_band_of_a_narrow_chart_page_holds_its_title_and_note_apart() {
+        let font = UiFont::load();
+        // A6 upright, A5 upright, A4 upright.
+        let widths = [105.0, 148.0, 210.0];
+        let note = "500 × 500 stitches, one square a stitch";
+        let texts = ("Pattern chart", note);
+        assert_eq!(
+            widths.map(|width| one_line(&font, texts, width)),
+            [false, true, true]
+        );
+        assert!(font.width(note, NOTE_TEXT) / MM <= widths[0] - 2.0 * MARGIN);
     }
 
     #[test]
