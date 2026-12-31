@@ -21,6 +21,7 @@
 ### Recovery and cards
 
 - Codes read from the files of printed cards need `--words`, and codes that agree with repair words at their end need `--repair` or `--words`. Before, one of 32 such backups was read whole and shown as another phrase with a valid checksum.
+- Files of shares kept in different folders are restored together: a folder or an image that holds too few shares of a set is read and counted with the others given. A damaged share in a folder is named and left out.
 - Codes of fewer words than `--words` says are refused; they were read as a shorter phrase.
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
 - `--list-candidates` for Original Seedshift codes counts the phrases, not the sets of codes: a list of a few phrases was refused as one of hundreds. Marks that leave no phrase are said to leave none.
@@ -29,6 +30,7 @@
 
 - `recovery::reading::BackupReading::unsaid_repair` and, in the browser, `ReadBackup.unsaidRepair(form)` tell of codes that end with repair words nobody named; `unsaidRepairMode(form)` gives the mode `repaired` needs. `repair::agreeing` gives their mode and number.
 - `recovery::reading::BackupReading::codes` and `missing_codes` refuse codes of another number of words than given: `BackupError::WordsDiffer` (`core.encoded-backup.words-differ`), `MarkedError::WordsDiffer` (`core.missing-codes.words-differ`).
+- `mnemocode_embroidery::found::Item::short` and, in the browser, `FoundBackups.short(at)` tell a set of too few whole shares, which can be counted with others; `warning` tells of a damaged share left out of it.
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.
 - `PhraseError::NoMemory` (`core.words.no-memory`): the system gave no memory for a passphrase's normal form.
 - `secret::SecretBytes::read_from(label, reader, most)` reads a secret of at most `most` bytes to its end, straight into locked buffers; `read_exact_from(label, reader, bytes)` reads one of a known size into a single buffer.

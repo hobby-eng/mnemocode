@@ -75,8 +75,11 @@ pub(crate) enum CardsError {
     NoneOfKind(&'static str),
     /// A picture named on its own that holds no backup or share.
     PictureHoldsNothing,
-    /// A picture named on its own where shares are asked for that holds something else.
-    PictureHoldsNoShare,
+    /// A folder that holds no backup or share.
+    FolderHoldsNothing,
+    /// A picture named on its own, or a folder, where shares are asked for that holds something
+    /// else: which of the two.
+    HoldsNoShare(&'static str),
 }
 
 impl std::fmt::Display for CardsError {
@@ -96,9 +99,12 @@ impl std::fmt::Display for CardsError {
                 f,
                 "This picture holds no backup or share that MnemoCode reads: no cards, and no QR code that holds one, as a blank QR code holds nothing."
             ),
-            Self::PictureHoldsNoShare => write!(
+            Self::FolderHoldsNothing => {
+                f.write_str("This folder holds no backup or share that MnemoCode reads.")
+            }
+            Self::HoldsNoShare(what) => write!(
                 f,
-                "This picture holds no share: only shares are restored here; where it holds a backup, Decode reads it."
+                "This {what} holds no share: only shares are restored here; where it holds a backup, Decode reads it."
             ),
         }
     }
@@ -114,7 +120,8 @@ impl Refusal for CardsError {
             Self::Several(_) => "cli.card-files.several",
             Self::NoneOfKind(_) => "cli.card-files.none-of-kind",
             Self::PictureHoldsNothing => "cli.card-files.picture-holds-nothing",
-            Self::PictureHoldsNoShare => "cli.card-files.picture-holds-no-share",
+            Self::FolderHoldsNothing => "cli.card-files.folder-holds-nothing",
+            Self::HoldsNoShare(_) => "cli.card-files.holds-no-share",
         }
     }
 }
@@ -248,13 +255,30 @@ fn noted(read: FileRead) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(read);
 }
 
-/// The text of `item`, taken to be read, noted with the `words` said for its cards.
+/// The text of `item`, taken to be read, noted with the `words` said for its cards; a damaged share
+/// left out of it is told.
 fn taken(item: &Item, words: Option<usize>) -> SecretText {
+    if let Some(damage) = &item.warning {
+        crate::terminal::keep_context(
+            crate::terminal::notice_lines(
+                &format!("{}: {damage}.", item.label),
+                crate::terminal::NoticeKind::Warning,
+            ),
+            crate::terminal::Lifetime::Question,
+        );
+    }
     noted(FileRead {
         cards: item.cards.is_some(),
         words,
     });
     item.text()
+}
+
+/// Whether `item` is read: it is complete, or a set of too few whole shares. The restore counts
+/// those over every file given and asks for more, as shares are kept in different places
+/// (AUD-028-FUN005).
+const fn is_read(item: &Item) -> bool {
+    item.trouble.is_none() || item.short
 }
 
 /// How many words the phrase of the cards of `item` has, asked where it is a backup's cards and no
@@ -394,13 +418,13 @@ pub(crate) fn card_codes_unasked(
 }
 
 /// The text of the backup or set of shares at `path`, a file or a folder of files of backups, as a
-/// person types it: a backup's, or its shares a line each; none where it holds nothing of
-/// `wanted`. Where several are complete, the person chooses one where `asking`.
+/// person types it: a backup's, or its shares a line each, too few of them as well; none where it
+/// holds nothing of `wanted`. Where several can be read, the person chooses one where `asking`.
 ///
 /// # Errors
 ///
-/// The files' refusals; [`CardsError::Incomplete`] where none is complete, and
-/// [`CardsError::Several`] where several are and none is asked for; Escape and Shift+Tab at the
+/// The files' refusals; [`CardsError::Incomplete`] where none can be read, and
+/// [`CardsError::Several`] where several can and none is asked for; Escape and Shift+Tab at the
 /// choice as [`Stop::Cancelled`].
 pub(crate) fn card_codes(
     path: &Path,
@@ -449,26 +473,48 @@ fn read(
         } else {
             parent
         };
-        if let Some(whole) = items_at(parent)?
-            .0
-            .into_iter()
-            .find(|item| item.set.as_ref() == Some(&set))
-        {
-            items = vec![whole];
+        let short = only.short;
+        match items_at(parent) {
+            Ok((beside, _)) => {
+                if let Some(more) = beside
+                    .into_iter()
+                    .find(|item| item.set.as_ref() == Some(&set) && (is_read(item) || !short))
+                {
+                    // The share named is damaged, and those beside it are too few without it.
+                    if let (false, Some(trouble)) = (short, &more.trouble) {
+                        return Err(Ended::Refused(CardsError::Incomplete(trouble.clone())));
+                    }
+                    items = vec![more];
+                }
+            }
+            Err(InputError::Signal) => return Err(InputError::Signal.into()),
+            // A folder that cannot be searched, such as a large one, keeps the share named itself.
+            Err(error) => crate::terminal::keep_context(
+                crate::terminal::notice_lines(
+                    &format!("The other shares were not looked for beside this file. {error}"),
+                    crate::terminal::NoticeKind::Info,
+                ),
+                crate::terminal::Lifetime::Question,
+            ),
         }
     }
-    let complete: Vec<&Item> = items.iter().filter(|item| item.trouble.is_none()).collect();
-    match (items.len(), complete.as_slice()) {
+    let readable: Vec<&Item> = items.iter().filter(|item| is_read(item)).collect();
+    match (items.len(), readable.as_slice()) {
         // A picture named on its own that holds nothing is refused here, not read as text, and one
         // that holds a backup where shares are asked for is said so; a PDF goes on, as a pattern's
         // legend gives its own refusal (AUD-019-FUN004).
         (0, _) if local_folder(path).is_none() && is_picture(path) => {
             Err(Ended::Refused(if held_any {
-                CardsError::PictureHoldsNoShare
+                CardsError::HoldsNoShare("picture")
             } else {
                 CardsError::PictureHoldsNothing
             }))
         }
+        (0, _) if local_folder(path).is_some() => Err(Ended::Refused(if held_any {
+            CardsError::HoldsNoShare("folder")
+        } else {
+            CardsError::FolderHoldsNothing
+        })),
         (0, _) => Ok(None),
         // One of the kind asked for is taken at once; one of another kind is offered, as the list
         // below offers several, and taken only when the person chooses it.
@@ -507,10 +553,13 @@ fn read(
                 .iter()
                 .enumerate()
                 .map(|(place, item)| Choice {
-                    enabled: item.trouble.is_none(),
+                    enabled: is_read(item),
                     ..Choice::noted(
                         &item.label,
-                        item.trouble.as_ref().unwrap_or(&item.note),
+                        item.trouble
+                            .as_ref()
+                            .filter(|_| !item.short)
+                            .unwrap_or(&item.note),
                         place,
                     )
                 })
@@ -550,8 +599,6 @@ fn read(
 mod tests {
     use super::*;
 
-    /// A folder of as many files as are read is read whole; one more is refused before any file is
-    /// read, also below its first level (AUD-023-FUN001).
     /// A file of the folder whose start cannot be read refuses the folder, as it may hold another
     /// backup; where the account reads past permissions, as root does, it is read (AUD-026-FUN001).
     #[cfg(unix)]
@@ -577,6 +624,8 @@ mod tests {
         .unwrap();
     }
 
+    /// A folder of as many files as are read is read whole; one more is refused before any file is
+    /// read, also below its first level (AUD-023-FUN001).
     #[test]
     #[expect(
         clippy::disallowed_methods,

@@ -1,4 +1,7 @@
 //! Hidden QR records through the real protected command line and normal recovery entry points.
+
+// Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
+#![cfg(test)]
 #![expect(
     clippy::disallowed_methods,
     reason = "integration tests write public fixtures and run the protected CLI"
@@ -6,6 +9,7 @@
 mod common;
 use common::{folder, read, run, saved};
 use std::fs;
+use std::path::Path;
 
 #[test]
 fn a_separate_hidden_qr_keeps_the_exact_record_and_the_chosen_public_text() {
@@ -200,16 +204,57 @@ fn a_blank_qr_code_named_on_its_own_is_said_to_hold_nothing() {
     assert!(!said.contains("UTF-8"), "{said}");
 }
 
+/// Saves backup.png in `dir`, the QR code of a public phrase.
+fn save_backup_qr(dir: &Path) {
+    let phrase = format!("{} about", ["abandon"; 11].join(" "));
+    let qr = mnemocode::qr::png(&phrase).expect("a QR code");
+    fs::write(dir.join("backup.png"), &*qr).unwrap();
+}
+
 /// A QR code of a backup given where shares are asked for is said to hold no share,
 /// where it was said to hold nothing (AUD-019-FUN004).
 #[test]
 fn a_backup_s_qr_code_given_as_a_share_is_said_to_hold_no_share() {
     let dir = folder("backup-qr-as-share");
-    let phrase = format!("{} about", ["abandon"; 11].join(" "));
-    let qr = mnemocode::qr::png(&phrase).expect("a QR code");
-    fs::write(dir.join("backup.png"), &*qr).unwrap();
+    save_backup_qr(&dir);
     let output = run(&dir, &["sskr-combine", "--share-file", "backup.png"]);
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{said}");
     assert!(said.contains("This picture holds no share"), "{said}");
+    // So is a folder that holds that backup, and one that holds nothing is said to hold nothing.
+    fs::create_dir(dir.join("backups")).unwrap();
+    fs::rename(dir.join("backup.png"), dir.join("backups/backup.png")).unwrap();
+    fs::create_dir(dir.join("empty")).unwrap();
+    for (arguments, refusal) in [
+        (
+            ["sskr-combine", "--share-file", "backups"],
+            "This folder holds no share",
+        ),
+        (
+            ["sskr-combine", "--share-file", "empty"],
+            "This folder holds no backup or share",
+        ),
+        (
+            ["decode", "--input-file", "empty"],
+            "This folder holds no backup or share",
+        ),
+    ] {
+        let output = run(&dir, &arguments);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{said}");
+        assert!(said.contains(refusal), "{said}");
+    }
+}
+
+/// --find is checked also where a QR image is given, which no folder is searched for.
+#[test]
+fn a_kind_that_find_does_not_know_is_refused_beside_a_qr_image() {
+    let dir = folder("find-unknown");
+    save_backup_qr(&dir);
+    let decode = ["decode", "--qr-file", "backup.png", "--mode", "direct"];
+    assert!(run(&dir, &decode).status.success());
+    let output = run(&dir, &[&decode[..], &["--find", "nonsense"]].concat());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("--find must be"), "{said}");
 }

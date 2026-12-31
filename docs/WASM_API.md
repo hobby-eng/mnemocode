@@ -1979,6 +1979,12 @@ shares(at: number): string[];
 Its shares in the standard form, ur:sskr/…, one for each member found; empty for a backup.
 
 ```ts
+short(at: number): boolean;
+```
+
+Whether it is a set of too few whole shares: a page may take them and count them with shares from other files.
+
+```ts
 text(at: number): string | undefined;
 ```
 
@@ -1994,7 +2000,7 @@ Why it cannot be read, such as "1 share, 2 needed"; undefined where it is comple
 warning(at: number): string | undefined;
 ```
 
-What is wrong with files of it that are not needed, such as a damaged share beyond the threshold; undefined where nothing is.
+What is wrong with files of it that are left out, such as a damaged share beyond the threshold; undefined where nothing is, or where the set cannot be read at all.
 
 ```ts
 readonly count: number;

@@ -337,6 +337,12 @@ impl FoundBackups {
         self.at(at).and_then(|item| item.trouble.clone())
     }
 
+    /// Whether it is a set of too few whole shares: a page may take them and count them with shares
+    /// from other files. A damaged one among its files is told by `warning`.
+    pub fn short(&self, at: f64) -> bool {
+        self.at(at).is_some_and(|item| item.short)
+    }
+
     /// The kinds of file it was read from: "cards", "qr" or "pattern", each once.
     pub fn kinds(&self, at: f64) -> Vec<String> {
         let mut kinds: Vec<String> = self
@@ -394,8 +400,8 @@ impl FoundBackups {
             .unwrap_or_default()
     }
 
-    /// What is wrong with files of it that are not needed, such as a damaged share beyond the
-    /// threshold; undefined where nothing is.
+    /// What is wrong with files of it that are left out, such as a damaged share beyond the
+    /// threshold; undefined where nothing is, or where the set cannot be read at all.
     pub fn warning(&self, at: f64) -> Option<String> {
         self.at(at).and_then(|item| item.warning.clone())
     }

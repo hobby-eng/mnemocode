@@ -242,6 +242,9 @@ pub struct Item {
     pub note: String,
     /// Why it cannot be read; none where it is complete.
     pub trouble: Option<String>,
+    /// Whether it is a set of too few whole shares, which agree: a reader may take them and count
+    /// them with shares from elsewhere. A damaged one among its files is told in `warning`.
+    pub short: bool,
     /// The identifier of its set of shares, in hexadecimal; none for a backup.
     pub set: Option<String>,
     /// How many shares of its group restore it, for a set of one group.
@@ -250,8 +253,8 @@ pub struct Item {
     pub members: Vec<usize>,
     /// The group of each member found, from 1.
     pub groups: Vec<usize>,
-    /// What is wrong with files of it that are not needed, such as a damaged share beyond the
-    /// threshold; none where nothing is.
+    /// What is wrong with files of it that are left out, such as a damaged share beyond the
+    /// threshold; none where nothing is, or where the set cannot be read at all.
     pub warning: Option<String>,
     /// How many cards a backup's cards are, decoys included; none for anything else.
     pub cards: Option<usize>,
@@ -470,6 +473,7 @@ impl Collector {
                 .to_owned(),
                 note: String::new(),
                 trouble: None,
+                short: false,
                 set: None,
                 needed: None,
                 members: Vec::new(),
@@ -550,6 +554,7 @@ impl Collector {
                 label: "Cards of a backup".to_owned(),
                 note: String::new(),
                 trouble: damage.into_iter().next(),
+                short: false,
                 set: None,
                 needed: None,
                 members: Vec::new(),
@@ -660,10 +665,14 @@ fn set_item(set: Set, several: bool, root: &Path) -> Item {
     } else {
         None
     };
-    let warning = (trouble.is_none() && !set.damage.is_empty()).then(|| {
+    let short =
+        trouble.is_some() && set.conflicts.is_empty() && !set.found.is_empty() && set.consistent();
+    let read = trouble.is_none() || short;
+    let warning = (read && !set.damage.is_empty()).then(|| {
         format!(
-            "{} damaged, not needed: {}",
+            "{} damaged{}: {}",
             set.damage.len(),
+            if short { "" } else { ", not needed" },
             set.damage.join("; ")
         )
     });
@@ -680,7 +689,7 @@ fn set_item(set: Set, several: bool, root: &Path) -> Item {
     if !codes.is_empty() {
         what = format!("{what}, {}", codes.join(" and "));
     }
-    if !set.damage.is_empty() && trouble.is_none() {
+    if !set.damage.is_empty() && read {
         what = format!("{what}, {} damaged", set.damage.len());
     }
     // The folder of the set, without "in": the note is short enough for one line.
@@ -696,6 +705,7 @@ fn set_item(set: Set, several: bool, root: &Path) -> Item {
         label,
         note: what,
         trouble,
+        short,
         needed,
         members: set
             .found
@@ -737,7 +747,7 @@ fn shares_label(kinds: &[FileKind]) -> &'static str {
 /// a file's, or the folder that holds them all; none where that is `root` itself.
 #[must_use]
 pub fn place_of(files: &[PathBuf], root: &Path) -> Option<String> {
-    // A file's name is shown, never obeyed: a control character in it becomes U+FFFD.
+    // A file's name is shown, never obeyed: a control character in it is written as its escape.
     let shown = |path: &Path| {
         displayable_os(path.strip_prefix(root).unwrap_or(path).as_os_str()).into_owned()
     };
@@ -963,9 +973,14 @@ mod tests {
             ("c.png", &one[1]),
         ]));
         assert_eq!(copied.members, [1, 2]);
+        // One share alone lacks only the others, which may come from another place.
+        let alone = of_qr(&[("a.png", &one[0]), ("b.png", &one[0])]);
+        assert_eq!(alone[0].trouble.as_deref(), Some("1 share, 2 needed"));
+        assert!(alone[0].short && !copied.short);
         let items = of_qr(&[("a.png", &one[0]), ("b.png", &other[0]), ("c.png", &one[1])]);
         let trouble = items[0].trouble.as_deref().unwrap_or_default();
         assert_eq!(trouble, "different shares with the same number: 1");
+        assert!(!items[0].short);
     }
 
     // AUD-012-SEC005: the cards of a folder keep at most the codes of one file; a file past what is
@@ -1011,7 +1026,8 @@ mod tests {
             warning.starts_with("1 damaged, not needed: card 01"),
             "{warning}"
         );
-        // With one share left whole, the damage is the trouble.
+        // With one share left whole, the damage is part of the trouble, and the whole one can still
+        // be counted with shares from elsewhere (AUD-028-FUN005).
         let mut bad = page_of(&all[2]);
         bad.codes[0].1 = SecretText::copy_of("a card", "FFFF");
         let items = of_cards(vec![vec![page_of(&all[0])], vec![page_of(&all[2]), bad]]);
@@ -1020,6 +1036,9 @@ mod tests {
             trouble.starts_with("1 share, 2 needed; card 01"),
             "{trouble}"
         );
+        assert!(items[0].short);
+        let warning = items[0].warning.as_deref().unwrap_or_default();
+        assert!(warning.starts_with("1 damaged: card 01"), "{warning}");
     }
 
     // AUD-009-FUN001: a share of another set under a set's reference makes no set.
@@ -1042,6 +1061,7 @@ mod tests {
         assert_eq!(items.len(), 1);
         let trouble = items[0].trouble.as_deref().unwrap_or_default();
         assert_eq!(trouble, "shares that do not belong to one set");
+        assert!(!items[0].short);
         // Their own cards under their own reference are a set of their own.
         let items = of_cards(vec![vec![page_of(&theirs[0])], vec![page_of(&theirs[1])]]);
         assert_eq!(readable(items).members, [1, 2]);

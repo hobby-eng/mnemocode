@@ -64,7 +64,7 @@ mnemocode stitch --ask-secrets --picture ./photo.jpg --threshold 2 --shares 3 \
 mnemocode sskr-combine --share-file ./share-patterns --ask-secrets
 ```
 
-`sskr-combine` reads the patterns' PDFs, a folder of them, their legend lines typed or from a file, or their QR images; Decode sends a share's pattern to the restore. A share holds 5 bytes more than the phrase, so its pattern needs a few more threads. [SeedStitch](SEEDSTITCH.md) defines the legend of a share.
+`sskr-combine` reads the patterns' PDFs, a folder of them, their legend lines typed or from a file, or their QR images; Decode sends a share's pattern to the restore. Patterns kept in different places are named one after another, each with its own `--share-file`. A share holds 5 bytes more than the phrase, so its pattern needs a few more threads. [SeedStitch](SEEDSTITCH.md) defines the legend of a share.
 
 ## Share formats
 
@@ -134,7 +134,7 @@ mnemocode sskr-combine --share-file ./selected-shares.txt
 mnemocode sskr-combine --share-qr ./first.png --share-qr ./second.png
 ```
 
-`--share-file` and `--share-qr` may be repeated and used together. A text file holds shares one per line or separated by `;`; one `--share-file -` can read standard input. Raw `--share` values are refused: type shares on the private screen or read them from files/QR images. `--share-file` also takes the PDF, PNG or JPEG files of share cards, a pattern's PDF, a QR image or a folder, read with the folders inside it; the shares of one set found there are read together, and a single file of a share finds the rest of its set in its folder. `--share-qr` reads a PNG image only; give a PDF of share cards or of a pattern with `--share-file`. The format of each share is found automatically, so formats can be mixed. Shares that another program made in several groups are accepted.
+`--share-file` and `--share-qr` may be repeated and used together. A text file holds shares one per line or separated by `;`; one `--share-file -` can read standard input. Raw `--share` values are refused: type shares on the private screen or read them from files/QR images. `--share-file` also takes the PDF, PNG or JPEG files of share cards, a pattern's PDF, a QR image or a folder, read with the folders inside it; the shares of one set found there are read together, and a single file of a share finds the rest of its set in its folder. Shares from different folders are counted together, so name each file or folder. A damaged share in a folder is named and left out, and the whole shares beside it count. `--share-qr` reads a PNG image only; give a PDF of share cards or of a pattern with `--share-file`. The format of each share is found automatically, so formats can be mixed. Shares that another program made in several groups are accepted.
 
 On the private screen, enter the path to a saved text file in the share field, or paste the shares themselves. The file may hold any sufficient subset, such as shares 1 and 3 of a 2-of-3 set. When replacing just one unreadable share, give that share or a file containing only that share.
 
