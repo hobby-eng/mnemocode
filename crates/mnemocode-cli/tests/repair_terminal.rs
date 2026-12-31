@@ -249,6 +249,21 @@ fn codes_found_by_the_encoded_fingerprint_are_compared_with_the_wallet_given() {
     let left = decoded("00000001").left_after_clearing();
     let mismatch = "Nothing shown here matches the master fingerprint given";
     assert!(left.contains(mismatch), "{left}");
+
+    // Of the two phrases that Original Seedshift codes give, the wallet picks its own.
+    let mut args = vec!["decode", "--ask-secrets", "--mode", "seedshift-legacy"];
+    args.extend(["--encoded-fingerprint", "698b721a"]);
+    args.extend(["--master-fingerprint", "b8688df1"]);
+    let marked = "5370 758A 8870 68F1 760B 905E ? 5FBD 7ADF 5021 81DF 77EE";
+    let mut session = typed(&args, marked);
+    session.resize(60, 100);
+    session.wait_for("Enter the dates that mask the seed phrase");
+    session.wait_for_answer_keys();
+    session.press("04-07-1776\r");
+    session.wait_for("12. yellow");
+    session.wait_for("matches the master fingerprint given");
+    let left = session.left_after_clearing();
+    assert!(!left.contains(mismatch), "{left}");
 }
 
 /// Of the two phrases that marked Original Seedshift codes give, the wallet that found the codes has

@@ -765,11 +765,12 @@ fn decode_and_show(
     // Re-encode compares its wallet itself, before anything new is made.
     let wallet = purpose.searches().then_some(wallet);
     let result = if backup.gives_several() {
-        // Of the two phrases the wallet has picked one, or picks it now.
+        // Of the two phrases the wallet has picked one, or picks it now: codes that the encoded
+        // fingerprint found have met no wallet yet.
         let picked = match (&codes.found, wallet) {
-            (Some((_, found)), _) => found.matched()?,
-            (None, Some(wallet)) => picked_by(wallet, backup, &known)?,
-            (None, None) => None,
+            (Some((_, found)), _) if found.phrase.is_some() => found.matched()?,
+            (_, Some(wallet)) => picked_by(wallet, backup, &known)?,
+            (_, None) => None,
         };
         match picked {
             Some(result) => result,
