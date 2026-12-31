@@ -31,7 +31,8 @@ pub const MAX_SEARCH_BITS: u32 = 40;
 pub const MAX_REPAIR_COMBINATIONS: u64 = 1 << MAX_SEARCH_BITS;
 /// Combinations of words that the partly read Unicode codes of all the shares are tried in.
 const CODE_TRIALS: usize = super::marks::MAX_PARTIAL_UNIT_CANDIDATES;
-/// The work all of those may do together for the choices of thresholds and member numbers.
+/// The work all of those may do together for the choices of thresholds and member numbers: the
+/// longest assessment measured took 17 s on a computer (2026-12-31), in steps that can be stopped.
 const TRIAL_WORK: u64 = 1 << 19;
 /// The digest checks on zero bytes of the pace sample.
 const PACE_TRIES: usize = 10_000;
@@ -161,7 +162,8 @@ pub struct JointAssessment {
     pub combinations: f64,
     /// Phrases expected to pass the digest by chance.
     pub expected_false: f64,
-    /// More shares without marks that would settle every open bit.
+    /// How many more shares without marks would likely settle every open bit: an estimate, as the
+    /// equations they add can repeat those there are.
     pub more_shares: usize,
     /// Elements whose reading would leave fewer bits open, best first.
     pub helps: Vec<ElementHelp>,

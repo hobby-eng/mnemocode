@@ -442,7 +442,7 @@ impl RepairReport {
         }
         if assessment.more_shares > 0 {
             lines.push(ReportLine::Hint(format!(
-                "{} more {} without marks would settle everything.",
+                "{} more {} without marks would likely settle everything.",
                 assessment.more_shares,
                 if assessment.more_shares == 1 {
                     "share"

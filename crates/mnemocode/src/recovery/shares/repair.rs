@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use super::flow::{PhrasesFound, ShareRestoreOutcome, match_warnings};
 use super::{NO_SHARE_SETTLED, SEEDSHIFT_REPAIR_NEEDS_WALLET, ShareFlowError};
-use super::{WALLET_CHECK_NEEDS_THRESHOLD, variants_message};
+use super::{WALLET_CHECK_NEEDS_DIGEST, WALLET_CHECK_NEEDS_THRESHOLD, variants_message};
 use crate::bip32::{ExtendedKey, fingerprint_hex};
 use crate::modes::Mode;
 use crate::secret::SecretText;
@@ -332,7 +332,14 @@ pub fn repaired(
         ShareRestoreOutcome::Stopped { lines } => {
             return Ok(ShareRepairOutcome::Stopped { lines });
         }
-        // Shares of a set without a digest are repaired each alone, as too few are (AUD-027-FUN001).
+        // Shares of a set without a digest are repaired each alone, as too few are (AUD-027-FUN001),
+        // which leaves nothing for a wallet to check (AUD-028-UI004).
+        ShareRestoreOutcome::NoDigest { lines, .. } if wallet_given => {
+            return Ok(ShareRepairOutcome::Trouble {
+                message: WALLET_CHECK_NEEDS_DIGEST.to_owned(),
+                lines,
+            });
+        }
         ShareRestoreOutcome::Few { message, lines }
         | ShareRestoreOutcome::NoDigest { message, lines } => {
             return match export_decision(None, wallet_given) {

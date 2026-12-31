@@ -27,6 +27,8 @@
 - Codes of fewer words than `--words` says are refused; they were read as a shorter phrase.
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
 - `--list-candidates` for Original Seedshift codes counts the phrases, not the sets of codes: a list of a few phrases was refused as one of hundreds. Marks that leave no phrase are said to leave none.
+- The number of further shares that a joint repair names is said as likely, as it is an estimate.
+- A marked share of a set whose shares each restore it alone, repaired with a wallet, is refused with the true reason: it is repaired without the wallet.
 
 ### Libraries
 

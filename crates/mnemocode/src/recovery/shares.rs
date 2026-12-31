@@ -23,6 +23,8 @@ use crate::sskr::restore::{RestoreError, ShareSet};
 use crate::sskr::typed::{CompleteOutcome, ShareInput, ShareTrouble};
 use crate::wallet::evidence::EvidenceError;
 
+/// Why a marked share of a set whose shares each restore it alone is not checked against a wallet.
+pub const WALLET_CHECK_NEEDS_DIGEST: &str = "Each share of this set restores it alone, so a marked one is repaired alone, by its own checksum: repair it without the wallet.";
 /// Why a wallet check of shares needs a whole set: no phrase is restored from fewer.
 pub const WALLET_CHECK_NEEDS_THRESHOLD: &str =
     "The wallet can be checked only with as many shares as the threshold.";

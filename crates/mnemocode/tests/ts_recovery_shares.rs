@@ -22,7 +22,8 @@ use mnemocode::recovery::reading::{BackupReading, ReadingRules};
 use mnemocode::recovery::shares::flow::{RestoreFlow, ShareRestoreOutcome, ShareRestoreRequest};
 use mnemocode::recovery::shares::repair::{ShareRepairOutcome, repair_before_restore, repaired};
 use mnemocode::recovery::shares::{
-    SearchLimits, WALLET_CHECK_NEEDS_THRESHOLD, several_sets_note, variants_message,
+    SearchLimits, WALLET_CHECK_NEEDS_DIGEST, WALLET_CHECK_NEEDS_THRESHOLD, several_sets_note,
+    variants_message,
 };
 use mnemocode::refusal::Refusal as _;
 use mnemocode::search::{Search, Step};
@@ -565,20 +566,23 @@ fn a_marked_share_of_a_set_of_one_is_repaired_alone_by_its_checksum() {
         input.add(&marked).expect("a marked share");
         input
     };
-    let request = ShareRestoreRequest {
-        input: input(),
-        mode: Mode::Direct,
-        dates: None,
-        wallet: None,
-        keep: None,
-        limits: SearchLimits {
-            shares: None,
+    let restore = || {
+        restore_of(ShareRestoreRequest {
+            input: input(),
+            mode: Mode::Direct,
             dates: None,
-        },
-        confirmed: false,
-        last_word: None,
+            wallet: None,
+            keep: None,
+            limits: SearchLimits {
+                shares: None,
+                dates: None,
+            },
+            confirmed: false,
+            last_word: None,
+        })
+        .expect("a restore")
     };
-    let restored = restore_of(request).expect("a restore");
+    let restored = restore();
     assert!(
         matches!(restored, ShareRestoreOutcome::NoDigest { .. }),
         "{restored:?}"
@@ -587,6 +591,13 @@ fn a_marked_share_of_a_set_of_one_is_repaired_alone_by_its_checksum() {
         ShareRepairOutcome::Shares { shares, .. } => {
             assert_eq!(shares.len(), 1);
             assert_eq!(shares[0].record.as_str(), whole);
+        }
+        other => panic!("{other:?}"),
+    }
+    // A wallet has nothing to check here, which the outcome says (AUD-028-UI004).
+    match repaired(restore(), &input(), None, true).expect("a repair") {
+        ShareRepairOutcome::Trouble { message, .. } => {
+            assert_eq!(message, WALLET_CHECK_NEEDS_DIGEST);
         }
         other => panic!("{other:?}"),
     }
