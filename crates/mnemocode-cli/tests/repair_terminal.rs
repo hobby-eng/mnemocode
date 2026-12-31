@@ -218,6 +218,39 @@ fn a_wallet_given_for_complete_codes_is_compared_with_their_phrase() {
     assert!(left.contains(mismatch), "{left}");
 }
 
+/// Marked codes that the encoded fingerprint found have met no wallet yet: one given besides is
+/// compared with the phrase they decode to (AUD-029-UI001).
+#[test]
+fn codes_found_by_the_encoded_fingerprint_are_compared_with_the_wallet_given() {
+    // The public phrase of the test below, masked with MnemoCode's Seedshift and 14-07-1789.
+    let marked = "4FB5 758A 54E9 6E20 760B ? 649E 5FBD 5BE8 66FC 81DF 6C42";
+    let decoded = |fingerprint: &str| {
+        let args = [
+            "decode",
+            "--ask-secrets",
+            "--mode",
+            "seedshift",
+            "--encoded-fingerprint",
+            "ac2986f8",
+            "--master-fingerprint",
+            fingerprint,
+        ];
+        let mut session = typed(&args, marked);
+        session.resize(60, 100);
+        session.wait_for("Enter the dates that mask the seed phrase");
+        session.wait_for_answer_keys();
+        session.press("14-07-1789\r");
+        session.wait_for("12. yellow");
+        session
+    };
+    let mut session = decoded("b8688df1");
+    session.wait_for("matches the master fingerprint given");
+    session.left_after_clearing();
+    let left = decoded("00000001").left_after_clearing();
+    let mismatch = "Nothing shown here matches the master fingerprint given";
+    assert!(left.contains(mismatch), "{left}");
+}
+
 /// Of the two phrases that marked Original Seedshift codes give, the wallet that found the codes has
 /// picked one: it alone is shown, and no last word is asked (AUD-029-FUN003).
 #[test]

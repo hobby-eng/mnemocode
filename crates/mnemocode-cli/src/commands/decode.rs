@@ -795,9 +795,10 @@ fn decode_and_show(
     }
     purpose.show(&result, mode, form)?;
     if result.checksum_valid {
-        // Codes that a search found were found by the wallet, and it said so.
-        if let (None, Some(wallet), (_, Some(phrase))) = (&codes.found, wallet, words_of(&result)?)
-        {
+        // A phrase that a search matched was matched by the wallet, and it said so; codes that the
+        // encoded fingerprint or a list picked have met no wallet yet.
+        let matched = matches!(&codes.found, Some((_, found)) if found.phrase.is_some());
+        if let (false, Some(wallet), (_, Some(phrase))) = (matched, wallet, words_of(&result)?) {
             report_wallet(wallet, &[&phrase])?;
         }
         return purpose.decoded(backup, result);
