@@ -1,0 +1,217 @@
+name: Deep checks
+
+# Temporary: the dynamic analysis of an audit, on the tree of the commit below this one.
+on:
+  push:
+    branches: ["draft-aud028-deep"]
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY: nightly-2026-12-19
+
+jobs:
+  miri:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [strict, tree, i686, s390x]
+        part: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup toolchain install $NIGHTLY --profile minimal --component miri,rust-src
+          rustup show
+          cargo install cargo-nextest --locked
+      - name: Miri, each test alone
+        env:
+          MODEL: ${{ matrix.model }}
+          PART: ${{ matrix.part }}
+        run: |
+          case "$MODEL" in
+            strict) export MIRIFLAGS="-Zmiri-strict-provenance"; TARGET=x86_64-unknown-linux-gnu ;;
+            tree) export MIRIFLAGS="-Zmiri-tree-borrows"; TARGET=x86_64-unknown-linux-gnu ;;
+            i686) export MIRIFLAGS=""; TARGET=i686-unknown-linux-gnu ;;
+            s390x) export MIRIFLAGS=""; TARGET=s390x-unknown-linux-gnu ;;
+          esac
+          cargo +$NIGHTLY miri setup --target $TARGET
+          printf '[profile.default]\nfail-fast = false\nslow-timeout = { period = "120s", terminate-after = 2 }\nfailure-output = "immediate"\n' > nextest-deep.toml
+          set +e
+          cargo +$NIGHTLY miri nextest run --config-file nextest-deep.toml --target $TARGET \
+            -p mnemocode -p mnemocode-embroidery --lib --partition hash:$PART/2 > miri.log 2>&1
+          grep -E '^ +(PASS|FAIL|TIMEOUT|SIG)' miri.log | awk '{print $1}' | sort | uniq -c
+          grep -E 'Summary' miri.log
+          echo "--- undefined behaviour"
+          grep -c 'Undefined Behavior' miri.log
+          grep -E '^error: ' miri.log | sort | uniq -c | sort -rn | head -40
+          ! grep -q 'Undefined Behavior' miri.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: miri-${{ matrix.model }}-${{ matrix.part }}
+          path: miri.log
+
+  asan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup toolchain install $NIGHTLY --profile minimal --component rust-src
+      - name: AddressSanitizer on the libraries
+        run: |
+          RUSTFLAGS=-Zsanitizer=address RUSTDOCFLAGS=-Zsanitizer=address cargo +$NIGHTLY test --locked --no-fail-fast \
+            -Zbuild-std --target x86_64-unknown-linux-gnu \
+            -p mnemocode -p mnemocode-cards -p mnemocode-embroidery -p mnemocode-wasm
+      - name: AddressSanitizer on the command line's unit tests
+        if: always()
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          RUSTFLAGS=-Zsanitizer=address cargo +$NIGHTLY test --locked --no-fail-fast \
+            -Zbuild-std --target x86_64-unknown-linux-gnu -p mnemocode-cli --lib
+
+  careful:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup toolchain install $NIGHTLY --profile minimal --component rust-src
+          cargo install cargo-careful --locked
+      - name: A debug standard library under the tests
+        run: cargo +$NIGHTLY careful test --locked --workspace --no-fail-fast
+
+  panic-abort:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: rustup toolchain install $NIGHTLY --profile minimal
+      - name: The tests with a panic that aborts, as the release builds
+        run: |
+          RUSTFLAGS="-C panic=abort" cargo +$NIGHTLY test --locked --no-fail-fast -Z panic-abort-tests \
+            -p mnemocode -p mnemocode-cards -p mnemocode-embroidery -p mnemocode-cli
+
+  mutants-lib:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup show
+          cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Mutation tests of the library's recovery
+        run: |
+          S=crates/mnemocode/src
+          set +e
+          cargo mutants --in-place -p mnemocode --shard ${{ matrix.shard }}/10 --timeout-multiplier 3 --no-shuffle \
+            -f $S/sskr/joint/solve.rs -f $S/secret.rs -f $S/secret/storage.rs -f $S/bip39/phrase.rs \
+            -f $S/dates.rs -f $S/modes.rs -f $S/modes/seedshift.rs -f $S/repair.rs \
+            -f $S/recovery/places.rs -f $S/recovery/marked_search.rs -f $S/recovery/marked_search/way.rs \
+            -f $S/recovery/word_search.rs -f $S/recovery/date_search.rs -f $S/recovery/backup_check.rs \
+            -f $S/sskr/restore.rs -f $S/sskr/set.rs -f $S/backup.rs -f $S/backup/record.rs \
+            -f $S/candidates/format.rs -f $S/candidates/age.rs
+          code=$?
+          cat mutants.out/missed.txt mutants.out/timeout.txt
+          test $code -eq 0 -o $code -eq 2 -o $code -eq 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-lib-${{ matrix.shard }}
+          path: mutants.out/*.txt
+
+  mutants-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup show
+          cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Mutation tests of the command line's system code
+        run: |
+          S=crates/mnemocode-cli/src
+          set +e
+          cargo mutants --in-place -p mnemocode-cli --shard ${{ matrix.shard }}/6 --timeout-multiplier 3 --no-shuffle \
+            -f $S/os/files.rs -f $S/os/files/filling.rs -f $S/os/prepared.rs -f $S/os/swap.rs -f $S/os/screen.rs \
+            -f $S/os/relay/host.rs -f $S/os/relay/calls.rs -f $S/os/relay/wire.rs -f $S/os/env.rs -f $S/gate.rs \
+            -f $S/input.rs
+          code=$?
+          cat mutants.out/missed.txt mutants.out/timeout.txt
+          test $code -eq 0 -o $code -eq 2 -o $code -eq 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-cli-${{ matrix.shard }}
+          path: mutants.out/*.txt
+
+  reach:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [text, file, candidates, picture, repair, shares, joint, keys, relay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          rustup toolchain install $NIGHTLY --profile minimal --component llvm-tools
+          cargo +$NIGHTLY install cargo-fuzz --locked --version 0.13.2
+      - name: Fuzz for 30 minutes, then see what the corpus reaches
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          T=x86_64-unknown-linux-gnu
+          cargo +$NIGHTLY fetch --locked --manifest-path fuzz/Cargo.toml
+          cargo +$NIGHTLY fuzz run --fuzz-dir fuzz --target $T "$TARGET" -- -max_total_time=1800 2>&1 | tail -5
+          cargo +$NIGHTLY fuzz coverage --fuzz-dir fuzz --target $T "$TARGET" > /dev/null 2>&1
+          bin=$(find . -path '*coverage*' -type f -name "$TARGET" -perm -u+x | head -1)
+          cov=$(find "$(rustc +$NIGHTLY --print sysroot)" -name llvm-cov | head -1)
+          "$cov" report "$bin" -instr-profile=fuzz/coverage/"$TARGET"/coverage.profdata \
+            --ignore-filename-regex='(registry|rustc|git/checkouts|vendor)' > reach.txt
+          grep -E 'mnemocode|fuzz_targets' reach.txt | awk '$8 != 0 || 1' | head -150
+          "$cov" report "$bin" -instr-profile=fuzz/coverage/"$TARGET"/coverage.profdata --show-functions \
+            --ignore-filename-regex='(registry|rustc|git/checkouts|vendor)' $(find crates -name '*.rs' -path '*src*') > functions.txt || true
+          git diff --exit-code -- fuzz/Cargo.lock
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reach-${{ matrix.target }}
+          path: |
+            reach.txt
+            functions.txt
+            fuzz/artifacts/
