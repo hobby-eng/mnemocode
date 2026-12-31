@@ -36,6 +36,7 @@ mod searching;
 pub(crate) mod self_test;
 mod share_output;
 mod share_repair;
+mod sources;
 pub(crate) mod sskr_combine;
 pub(crate) mod sskr_export;
 pub(crate) mod sskr_split;

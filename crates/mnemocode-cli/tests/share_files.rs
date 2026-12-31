@@ -463,3 +463,32 @@ fn a_file_that_is_not_there_is_refused_beside_enough_whole_shares() {
         );
     }
 }
+
+/// The last word that Encode names for shares of the Original Seedshift is taken by both commands
+/// that restore them, as docs/CLI.md shows it; a mode that gives one phrase refuses it
+/// (AUD-029-FUN012).
+#[test]
+fn the_last_word_picks_the_phrase_of_original_seedshift_shares() {
+    let folder = folder("shares-last-word");
+    fs::write(folder.join("date.txt"), "23-09-2026\n").unwrap();
+    let masked = ["--mode", "seedshift-legacy", "--dates-file", "date.txt"];
+    let split = ["sskr-split", "--threshold", "2", "--shares", "3"];
+    let output = ["--mnemonic-file", PHRASE, "--output", "split.txt"];
+    saved(&folder, &[&split[..], &masked, &output].concat());
+    // The word that the split names for this public phrase and date, as docs/CLI.md gives it.
+    fs::write(folder.join("word.txt"), "addict\n").unwrap();
+    let word = ["--last-word-file", "word.txt"];
+    let options = [&masked[..], &word].concat();
+    let output = run(&folder, &over("sskr-combine", &["split.txt"], &options));
+    let phrase = String::from_utf8_lossy(&output.stdout);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(phrase.contains(PUBLIC_MNEMONIC), "{said}");
+    let export = ["--format", "ur", "--master-fingerprint", "73c5da0a"];
+    let options = [&options[..], &export, &["--output", "again.txt"]].concat();
+    saved(&folder, &over("sskr-export", &["split.txt"], &options));
+    assert_refused(
+        &folder,
+        &over("sskr-combine", &["split.txt"], &word),
+        "This backup gives one seed phrase and takes no last word.",
+    );
+}

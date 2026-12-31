@@ -6,7 +6,6 @@ use std::fmt;
 use std::rc::Rc;
 
 use mnemocode::backup::Backup;
-use mnemocode::backup::re_encoding::ReEncodingError;
 use mnemocode::candidates::format::LIST_KEEP;
 use mnemocode::dates::Date;
 use mnemocode::dates::answer::DatesAnswer;
@@ -41,6 +40,7 @@ use super::share_repair::{
     FirstShare, TypedShares, ask_share_fix, assess_shares, mend_shares, search_limit,
     search_share_repair,
 };
+use super::sources::{check_last_word_taken, check_share_source};
 use super::wallet_options::{GivenWallet, check_given_wallet, given_wallet, wallet_evidence_given};
 use super::wallet_question::{WalletAnswer, ask_wallet_evidence, change_wallet_answer};
 use crate::args::{
@@ -210,9 +210,7 @@ const SECRET_OPTIONS: [&str; 3] = [DATES_OPTION, "dates-file", "last-word-file"]
 pub(crate) fn check_recovery_settings(parsed: &Parsed) -> Result<(Mode, bool), Stop> {
     let mode = share_mode(parsed)?;
     assert_asked_not_given(parsed, &SECRET_OPTIONS)?;
-    if value(parsed, "last-word-file").is_some() && !mode.gives_several() {
-        return Err(ReEncodingError::LastWordNotTaken.into());
-    }
+    check_last_word_taken(mode, value(parsed, "last-word-file").is_some())?;
     check_date_input(parsed, mode, DateWords::Recovery)?;
     check_given_wallet(parsed)?;
     search_limit(parsed)?;
@@ -230,9 +228,7 @@ pub(crate) fn recovery_settings(parsed: &Parsed) -> Result<RecoverySettings, Sto
     assert_asked_not_given(parsed, &SECRET_OPTIONS)?;
     let given = dates(parsed)?;
     let last_word = super::given::last_word_option(parsed)?;
-    if last_word.is_some() && !mode.gives_several() {
-        return Err(ReEncodingError::LastWordNotTaken.into());
-    }
+    check_last_word_taken(mode, last_word.is_some())?;
     mode.check_date_count(given.len(), interactive, DateWords::Recovery)?;
     let wallet = given_wallet(parsed)?;
     let limits = SearchLimits {
