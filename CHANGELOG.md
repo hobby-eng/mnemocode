@@ -25,7 +25,7 @@
 - The sheet for heirs of a cross-stitch pattern names the answer to the question about Seedshift. The legend does not say which was used, and another answer gives another phrase with a valid checksum. Make the sheet again if you saved one for a pattern.
 - Files of shares kept in different folders are restored together: a folder or an image that holds too few shares of a set is read and counted with the others given. A damaged share in a folder is named and left out.
 - `sskr-combine --ask-secrets` without `--mode` asks whether Seedshift was used, since shares do not tell. Before, the masked phrase was shown as the wallet's. Without questions, the result says that no mode was given.
-- A damaged share, or a share of which only one card was named, no longer stops a restore that has enough whole shares; it is named and left out.
+- A damaged share, or a share of which only one card was named, no longer stops a restore that has enough whole shares; it is named and left out. Of several files without a whole share each is named; the first one was refused without its name.
 - Where marked Original Seedshift codes stand for two phrases, a search by the wallet shows the one the wallet matched. Before, both were offered.
 - Decode compares the phrase of complete codes with the wallet given on the command line; it ignored the wallet.
 - An unreadable or mistyped code is named by its place. The refusal used to speak of unknown English words.

@@ -169,16 +169,16 @@ fn a_file_too_damaged_to_read_is_left_out_beside_enough_whole_shares() {
     }
     fs::create_dir(folder.join("empty")).unwrap();
     fs::write(folder.join("pattern.pdf"), b"%PDF-1.7\n%%EOF\n").unwrap();
-    // The dark half of a code is lost, as under a stain.
+    // Nothing of the code is left.
     let blank = side_by_side(&white(40), &white(40));
-    fs::write(folder.join("stained.png"), blank).unwrap();
+    fs::write(folder.join("blank.png"), blank).unwrap();
     let cases = [
         (
             "--share-file",
-            "stained.png",
+            "blank.png",
             "This picture holds no backup or share",
         ),
-        ("--share-qr", "stained.png", "No readable QR code was found"),
+        ("--share-qr", "blank.png", "No readable QR code was found"),
         ("--share-file", "pattern.pdf", "This PDF keeps no legend"),
         (
             "--share-file",
@@ -462,6 +462,32 @@ fn a_file_that_is_not_there_is_refused_beside_enough_whole_shares() {
             "could not be read. Check that the file exists",
         );
     }
+}
+
+/// Where no file holds a whole share, each is named with what is wrong with it.
+#[test]
+fn files_without_a_whole_share_are_each_named() {
+    let folder = folder("shares-none-whole");
+    fs::write(folder.join("pattern.pdf"), b"%PDF-1.7\n%%EOF\n").unwrap();
+    fs::create_dir(folder.join("empty")).unwrap();
+    let args = [
+        "sskr-combine",
+        "--share-file",
+        "pattern.pdf",
+        "--share-file",
+        "empty",
+    ];
+    assert_refused(&folder, &args, "Provide at least one complete share");
+    assert_refused(
+        &folder,
+        &args,
+        "pattern.pdf is left out. This PDF keeps no legend",
+    );
+    assert_refused(
+        &folder,
+        &args,
+        "empty is left out. This folder holds no backup or share",
+    );
 }
 
 /// The last word that Encode names for shares of the Original Seedshift is taken by both commands

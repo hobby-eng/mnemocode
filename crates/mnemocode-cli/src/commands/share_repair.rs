@@ -277,15 +277,16 @@ impl TypedShares {
             let parts = shares.input.shares_of_text(&text, what)?;
             shares.input.add(&parts)?;
         }
-        if shares.input.list().is_empty() {
-            return Err(match left_out.into_iter().next() {
-                Some((_, refusal)) => Stop::Refused(refusal),
-                None => ShareSourceError::NoShare.into(),
-            });
+        let none = shares.input.list().is_empty();
+        if none && left_out.len() == 1 {
+            return Err(Stop::Refused(left_out.remove(0).1));
         }
         for (path, refusal) in left_out {
             let path = crate::output::shown_path(path);
             crate::terminal::lasting_warning(&format!("{path} is left out. {refusal}"));
+        }
+        if none {
+            return Err(ShareSourceError::NoShare.into());
         }
         Ok(shares)
     }
@@ -431,7 +432,11 @@ impl TypedShares {
     fn ask_source(&self) -> Result<bool, Stop> {
         let note = format!("separated by {SHARE_SEPARATOR}, ? for each unreadable code");
         let choices = [
-            Choice::noted("Read another QR code image", "the PNG of one share", true),
+            Choice::noted(
+                "Read another QR code image",
+                "a PNG of one or more shares",
+                true,
+            ),
             // Shorter than the question's own hint, so that the note fits its list.
             Choice::noted("Type the shares", &note, false),
         ];
