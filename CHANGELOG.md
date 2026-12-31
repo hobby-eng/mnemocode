@@ -32,7 +32,7 @@
 - Codes of a 24-word phrase with its repair words are told to need `--repair` or `--words`; they were refused by their count.
 - What the repair words replaced and filled is still shown once the result is cleared from the private screen.
 - Files of a folder that hold nothing MnemoCode reads are counted in a note.
-- Every QR code of a picture of shares is read. A picture of several different codes is refused where one backup is read; before, one of them was taken.
+- Every QR code of a picture of shares is read, also one in shade or beside a larger one. A picture of several different codes is refused where one backup is read; before, one of them was taken.
 - The sheet for heirs of Shamir shares no longer sends an unclear digit of a date to a menu entry that refuses shares.
 - Codes of fewer words than `--words` says are refused; they were read as a shorter phrase.
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
@@ -54,7 +54,7 @@
 - `recovery::reading::BackupReading::codes` and `missing_codes` refuse codes of another number of words than given: `BackupError::WordsDiffer` (`core.encoded-backup.words-differ`), `MarkedError::WordsDiffer` (`core.missing-codes.words-differ`).
 - `recovery::reading::ReadingError::Marked` (`core.backup-reading.codes-marked`) and `NotACode` (`core.backup-reading.not-a-code`) name a marked or mistyped code by its place. `BackupReading::forms` gives the form of codes that agree with repair words at their end.
 - `recovery::marked_search::MissingCodesFound::matched` gives the phrase the wallet matched.
-- `qr::read_all_png` and `qr::hidden::read_all_png` give every QR code of a picture; `read_png` refuses several different ones: `QrError::Several` (`cli.qr-input.several-codes`).
+- `qr::read_all_png` gives what every QR code of a picture holds, its hidden record or else its text; `qr::read_one_png` and `read_png` refuse several different ones: `QrError::Several` (`cli.qr-input.several-codes`). In the browser `readQrPng`, `readHiddenQrPng` and `readBackupFile` refuse them too.
 - `mnemocode_embroidery::found::Item::short` and, in the browser, `FoundBackups.short(at)` tell a set of too few whole shares, which can be counted with others; `warning` tells of a damaged share left out of it.
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.
 - `PhraseError::NoMemory` (`core.words.no-memory`): the system gave no memory for a passphrase's normal form.

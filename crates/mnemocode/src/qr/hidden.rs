@@ -110,9 +110,11 @@ pub fn matrix(visible: &str, record: &str) -> Result<Matrix, QrError> {
 pub fn png(visible: &str, record: &str) -> Result<SecretBytes, QrError> {
     let matrix = matrix(visible, record)?;
     let image = super::png_matrix(&matrix)?;
-    super::check_reads_as(super::read_png(&image), visible)?;
-    super::check_reads_as(read_png(&image), record)?;
-    Ok(image)
+    super::check_shows(&image, visible)?;
+    match read_png(&image) {
+        Ok(read) if read.as_str() == record => Ok(image),
+        _ => Err(QrError::VerificationFailed),
+    }
 }
 
 /// The PNG of `record`: behind `contact` for ordinary scanners where one is given, else the
@@ -128,43 +130,14 @@ pub fn png_behind(contact: Option<&str>, record: &str) -> Result<SecretBytes, Qr
 /// Ordinary QR codes and damaged hidden records are refused, never returned as a visible contact,
 /// and so are several codes that hide different records.
 pub fn read_png(bytes: &[u8]) -> Result<SecretText, QrError> {
-    super::only(read_all_png(bytes)?)
+    match super::read_codes(bytes, super::Layer::Hidden) {
+        Err(QrError::NoCode) => Err(QrError::NoHiddenRecord),
+        read => super::only(read?),
+    }
 }
 
-/// The hidden record of every QR code in the PNG `bytes`, each once, as [`read_png`] reads one.
-pub fn read_all_png(bytes: &[u8]) -> Result<Vec<SecretText>, QrError> {
-    super::validate_png(bytes)?;
-    let (grey, width, height) = super::grey_pixels(bytes)?;
-    for inverted in [false, true] {
-        let mut img = rqrr::PreparedImage::prepare_from_greyscale(width, height, |x, y| {
-            let v = grey[y * width + x];
-            if inverted { 255 - v } else { v }
-        });
-        if let Some(records) = records_of(&img.detect_grids()) {
-            return Ok(records);
-        }
-    }
-    if !super::changes_at_most_pixels(&grey, width) {
-        let mut img = rqrr::PreparedImage::prepare_from_bitmap(width * 2, height * 2, |x, y| {
-            grey[y / 2 * width + x / 2] < 128
-        });
-        if let Some(records) = records_of(&img.detect_grids()) {
-            return Ok(records);
-        }
-    }
-    Err(QrError::NoHiddenRecord)
-}
-
-/// The records that `grids` hide, each once; none where none hides one.
-fn records_of<G: rqrr::BitGrid>(grids: &[rqrr::Grid<G>]) -> Option<Vec<SecretText>> {
-    let mut records = Vec::new();
-    for record in grids.iter().filter_map(|grid| read_grid(grid).ok()) {
-        super::add_text(&mut records, record);
-    }
-    (!records.is_empty()).then_some(records)
-}
-
-fn read_grid<G: rqrr::BitGrid>(grid: &rqrr::Grid<G>) -> Result<SecretText, QrError> {
+/// The record that `grid` hides, read as it stands or mirrored.
+pub(super) fn read_grid<G: rqrr::BitGrid>(grid: &rqrr::Grid<G>) -> Result<SecretText, QrError> {
     read_oriented_grid(grid).or_else(|_| {
         let transposed = rqrr::Grid::new(rqrr::SimpleGrid::from_func(grid.grid.size(), |x, y| {
             grid.grid.bit(x, y)

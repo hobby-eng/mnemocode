@@ -148,7 +148,9 @@ all 40 QR versions with qrcodegen's encoder, including the exact per-block corre
 
 Rust: `mnemocode::qr::hidden::{matrix, png, png_behind, read_png}`; `png_behind` draws a record behind a
 contact, or as an ordinary QR code where none is given. Matrix and image exports verify both layers
-before returning them. `qr::read_png` deliberately keeps its ordinary-scanner behavior.
+before returning them. `qr::read_png` deliberately keeps its ordinary-scanner behavior; `qr::read_one_png`, and
+`qr::read_all_png` for a picture of several codes, give the record where a code hides one, else its
+text.
 
 Browser bindings: `hiddenQrPng(visible, record)`, `readHiddenQrPng(bytes)`,
 `CardExport.setHiddenQr(enabled)` and `CardExport.hiddenQrPng(record)`, a PNG of a record behind

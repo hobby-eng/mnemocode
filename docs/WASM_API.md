@@ -358,7 +358,7 @@ The PNG image of `payload`, 720 pixels with the quiet zone of four modules, read
 function readQrPng(bytes: Uint8Array | number[]): string;
 ```
 
-The text of the QR code in the PNG file `bytes`, admitted and read as the library reads it.
+The text of the QR code in the PNG file `bytes`, admitted and read as the library reads it; several codes of different texts are refused (`cli.qr-input.several-codes`).
 
 ### `hiddenQrPng`
 

@@ -82,8 +82,9 @@ pub struct BackupFile {
 }
 
 /// What the file of `bytes` holds. Refused above [`backup_file_max_bytes`] (code ending
-/// `files.too-large`) and for a file that holds nothing MnemoCode reads (`files.nothing`), which a
-/// page may pass over without a word.
+/// `files.too-large`), for a picture whose QR codes hold several backups or shares
+/// (`cli.qr-input.several-codes`), and for a file that holds nothing MnemoCode reads
+/// (`files.nothing`), which a page may pass over without a word.
 #[wasm_bindgen(js_name = readBackupFile)]
 pub fn read_backup_file(bytes: &[u8]) -> Result<BackupFile, JsValue> {
     if bytes.len() > MAX_FILE_BYTES {

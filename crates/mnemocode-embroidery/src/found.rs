@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use mnemocode::backup::record::parse_record;
 use mnemocode::bip39::sizes::is_word_count;
 use mnemocode::forms::Form;
-use mnemocode::qr::{self, QrError};
+use mnemocode::qr;
 use mnemocode::recovery::marked::MissingCodes;
 use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
@@ -124,15 +124,6 @@ fn looks_like_backup(line: &str) -> bool {
     placed || colored || (MissingCodes::marked(line) && !MissingCodes::forms(line).is_empty())
 }
 
-/// The texts of the QR codes of an image: their hidden records, or else what they show.
-fn qr_texts(bytes: &[u8]) -> Vec<SecretText> {
-    match qr::hidden::read_all_png(bytes) {
-        Err(QrError::NoHiddenRecord) => qr::read_all_png(bytes),
-        read => read,
-    }
-    .unwrap_or_default()
-}
-
 /// What the file of `bytes` holds, and its kind: the pages of cards where it keeps them, else a
 /// pattern's legend line in a PDF, else a QR code's text in a PNG; none for anything else.
 #[must_use]
@@ -162,15 +153,26 @@ fn read_file_within(
         let legend = chart::legend_of_pdf(bytes);
         (FileKind::Pattern, legend.into_iter().collect(), false)
     } else if bytes.starts_with(STARTS[1]) {
-        (FileKind::Qr, qr_texts(bytes), true)
+        (
+            FileKind::Qr,
+            qr::read_all_png(bytes).unwrap_or_default(),
+            true,
+        )
     } else {
         return (None, Held::Nothing, false);
     };
-    let mut held: Vec<Held> = texts
-        .iter()
-        .map(|text| held_in_text(text, records, among_others))
-        .filter(|held| !matches!(held, Held::Nothing))
-        .collect();
+    let held_by = |among_others: bool| -> Vec<Held> {
+        texts
+            .iter()
+            .map(|text| held_in_text(text, records, among_others))
+            .filter(|held| !matches!(held, Held::Nothing))
+            .collect()
+    };
+    // Beside another code of the picture, one of a link is no backup, as beside other files.
+    let mut held = held_by(among_others || texts.len() > 1);
+    if held.is_empty() {
+        held = held_by(among_others);
+    }
     match (held.pop(), held.is_empty()) {
         (None, _) => (None, Held::Nothing, false),
         (Some(only), true) => (Some(kind), only, false),

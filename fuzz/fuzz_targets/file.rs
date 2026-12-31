@@ -85,4 +85,5 @@ fuzz_target!(|data: &[u8]| {
     let _ = read_file(&file);
     let _ = qr::read_png(&file);
     let _ = qr::hidden::read_png(&file);
+    let _ = qr::read_one_png(&file);
 });

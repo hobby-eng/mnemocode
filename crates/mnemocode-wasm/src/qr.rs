@@ -53,7 +53,8 @@ pub fn qr_png(payload: JsValue) -> Result<Vec<u8>, JsValue> {
     after_secret(|| png_of(&text(&payload)?))
 }
 
-/// The text of the QR code in the PNG file `bytes`, admitted and read as the library reads it.
+/// The text of the QR code in the PNG file `bytes`, admitted and read as the library reads it;
+/// several codes of different texts are refused (`cli.qr-input.several-codes`).
 #[wasm_bindgen(js_name = readQrPng)]
 pub fn read_qr_png(bytes: &[u8]) -> Result<String, JsValue> {
     after_secret(|| {
