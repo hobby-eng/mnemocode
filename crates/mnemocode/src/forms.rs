@@ -390,17 +390,16 @@ impl Form {
         leading.unwrap_or_else(|| text.to_owned())
     }
 
-    /// The codes of `indexes` one by one, as a person types them in this form.
+    /// The codes of `indexes` one by one, to compare and count: colors as they are written, others
+    /// as the index from 0.
     pub fn elements(self, indexes: &[u16]) -> Result<Vec<String>, FormError> {
         phrase_indexes(indexes)?;
         Ok(match self {
-            Self::ColorsUnicode => owned(
-                text_pieces(
-                    &colors_to_unicode(&indexes_to_colors(indexes)?)?,
-                    UNICODE_CODE_DIGITS,
-                )
-                .map_err(FormError::Pieces)?,
-            ),
+            Self::ColorsUnicode => {
+                let colors = Zeroizing::new(indexes_to_colors(indexes)?);
+                let codes = Zeroizing::new(colors_to_unicode(&colors)?);
+                owned(text_pieces(&codes, UNICODE_CODE_DIGITS).map_err(FormError::Pieces)?)
+            }
             Self::Colors => indexes_to_colors(indexes)?,
             _ => indexes.iter().map(ToString::to_string).collect(),
         })
@@ -410,14 +409,16 @@ impl Form {
     /// typed in any order; other forms take their codes in the order typed.
     pub fn typed_places(self, text: &str, count: usize) -> Result<Vec<usize>, FormError> {
         Ok(match self {
-            Self::Colors => typed_places_of_colors(&parse_colors(text)?)?,
-            Self::ColorsUnicode => typed_places_of_colors(&unicode_to_colors(text)?)?
-                .into_iter()
-                .flat_map(|color| {
-                    (0..COLOR_UNICODE_POINTS_PER_COLOR)
-                        .map(move |point| color * COLOR_UNICODE_POINTS_PER_COLOR + point)
-                })
-                .collect(),
+            Self::Colors => typed_places_of_colors(&Zeroizing::new(parse_colors(text)?))?,
+            Self::ColorsUnicode => {
+                typed_places_of_colors(&Zeroizing::new(unicode_to_colors(text)?))?
+                    .into_iter()
+                    .flat_map(|color| {
+                        (0..COLOR_UNICODE_POINTS_PER_COLOR)
+                            .map(move |point| color * COLOR_UNICODE_POINTS_PER_COLOR + point)
+                    })
+                    .collect()
+            }
             _ => (0..count).collect(),
         })
     }
@@ -475,7 +476,6 @@ impl Form {
     }
 }
 
-/// `pieces` as owned strings.
 /// Unicode codes of four hexadecimal digits, apart or run together, split by the separators of
 /// every reader of codes, and `?` for a whole code that cannot be read; a code with ? among its
 /// digits is refused. No codes at all are none.

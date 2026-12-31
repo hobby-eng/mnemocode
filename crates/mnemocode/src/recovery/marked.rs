@@ -216,14 +216,13 @@ fn code_place(written: &str, place: usize) -> Result<Indexes, MarkedError> {
 /// The colors of Color Unicode codes, each none where one of its two codes cannot be read.
 fn unicode_colors(text: &str) -> Result<Vec<Option<String>>, MarkedError> {
     // The codes may also be the Private Use symbols themselves.
-    let points = Zeroizing::new(
-        marked_color_symbols(text)
-            .or_else(|| hex_units(text, UNICODE_CODE_DIGITS, false))
-            .filter(|points| points.len() % COLOR_UNICODE_POINTS_PER_COLOR == 0)
-            .ok_or_else(|| {
-                MarkedError::UnicodeColors(with_joined_marks_hint(COLOR_UNICODE_PAIRS, text))
-            })?,
-    );
+    let points = marked_color_symbols(text)
+        .or_else(|| hex_units(text, UNICODE_CODE_DIGITS, false))
+        .map(Zeroizing::new)
+        .filter(|points| points.len() % COLOR_UNICODE_POINTS_PER_COLOR == 0)
+        .ok_or_else(|| {
+            MarkedError::UnicodeColors(with_joined_marks_hint(COLOR_UNICODE_PAIRS, text))
+        })?;
     // A count of colors that no phrase has is refused before any color is read.
     let count = points.len() / COLOR_UNICODE_POINTS_PER_COLOR;
     if !color_counts().contains(&count) {
@@ -346,15 +345,14 @@ fn unicode_places(text: &str) -> Result<Placements, MarkedError> {
 
 /// Marked colors: each six hexadecimal digits, or one ? for the whole color.
 fn rgb_color_places(text: &str) -> Result<Placements, MarkedError> {
-    let colors = Zeroizing::new(
-        hex_units(text, RGB_HEX_DIGITS, false)
-            .filter(|colors| {
-                colors
-                    .iter()
-                    .all(|color| color == "?" || !color.contains('?'))
-            })
-            .ok_or(MarkedError::MarkWholeColor)?,
-    );
+    let colors = hex_units(text, RGB_HEX_DIGITS, false)
+        .map(Zeroizing::new)
+        .filter(|colors| {
+            colors
+                .iter()
+                .all(|color| color == "?" || !color.contains('?'))
+        })
+        .ok_or(MarkedError::MarkWholeColor)?;
     let colors: Zeroizing<Vec<Option<String>>> = Zeroizing::new(
         colors
             .iter()
@@ -371,7 +369,7 @@ fn placements_of(text: &str, form: Form) -> Result<Placements, MarkedError> {
         Form::English => english_places(text),
         Form::Indexes => number_places(text),
         Form::Unicode => unicode_places(text),
-        Form::ColorsUnicode => color_places(&unicode_colors(text)?),
+        Form::ColorsUnicode => color_places(&Zeroizing::new(unicode_colors(text)?)),
         Form::Colors => rgb_color_places(text),
     }
 }

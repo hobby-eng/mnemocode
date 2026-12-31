@@ -265,14 +265,14 @@ pub fn lookup(by: Lookup, text: &str) -> Result<Row, TableError> {
     let typed = trim(text);
     let index = match by {
         Lookup::Word => {
-            let words: Vec<String> = super::phrase::english_tokens(typed);
+            let words = zeroize::Zeroizing::new(super::phrase::english_tokens(typed));
             match words.as_slice() {
                 [word] => index_of_english(word),
                 _ => None,
             }
         }
         Lookup::Index => index_of_number(typed),
-        Lookup::Unicode => index_of_unicode(&typed.to_uppercase()),
+        Lookup::Unicode => index_of_unicode(&zeroize::Zeroizing::new(typed.to_uppercase())),
     };
     let index = index.ok_or(TableError::Row(by))?;
     row(index + 1)

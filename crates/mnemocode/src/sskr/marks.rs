@@ -169,10 +169,13 @@ fn marked_codes(text: &str, digits: usize) -> Option<Vec<String>> {
 /// Whether reading `text` as codes of `digits` digits runs a code across a separator: such a
 /// reading is in another form than the one written and takes no decoy cards (AUD-022-FUN001).
 fn read_across_separators(text: &str, digits: usize) -> bool {
-    apart_hex_units(text, digits).is_none()
-        && Zeroizing::new(code_tokens(text))
-            .iter()
-            .any(|token| joined_hex_units(token, digits).is_none())
+    let apart = apart_hex_units(text, digits).map(Zeroizing::new);
+    apart.is_none()
+        && Zeroizing::new(code_tokens(text)).iter().any(|token| {
+            joined_hex_units(token, digits)
+                .map(Zeroizing::new)
+                .is_none()
+        })
 }
 
 /// Whether `code` has digits that can be read and digits that cannot.
@@ -712,11 +715,14 @@ fn add_color_unicode_models(models: &mut Vec<UnitModel>, text: &str) -> Result<(
 /// The colors whose two Color Unicode codes fit `pair`, a ? for each digit not read; none where
 /// they are too many to list, which stay a symbolic constraint.
 fn colors_fitting(pair: &[String]) -> Option<Vec<u32>> {
-    let fitting = |code: &String| -> Vec<String> {
-        (0..COLOR_UNICODE_WIDTH)
-            .map(|index| hex_code_point(COLOR_UNICODE_BASE + index))
-            .filter(|point| fits_pattern(code, point))
-            .collect()
+    let fitting = |code: &String| -> Zeroizing<Vec<String>> {
+        let mut points = Zeroizing::new(Vec::with_capacity(COLOR_UNICODE_WIDTH as usize));
+        points.extend(
+            (0..COLOR_UNICODE_WIDTH)
+                .map(|index| hex_code_point(COLOR_UNICODE_BASE + index))
+                .filter(|point| fits_pattern(code, point)),
+        );
+        points
     };
     let high = fitting(&pair[0]);
     let low = fitting(&pair[1]);
@@ -726,8 +732,10 @@ fn colors_fitting(pair: &[String]) -> Option<Vec<u32>> {
     Some(
         high.iter()
             .flat_map(|first| {
-                low.iter()
-                    .filter_map(move |second| color_unicode_value(&[first.clone(), second.clone()]))
+                low.iter().filter_map(move |second| {
+                    let pair = Zeroizing::new([first.clone(), second.clone()]);
+                    color_unicode_value(&*pair)
+                })
             })
             .collect(),
     )

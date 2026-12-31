@@ -389,7 +389,7 @@ impl WrittenCodes {
         };
         let Some(layout) = layout else {
             let codes = Backup::read(text, form, Mode::Direct)?;
-            let count = form.elements(codes.indexes())?.len();
+            let count = Zeroizing::new(form.elements(codes.indexes())?).len();
             let places = form.typed_places(text, count)?;
             return Ok(Self {
                 mode,
@@ -529,8 +529,8 @@ impl PartChecks for EncodedBackupCheck {
             )));
         }
         let form = codes.form();
-        let written = form.elements(codes.codes.indexes())?;
-        let result = form.elements(self.original.codes.as_slice())?;
+        let written = Zeroizing::new(form.elements(codes.codes.indexes())?);
+        let result = Zeroizing::new(form.elements(self.original.codes.as_slice())?);
         if written.len() != result.len() {
             return Ok(Some(BackupFinding::new(
                 BackupPart::Codes,
@@ -546,7 +546,7 @@ impl PartChecks for EncodedBackupCheck {
         // A place the repair words put right differs from the result, a repair word included.
         let mut places: Vec<usize> = written
             .iter()
-            .zip(&result)
+            .zip(result.iter())
             .enumerate()
             .filter(|(_, (code, other))| code != other)
             .map(|(place, _)| codes.places[place] + 1)

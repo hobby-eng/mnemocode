@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use super::bytewords::byte_of;
 use super::text::{UR_PREFIX, compact_ur, standard_bytewords};
 use crate::bip39::sizes::{WORD_COUNTS, entropy_bytes};
@@ -313,17 +315,19 @@ impl Share {
         let text = trim(text);
         let prefix = ur_prefix_end(text);
         // The letters of the body, two per byte; a Kelvin sign is a k, a long s no letter of a byte.
-        let body: Vec<u8> = text[prefix.unwrap_or(0)..]
-            .chars()
-            .map(|written| match written {
-                '\u{212a}' => Some(b'k'),
-                '\u{17f}' => Some(b'?'),
-                letter if letter.is_ascii_alphabetic() => Some(letter.to_ascii_lowercase() as u8),
-                _ => None,
-            })
-            .collect::<Option<_>>()
-            .unwrap_or_default();
+        let letters = &text[prefix.unwrap_or(0)..];
+        let mut body = Zeroizing::new(Vec::with_capacity(letters.len()));
+        let read = letters.chars().all(|written| {
+            body.push(match written {
+                '\u{212a}' => b'k',
+                '\u{17f}' => b'?',
+                letter if letter.is_ascii_alphabetic() => letter.to_ascii_lowercase() as u8,
+                _ => return false,
+            });
+            true
+        });
         if prefix.is_none()
+            || !read
             || body.is_empty()
             || !body.len().is_multiple_of(2)
             || body.len() > MAX_TRANSPORT_BYTES * 2
@@ -346,7 +350,7 @@ impl Share {
     /// The share that `text` writes in standard Bytewords, apart or run together; refused for too
     /// many words, words that are no Bytewords and bytes of no share.
     pub fn read_bytewords(text: &str) -> Result<Self, TransportError> {
-        let words = super::forms::byteword_units(text);
+        let words = Zeroizing::new(super::forms::byteword_units(text));
         if words.len() > MAX_TRANSPORT_BYTES {
             return Err(TransportError::TooLong);
         }

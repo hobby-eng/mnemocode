@@ -1,14 +1,14 @@
 //! The library's working copies of word indexes, as wide as `usize` or as `u16`, of the shifts
-//! the dates give, of the years of a date pattern, of the dates a search walks and of the words a
-//! place allows are wiped where they end, also in a host that does not register the zeroing
-//! allocator (CORE-24, AUD-013-SEC006, AUD-017-SEC004, AUD-018-SEC004).
+//! the dates give, of the years of a date pattern, of the dates a search walks, of the words a
+//! place allows and of the codes of backups and shares as text are wiped where they end, also in a
+//! host that does not register the zeroing allocator (CORE-24, AUD-013-SEC006, AUD-017-SEC004,
+//! AUD-018-SEC004, AUD-028-SEC001).
 //!
-//! Its reach is narrow: the paths named here, with the values marked; blocks of `u16` or `usize`
-//! alignment up to 4,096 bytes only, so not text, nor bytes such as a pattern's months and days;
-//! nothing on the stack or in registers; and nothing that third-party code keeps. A path that
-//! passes is not shown to leave no copy elsewhere.
+//! Its reach is narrow: the paths named here, with the values marked; blocks of bytes, `u16` or
+//! `usize` alignment up to 4,096 bytes only; nothing on the stack or in registers; and nothing that
+//! third-party code keeps. A path that passes is not shown to leave no copy elsewhere.
 //!
-//! This test's global allocator looks at each block of `u16` or `usize` values that is freed
+//! This test's global allocator looks at each block of bytes, `u16` or `usize` values that is freed
 //! while a library path runs, before it gives the block back to the system's: the memory is still
 //! the allocator's. It looks for the first values of the mark in order anywhere in the block, so
 //! that the smaller blocks a growing vector leaves behind are found too. A copy left unwiped on
@@ -31,24 +31,32 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use common::CountingRandom;
 use mnemocode::bip39::phrase::Phrase;
-use mnemocode::bip39::table::english;
+use mnemocode::bip39::table::{Lookup, english, lookup};
 use mnemocode::dates::answer::DatesAnswer;
-use mnemocode::dates::{Date, derive_shifts, parse_date_pattern};
+use mnemocode::dates::{Date, Dates, derive_shifts, parse_date_pattern};
+use mnemocode::forms::Form;
 use mnemocode::modes::Mode;
 use mnemocode::modes::seedshift::{self, Indexes};
+use mnemocode::recovery::backup_check::{EncodedBackupCheck, EncodedOriginal, WrittenBackup};
 use mnemocode::recovery::date_search::decoding_sample;
+use mnemocode::recovery::marked::MissingCodes;
 use mnemocode::recovery::places::word_place_of;
-use mnemocode::sskr::split::split_backup;
+use mnemocode::sskr::forms::{ShareFormat, read_share};
+use mnemocode::sskr::joint::plan_joint_repair;
+use mnemocode::sskr::repair::read_repairable_share;
+use mnemocode::sskr::split::{split, split_backup};
 
 /// The words of the phrase looked for.
 const WORDS: usize = 12;
-/// The first values of the mark that a block must hold in order to count.
+/// The first values of a mark of numbers that a block must hold in order to count.
 const PREFIX: usize = 4;
 /// The largest block looked at: far above any copy of a phrase's values.
 const MOST_BYTES: usize = 4096;
 
 /// The values looked for, in their order.
 static MARK: [AtomicUsize; WORDS] = [const { AtomicUsize::new(0) }; WORDS];
+/// How many of them a block must hold: [`PREFIX`], or a text mark's length.
+static LENGTH: AtomicUsize = AtomicUsize::new(PREFIX);
 /// Whether freed blocks are looked at now.
 static WATCHING: AtomicBool = AtomicBool::new(false);
 /// The blocks looked at, and those that held the mark.
@@ -111,16 +119,17 @@ unsafe fn holds_mark(block: *const u8, size: usize, width: usize) -> bool {
         u64::from_le_bytes(bytes)
     };
     let count = size / width;
-    count >= PREFIX
-        && (0..=count - PREFIX).any(|start| {
-            (0..PREFIX).all(|step| {
+    let length = LENGTH.load(Ordering::SeqCst);
+    count >= length
+        && (0..=count - length).any(|start| {
+            (0..length).all(|step| {
                 usize::try_from(value(start + step))
                     .is_ok_and(|found| found == MARK[step].load(Ordering::SeqCst))
             })
         })
 }
 
-/// The system's allocator, looking at the blocks of `u16` or `usize` values it frees.
+/// The system's allocator, looking at the blocks of bytes, `u16` or `usize` values it frees.
 struct Probe;
 
 // SAFETY: every call goes to the system's allocator with the layout it was given; dealloc reads a
@@ -134,6 +143,7 @@ unsafe impl GlobalAlloc for Probe {
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         let width = match layout.align() {
+            1 => Some(1),
             2 => Some(2),
             align if align == align_of::<usize>() => Some(size_of::<usize>()),
             _ => None,
@@ -266,6 +276,12 @@ fn working_copies_of_word_indexes_are_wiped_where_they_end() {
     );
     assert_eq!(found_during(masked), 0, "Seedshift shifts");
     dates_of_patterns_and_words_of_places(&phrase);
+    codes_of_backups(&phrase, &narrow);
+    codes_of_shares(&phrase);
+    // A word looked up, as it is typed (AUD-028-SEC001).
+    mark_text("abstract");
+    let looked_up = || drop(lookup(Lookup::Word, " Abstract ").expect("a word"));
+    assert_eq!(found_during(looked_up), 0, "a word looked up");
     assert!(LOOKED.load(Ordering::SeqCst) > 1);
 }
 
@@ -273,6 +289,109 @@ fn working_copies_of_word_indexes_are_wiped_where_they_end() {
 fn mark(values: &[usize]) {
     for (mark, &value) in MARK.iter().zip(values) {
         mark.store(value, Ordering::SeqCst);
+    }
+    LENGTH.store(PREFIX, Ordering::SeqCst);
+}
+
+/// Sets the mark to the first bytes of `unit`, as text, and leaves a copy as a control.
+fn mark_text(unit: &str) {
+    for (mark, byte) in MARK.iter().zip(unit.bytes()) {
+        mark.store(usize::from(byte), Ordering::SeqCst);
+    }
+    LENGTH.store(unit.len().min(WORDS), Ordering::SeqCst);
+    let left = unit.to_owned();
+    assert_eq!(found_during(|| drop(std::hint::black_box(left))), 1);
+}
+
+/// `text` in units of `width` symbols, spaces and # left out.
+fn units_of(text: &str, width: usize) -> Vec<String> {
+    let symbols: Vec<char> = text
+        .chars()
+        .filter(|symbol| !matches!(symbol, ' ' | '#'))
+        .collect();
+    symbols
+        .chunks(width)
+        .map(|unit| unit.iter().collect())
+        .collect()
+}
+
+/// The codes of a backup read with a mark among them and compared with what was written: a unit of
+/// each form is looked for, as Color Unicode codes stand for colors on the way (AUD-028-SEC001).
+/// Unicode codes are left out: each is compared with those of all words, so that finding one in
+/// freed memory tells nothing.
+fn codes_of_backups(phrase: &Phrase, indexes: &[u16]) {
+    let forms = [(Form::ColorsUnicode, 4), (Form::Colors, 6)];
+    let written = forms.map(|(form, width)| {
+        let codes = form.codes(indexes).expect("codes");
+        (form, units_of(codes.as_str(), width))
+    });
+    for (marked_form, units) in &written {
+        mark_text(&units[2]);
+        for (form, units) in &written {
+            let typed = units.join(" ");
+            let mut unread = units.clone();
+            if let Some(last) = unread.last_mut() {
+                *last = "?".to_owned();
+            }
+            let unread = unread.join(" ");
+            let read = || drop(MissingCodes::read(&unread, *form, Mode::Direct).expect("marked"));
+            assert_eq!(found_during(read), 0, "{marked_form:?}: {form:?} marked");
+            let check = EncodedBackupCheck::new(EncodedOriginal {
+                phrase: Phrase::of_word_numbers(indexes).expect("a phrase"),
+                form: *form,
+                mode: Mode::Direct,
+                codes: Indexes::new(indexes.to_vec()),
+                dates: Dates::new(&[]),
+                repair: None,
+            });
+            let backup = WrittenBackup {
+                backup: &typed,
+                dates: None,
+            };
+            let compared = || drop(check.check(backup).expect("a check"));
+            let found = found_during(compared);
+            assert_eq!(found, 0, "{marked_form:?}: {form:?} checked");
+        }
+    }
+    assert_eq!(phrase.text().as_str().split(' ').count(), WORDS);
+}
+
+/// Shares read, repaired alone and repaired together, in every format (AUD-028-SEC001).
+fn codes_of_shares(phrase: &Phrase) {
+    let shares = split(phrase, 2, 3, &mut CountingRandom(7)).expect("shares");
+    for format in ShareFormat::ALL {
+        let text = format.write(&shares[0]).as_str().to_owned();
+        let other = format.write(&shares[1]).as_str().to_owned();
+        let (units, marked) = match format {
+            ShareFormat::Ur => {
+                let end = text.len() - 8;
+                let marked = format!("{}?{}", &text[..end], &text[end + 2..]);
+                (vec![text[24..36].to_owned(); 3], marked)
+            }
+            // A number of a byte is too short to be told from another.
+            ShareFormat::Indexes => continue,
+            ShareFormat::Words => {
+                let units: Vec<String> = text.split(' ').map(str::to_owned).collect();
+                let mut marked = units.clone();
+                marked[12] = "?".to_owned();
+                (units, marked.join(" "))
+            }
+            _ => {
+                let width = if format == ShareFormat::Colors { 6 } else { 4 };
+                let units = units_of(&text, width);
+                let mut marked = units.clone();
+                marked[units.len() - 2] = "?".to_owned();
+                (units, marked.join(" "))
+            }
+        };
+        mark_text(&units[units.len() / 2]);
+        let read = || drop(read_share(&text).expect("a share"));
+        assert_eq!(found_during(read), 0, "{format:?} read");
+        let alone = || drop(read_repairable_share(&marked));
+        assert_eq!(found_during(alone), 0, "{format:?} repaired alone");
+        let records = [marked.clone(), other];
+        let together = || drop(plan_joint_repair(&records, None).expect("a plan"));
+        assert_eq!(found_during(together), 0, "{format:?} repaired together");
     }
 }
 

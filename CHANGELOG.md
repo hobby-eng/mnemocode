@@ -30,6 +30,7 @@
 - `secret::SecretBytes::read_from(label, reader, most)` reads a secret of at most `most` bytes to its end, straight into locked buffers; `read_exact_from(label, reader, bytes)` reads one of a known size into a single buffer.
 - `secret::with_scrubbed_stack(work)` runs `work` and then clears the stack it used, on every target. It replaces `secret::scrub_stack`.
 - secret-protection-core 0.5.0 and reed-solomon-core 0.5.1, taken from their repositories by the tags of their releases. They replace the library's own store of wiped pages, its normal form of phrases and its arithmetic of SSKR shares.
+- The library wipes its working copies of a share's letters and words and of codes compared or read with marks also in a program that does not use its allocator.
 - wasm-bindgen 0.2.131, pdf-writer 0.16.0, zune-jpeg 0.5.19 and libc 0.2.192.
 
 ## 0.3.0
