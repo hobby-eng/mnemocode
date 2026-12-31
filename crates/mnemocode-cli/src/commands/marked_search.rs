@@ -334,9 +334,10 @@ fn listed(search: &MissingCodesSearch) -> Result<WayOutcome, Stop> {
         }
         other => other?,
     };
-    if let MissingCodesResult::List(rows) = &result {
-        show_candidates(rows);
-    }
+    let MissingCodesResult::List(rows) = &result else {
+        return outcome_of(search, result);
+    };
+    show_candidates(rows);
     hint(texts::LIST);
     Ok(WayOutcome::Outcome(MissingOutcome::Shown))
 }

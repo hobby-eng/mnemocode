@@ -457,7 +457,8 @@ impl SearchResult {
         self.count as f64
     }
 
-    /// How many the wallet matched.
+    /// How many the wallet matched in a search of dates or words; a search of dates without a wallet
+    /// counts all that passed the checksum. 0 for any other search.
     #[wasm_bindgen(getter)]
     pub fn matched(&self) -> f64 {
         self.matched as f64

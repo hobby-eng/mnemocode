@@ -1098,7 +1098,7 @@ Whether the search found more candidates than a list keeps, so that no list hold
 readonly matched: number;
 ```
 
-How many the wallet matched.
+How many the wallet matched in a search of dates or words; a search of dates without a wallet counts all that passed the checksum.
 
 ```ts
 readonly message: string | undefined;

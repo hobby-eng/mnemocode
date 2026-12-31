@@ -15,6 +15,7 @@ use crate::bip39::phrase::Phrase;
 use crate::bip39::sizes::entropy_bytes;
 use crate::dates::answer::DatesAnswer;
 use crate::dates::{Date, Dates};
+use crate::forms::Form;
 use crate::modes::Mode;
 use crate::modes::seedshift::Indexes;
 use crate::recovery::date_search::{
@@ -38,11 +39,41 @@ fn phrases_of(backup: &Backup, dates: &[Date]) -> Result<Vec<Phrase>, MarkedSear
     Ok(phrases)
 }
 
+/// The phrases that the word indexes `codes`, written in `form` and `mode`, give with `dates`.
+fn phrases_with(
+    codes: &[u16],
+    form: Form,
+    mode: Mode,
+    dates: &Dates,
+) -> Result<Vec<Phrase>, MarkedSearchError> {
+    let dates: Zeroizing<Vec<Date>> = Zeroizing::new(dates.iter().collect());
+    phrases_of(&Backup::of(codes, form, mode)?, &dates)
+}
+
 /// The master fingerprint of `phrase` with an empty BIP39 passphrase.
 fn fingerprint_of(phrase: &Phrase) -> Result<String, MarkedSearchError> {
     Ok(fingerprint_hex(
         ExtendedKey::of_phrase(phrase, "")?.fingerprint()?,
     ))
+}
+
+/// Adds `phrase`, which the wallet check passed, unless it is known: one phrase reached by several
+/// sets of codes, or of codes and dates, is one wallet.
+fn add_passed(phrases: &mut Vec<Phrase>, phrase: Phrase) {
+    let text = phrase.text();
+    if !phrases
+        .iter()
+        .any(|known| known.text().as_str() == text.as_str())
+    {
+        phrases.push(phrase);
+    }
+}
+
+/// Whether `found` takes the place of `kept`, codes that passed before it, if any: Original
+/// Seedshift codes with the last word its shift gave are one phrase, those with a last word that
+/// keeps the checksum leave two, of which the person would have to choose.
+fn tells_more(found: &Backup, kept: Option<&Backup>) -> bool {
+    kept.is_none_or(|kept| kept.gives_several() && !found.gives_several())
 }
 
 /// What is known of the search of one way where its dates have forgotten digits.
@@ -52,10 +83,10 @@ pub(super) struct WalletAndDates {
     pub(super) dates: Rc<DatesAnswer>,
     /// The date search of the candidate at hand, with its codes.
     pub(super) current: Option<(DateSearch, Indexes)>,
-    /// The match of the first set of codes and dates that matched.
-    pub(super) first: Option<DateMatch>,
-    /// Each phrase that the wallet check passed, once over the whole search: one phrase reached by
-    /// several sets of codes and dates is one wallet.
+    /// The first set of codes that matched, or the first that gives one phrase alone, and the match
+    /// of its dates.
+    pub(super) kept: Option<(Backup, DateMatch)>,
+    /// Each phrase that the wallet check passed, once over the whole search.
     pub(super) phrases: Vec<Phrase>,
     /// How many sets of codes and dates passed.
     pub(super) sets: u64,
@@ -70,6 +101,8 @@ pub(super) enum Test {
     Wallet {
         wallet: Rc<WalletCheck>,
         dates: Dates,
+        /// Each phrase that the wallet check passed, once over the whole search.
+        phrases: Vec<Phrase>,
     },
     WalletAndDates(Box<WalletAndDates>),
     List {
@@ -197,24 +230,29 @@ impl WaySearch {
                 *work = work.saturating_sub(1);
                 Ok(Some(matched))
             }
-            Test::Wallet { wallet, dates } => {
-                let backup = Backup::of(codes.as_slice(), form, mode)?;
-                let dates: Zeroizing<Vec<Date>> = Zeroizing::new(dates.iter().collect());
+            Test::Wallet {
+                wallet,
+                dates,
+                phrases,
+            } => {
                 *work = work.saturating_sub(1);
-                for phrase in phrases_of(&backup, &dates)? {
+                let mut passed = false;
+                for phrase in phrases_with(codes.as_slice(), form, mode, dates)? {
                     let answer = wallet.check(&phrase)?;
                     if answer.matched {
                         self.warning = self.warning.or(answer.warning);
-                        return Ok(Some(true));
+                        add_passed(phrases, phrase);
+                        passed = true;
                     }
                 }
-                Ok(Some(false))
+                Ok(Some(passed))
             }
-            Test::List { .. } => {
+            Test::List { dates } => {
                 *work = work.saturating_sub(1);
-                Ok(Some(true))
+                let phrases = phrases_with(codes.as_slice(), form, mode, dates)?;
+                Ok(Some(!phrases.is_empty()))
             }
-            Test::WalletAndDates(way) => way.step(codes, mode, work),
+            Test::WalletAndDates(way) => way.step(codes, form, mode, work),
         }
     }
 
@@ -227,42 +265,54 @@ impl WaySearch {
             },
         );
         match test {
-            Test::Encoded { .. } => Ok(self.found_one(texts::NONE_BY_FINGERPRINT, None)),
-            Test::Wallet { dates, .. } => Ok(self.found_one(texts::NONE_BY_WALLET, Some(dates))),
-            Test::WalletAndDates(way) => self.found_with_dates(*way),
+            // Each set of codes that keeps the checksum is a phrase of its own.
+            Test::Encoded { .. } => {
+                Ok(self.found_one(texts::NONE_BY_FINGERPRINT, None, self.passed))
+            }
+            Test::Wallet { dates, phrases, .. } => {
+                Ok(self.found_one(texts::NONE_BY_WALLET, Some(dates), phrases.len() as u64))
+            }
+            Test::WalletAndDates(way) => Self::found_with_dates(*way),
             Test::List { dates } => self.rows(&dates),
         }
     }
 
-    /// The one set found, none, or several, as a result.
-    fn found_one(&mut self, nothing: &'static str, dates: Option<Dates>) -> MissingCodesResult {
+    /// The set found, none, or several, as a result: several where the sets that passed give
+    /// `phrases` phrases, 2 or more.
+    fn found_one(
+        &mut self,
+        nothing: &'static str,
+        dates: Option<Dates>,
+        phrases: u64,
+    ) -> MissingCodesResult {
         // Counted by every set that passed, as the progress counts them, not by those kept.
-        if self.passed > 1 {
+        if phrases > 1 {
             return several_sets(self.passed, "codes");
         }
-        self.found
-            .pop()
-            .map_or(MissingCodesResult::None(nothing), |backup| {
-                MissingCodesResult::Found(Box::new(MissingCodesFound {
-                    backup,
-                    dates,
-                    found_dates: None,
-                    others: None,
-                    warning: self.warning,
-                }))
-            })
+        let mut kept: Option<Backup> = None;
+        for backup in self.found.drain(..) {
+            if tells_more(&backup, kept.as_ref()) {
+                kept = Some(backup);
+            }
+        }
+        kept.map_or(MissingCodesResult::None(nothing), |backup| {
+            MissingCodesResult::Found(Box::new(MissingCodesFound {
+                backup,
+                dates,
+                found_dates: None,
+                others: (self.passed > 1).then(|| self.passed - 1),
+                warning: self.warning,
+            }))
+        })
     }
 
     /// The result where codes and dates were found together: two phrases fit, which a fingerprint
     /// leaves only by chance, whether they differ in their codes or only in their dates; or one.
-    fn found_with_dates(
-        &mut self,
-        way: WalletAndDates,
-    ) -> Result<MissingCodesResult, MarkedSearchError> {
+    fn found_with_dates(way: WalletAndDates) -> Result<MissingCodesResult, MarkedSearchError> {
         if way.phrases.len() > 1 {
             return Ok(several_sets(way.phrases.len() as u64, "codes and dates"));
         }
-        let (Some(backup), Some(first)) = (self.found.pop(), way.first) else {
+        let Some((backup, first)) = way.kept else {
             return Ok(MissingCodesResult::None(texts::NONE_BY_WALLET));
         };
         // The codes are decoded with every date, the known ones too: the guessed ones alone give
@@ -287,8 +337,8 @@ impl WaySearch {
 
     /// The rows of a list; refused where more fit than it holds.
     fn rows(&self, dates: &Dates) -> Result<MissingCodesResult, MarkedSearchError> {
-        // The expected count is an average; `passed` counts every candidate. Where one set gives
-        // several phrases, more sets than the list holds give more phrases too.
+        // The expected count is an average; `passed` counts every set that gives a phrase, or
+        // several.
         let overflow = MarkedSearchError::ListOverflow(if listed_row(&self.codes) == "phrase" {
             "phrases"
         } else {
@@ -313,7 +363,11 @@ impl WaySearch {
                 });
             }
         }
-        Ok(MissingCodesResult::List(rows))
+        Ok(if rows.is_empty() {
+            MissingCodesResult::None(texts::NONE_TO_LIST)
+        } else {
+            MissingCodesResult::List(rows)
+        })
     }
 
     /// The progress so far: `total` is about how many candidates the search checks.
@@ -332,6 +386,7 @@ impl WalletAndDates {
     fn step(
         &mut self,
         codes: &Indexes,
+        form: Form,
         mode: Mode,
         work: &mut u32,
     ) -> Result<Option<bool>, MarkedSearchError> {
@@ -363,21 +418,16 @@ impl WalletAndDates {
         self.sets += outcome.match_count;
         for phrase in outcome.kept.phrases() {
             let phrase = phrase.map_err(crate::recovery::date_search::DateSearchError::from)?;
-            let text = phrase.text();
-            if !self
-                .phrases
-                .iter()
-                .any(|known| known.text().as_str() == text.as_str())
-            {
-                self.phrases.push(phrase);
-            }
+            add_passed(&mut self.phrases, phrase);
         }
-        let first = outcome.shown.pop();
-        let passed = first.is_some();
-        if self.first.is_none() {
-            self.first = first;
+        let Some(found) = outcome.shown.pop() else {
+            return Ok(Some(false));
+        };
+        let backup = Backup::of(codes.as_slice(), form, mode)?;
+        if tells_more(&backup, self.kept.as_ref().map(|(kept, _)| kept)) {
+            self.kept = Some((backup, found));
         }
-        Ok(Some(passed))
+        Ok(Some(true))
     }
 }
 

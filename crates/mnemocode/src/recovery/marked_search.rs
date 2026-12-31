@@ -85,6 +85,8 @@ pub mod texts {
     /// That no codes fit a wallet.
     pub const NONE_BY_WALLET: &str =
         "No codes give this wallet: check the dates, the wallet and the codes.";
+    /// That no codes give a phrase to list.
+    pub const NONE_TO_LIST: &str = "No codes give a seed phrase with a valid checksum: check the codes, and the dates if they were masked.";
     /// That the written copy is to be corrected.
     pub const CORRECT: &str = CORRECT_WRITTEN_COPY;
     /// What the lines of a list say.
@@ -202,29 +204,35 @@ from_error! {
     PhraseError => Phrase,
 }
 
-/// About how many rows a list of the candidates of `codes` has: one phrase for each set of codes,
-/// or as many as one set gives where its mode gives several.
+/// Whether the sets of codes and the phrases they give differ in number: one set gives several, or
+/// none, as Original Seedshift codes keep no checksum that would tell those of a phrase.
+const fn counts_phrases(codes: &MissingCodes) -> bool {
+    codes.mode().gives_several() || !codes.checksummed()
+}
+
+/// About how many rows a list of the candidates of `codes` has: one for each phrase they give. Of
+/// Original Seedshift codes about one set in 2^checksum-bits gives a phrase by the last word that
+/// the shift gave, and as many again by one that keeps the checksum (AUD-028-FUN007).
 fn listed_rows(codes: &MissingCodes) -> Result<f64, ModeError> {
-    let expected = codes.expected() as f64;
-    if !codes.mode().gives_several() {
-        return Ok(expected);
-    }
-    Ok(expected * codes.mode().checks_per_decoding(codes.word_count())?)
+    let each = codes.mode().checks_per_decoding(codes.word_count())?;
+    let ways = if codes.checksummed() { 1.0 } else { 2.0 };
+    Ok(codes.expected() as f64 * each * ways)
 }
 
 /// What a row of a list of `codes` is: a candidate, a set of codes with its phrase, or a phrase
-/// where one set gives several.
+/// where the two differ in number.
 const fn listed_row(codes: &MissingCodes) -> &'static str {
-    if codes.mode().gives_several() {
+    if counts_phrases(codes) {
         "phrase"
     } else {
         "candidate"
     }
 }
 
-/// The rows of a list of `codes` in words, such as "24 phrases".
+/// The rows of a list of `codes` in words, such as "24 phrases"; at least one, that of the backup.
 fn listed_text(codes: &MissingCodes) -> Result<String, ModeError> {
-    Ok(counted(listed_rows(codes)? as u64, listed_row(codes)))
+    let rows = (listed_rows(codes)? as u64).max(codes.expected().min(1));
+    Ok(counted(rows, listed_row(codes)))
 }
 
 /// Whether a list holds the rows that `codes` are estimated to give.
@@ -366,8 +374,8 @@ impl MissingCodesSearch {
     /// What cannot be read, and how many candidates that leaves.
     pub fn unreadable(&self) -> Result<String, ModeError> {
         let codes = &self.codes;
-        // Where one set of codes gives several phrases, those too.
-        let phrases = if codes.mode().gives_several() {
+        // Where the phrases are not as many as the sets of codes, those too.
+        let phrases = if counts_phrases(codes) {
             let gives = if codes.expected() == 1 {
                 "gives"
             } else {
@@ -451,7 +459,7 @@ impl MissingCodesSearch {
                         wallet,
                         dates,
                         current: None,
-                        first: None,
+                        kept: None,
                         phrases: Vec::new(),
                         sets: 0,
                     })),
@@ -463,13 +471,15 @@ impl MissingCodesSearch {
                 Test::Wallet {
                     wallet,
                     dates: dates.map_or_else(|| Dates::new(&[]), |answer| answer.known().clone()),
+                    phrases: Vec::new(),
                 },
                 None,
             )),
         }
     }
 
-    /// Every candidate with its phrase, complete `dates` and fingerprint, at most 16 rows. Refuses
+    /// Every candidate that gives a phrase with the complete `dates`, with that phrase and its
+    /// fingerprint, at most 16 rows; [`texts::NONE_TO_LIST`] where none does. Refuses
     /// at once codes whose estimated rows exceed it; a run refuses too if the actual count does.
     pub fn listed(&self, dates: &Dates) -> Result<WaySearch, MarkedSearchError> {
         check_fits(Way::List, &self.codes)?;
@@ -568,6 +578,126 @@ mod tests {
         };
         assert_eq!(found.found_dates.unwrap().as_str(), "23-09-2026");
         assert!(found.dates.is_some());
+    }
+
+    // AUD-028-FUN001: with the last code marked, the last word that the shift gave and the one that
+    // keeps the checksum give one phrase, the wallet's: it is found, by the codes that give it alone.
+    #[test]
+    fn one_phrase_of_two_sets_of_codes_is_found() {
+        let date = parse_date("23-09-2026").unwrap();
+        for typed in ["23-09-2026", "2?-09-2026"] {
+            let codes = MissingCodesSearch::new(marked(Mode::SeedshiftLegacy, &[date], &[11]));
+            let wallet = WalletCheck::new(Evidence::master_fingerprint("73c5da0a").unwrap(), "");
+            let dates = DatesAnswer::parse(typed, Some(12), true).unwrap();
+            let search = codes
+                .by_wallet(Rc::new(wallet), Some(Rc::new(dates)))
+                .unwrap();
+            let MissingCodesResult::Found(found) = run(search) else {
+                panic!("no codes found with {typed}");
+            };
+            assert_eq!(found.others, Some(1), "{typed}");
+            let dates: Vec<Date> = found.dates.as_ref().unwrap().iter().collect();
+            let phrase = found.backup.decode(&dates).unwrap();
+            assert!(phrase.checksum_valid);
+            assert_eq!(
+                Form::English
+                    .codes(phrase.recovered.as_slice())
+                    .unwrap()
+                    .as_str(),
+                TWELVE,
+                "{typed}"
+            );
+        }
+    }
+
+    /// The rows of a list are the sets of codes, or the phrases where a set gives several; each mode
+    /// says how many its codes leave.
+    #[test]
+    fn a_list_is_counted_by_the_rows_it_will_have() {
+        let last = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon a*";
+        for (mode, each, phrases) in [
+            (Mode::Direct, 1.0, false),
+            (Mode::Seedshift, 1.0, false),
+            (Mode::SeedshiftLegacy, 2.0 / 16.0, true),
+            (Mode::SeedshiftLegacyValid, 1.0, true),
+        ] {
+            let codes = MissingCodes::read(last, Form::English, mode).unwrap();
+            let rows = listed_rows(&codes).unwrap();
+            assert_eq!(rows, codes.expected() as f64 * each, "{mode:?}");
+            let told = MissingCodesSearch::new(codes).unreadable().unwrap();
+            assert!(told.starts_with("Code 12 cannot be read: "), "{told}");
+            assert_eq!(told.contains(", which give about "), phrases, "{told}");
+        }
+    }
+
+    /// Original Seedshift codes keep no checksum: of the 100 sets that two unread digits leave, few
+    /// give a phrase. The list holds those, the backup's own among them, and no other
+    /// (AUD-028-FUN007).
+    #[test]
+    fn a_list_of_original_seedshift_codes_holds_the_sets_that_give_a_phrase() {
+        let dates = [parse_date("23-09-2026").unwrap()];
+        for bytes in [24, 32] {
+            let entropy: Vec<u8> = (0..bytes).collect();
+            let phrase = Phrase::of_entropy(&entropy).unwrap();
+            let shifted = Mode::SeedshiftLegacy
+                .encode(&phrase, &dates)
+                .unwrap()
+                .shifted;
+            let codes = Form::Indexes.codes(shifted.as_slice()).unwrap();
+            let mut numbers: Vec<String> = codes.split(' ').map(str::to_owned).collect();
+            let at = numbers.iter().position(|number| number.len() == 4).unwrap();
+            let read = numbers[at][..2].to_owned();
+            let mut naive = Vec::new();
+            for digits in 0..100 {
+                numbers[at] = format!("{read}{digits:02}");
+                let text = numbers.join(" ");
+                let Ok(backup) = Backup::read(&text, Form::Indexes, Mode::SeedshiftLegacy) else {
+                    continue;
+                };
+                for given in backup.candidates(&dates).unwrap() {
+                    if given.checksum_valid {
+                        let phrase = Phrase::of_word_numbers(given.recovered.as_slice()).unwrap();
+                        naive.push(phrase.text().as_str().to_owned());
+                    }
+                }
+            }
+            numbers[at] = format!("{read}??");
+            let marked = numbers.join(" ");
+            let marked = MissingCodes::read(&marked, Form::Indexes, Mode::SeedshiftLegacy).unwrap();
+            let search = MissingCodesSearch::new(marked);
+            assert!(
+                search
+                    .ways()
+                    .unwrap()
+                    .iter()
+                    .any(|way| way.way == Way::List)
+            );
+            let MissingCodesResult::List(rows) = run(search.listed(&Dates::new(&dates)).unwrap())
+            else {
+                panic!("no list");
+            };
+            let listed: Vec<String> = rows
+                .iter()
+                .map(|row| row.phrase.text().as_str().to_owned())
+                .collect();
+            assert_eq!(listed, naive);
+            assert!(listed.contains(&phrase.text().as_str().to_owned()));
+        }
+    }
+
+    /// Marks that leave no set of codes with a phrase are told as such, not as an empty list.
+    #[test]
+    fn a_list_without_a_phrase_says_so() {
+        // No word that starts with "zo" keeps the checksum after these eleven.
+        let codes = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon zo*";
+        let codes = MissingCodes::read(codes, Form::English, Mode::Direct).unwrap();
+        assert!(codes.candidates().next_codes().is_none());
+        let search = MissingCodesSearch::new(codes);
+        let result = run(search.listed(&Dates::new(&[])).unwrap());
+        assert!(matches!(
+            result,
+            MissingCodesResult::None(texts::NONE_TO_LIST)
+        ));
     }
 
     #[test]

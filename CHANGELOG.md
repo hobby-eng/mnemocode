@@ -18,6 +18,11 @@
 - On Windows a link that leads from a local drive to a network share is refused, as the share itself is, and nothing is saved in a Startup folder that was moved elsewhere.
 - A command that several signals ask to end ends with the exit status of the first.
 
+### Recovery and cards
+
+- A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
+- `--list-candidates` for Original Seedshift codes counts the phrases, not the sets of codes: a list of a few phrases was refused as one of hundreds. Marks that leave no phrase are said to leave none.
+
 ### Libraries
 
 - `text::displayable_os` shows a name the system gives, such as a path, as `text::displayable` shows a text.
