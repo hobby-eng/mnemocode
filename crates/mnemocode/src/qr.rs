@@ -588,6 +588,47 @@ mod tests {
         assert_eq!(hidden::read_png(&mixed).unwrap().as_str(), PAYLOAD);
     }
 
+    /// Only what lies within the corners of a code is painted, whichever way round they go, and
+    /// corners found in an enlarged image are those of the picture.
+    #[test]
+    fn the_area_of_a_code_alone_is_painted_over() {
+        let round = [(4, 1), (7, 4), (4, 7), (1, 4)];
+        let mut other = round;
+        other.reverse();
+        for corners in [round, other] {
+            let mut grey = vec![0; 9 * 10];
+            assert!(paint_over(&mut grey, 9, &corners));
+            for (at, level) in grey.iter().enumerate() {
+                let within = (at % 9).abs_diff(4) + (at / 9).abs_diff(4) <= 3;
+                assert_eq!(*level, if within { 255 } else { 0 }, "{at}");
+            }
+            assert!(!paint_over(&mut grey, 9, &corners));
+        }
+        let (grey, width, height) = grey_pixels(&png(PAYLOAD).unwrap()).unwrap();
+        let plain = look(&grey, width, height, Layer::Shown);
+        let (wide, high) = (width * ENLARGED, height * ENLARGED);
+        let mut image = rqrr::PreparedImage::prepare_from_bitmap(wide, high, |x, y| {
+            grey[y / ENLARGED * width + x / ENLARGED] < 128
+        });
+        let enlarged = codes_of(&image.detect_grids(), Layer::Shown, ENLARGED as i32);
+        for (one, two) in plain[0].corners.iter().zip(&enlarged[0].corners) {
+            assert!(one.0.abs_diff(two.0) <= 2 && one.1.abs_diff(two.1) <= 2);
+        }
+    }
+
+    /// An image made here is given out only where it reads back as its own text, alone.
+    #[test]
+    fn an_image_of_another_text_is_refused() {
+        assert_eq!(check_shows(&png(PAYLOAD).unwrap(), PAYLOAD), Ok(()));
+        for image in [
+            png("another code").unwrap().to_vec(),
+            side_by_side(&[PAYLOAD, "another code"]),
+        ] {
+            let checked = check_shows(&image, PAYLOAD);
+            assert_eq!(checked, Err(QrError::VerificationFailed));
+        }
+    }
+
     #[test]
     fn noise_is_told_from_a_drawn_code_and_gets_no_long_search() {
         let side = 1024;

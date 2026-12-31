@@ -48,11 +48,17 @@ fn every_example_of_the_command_line_guide_works() {
         "mnemocode sskr-combine",
         "mnemocode recover-",
     ];
-    let restores = lines
+    let restores = |line: &&String| restoring.iter().any(|command| line.starts_with(command));
+    let count = lines.iter().filter(restores).count();
+    assert!(count > 20, "{count}");
+    // A mark before what each of them shows.
+    let script: Vec<String> = lines
         .iter()
-        .filter(|line| restoring.iter().any(|command| line.starts_with(command)))
-        .count();
-    assert!(restores > 20, "{restores}");
+        .map(|line| {
+            let mark = if restores(&line) { "echo NEXT; " } else { "" };
+            format!("{mark}{line}")
+        })
+        .collect();
     let folder = folder("guide-commands");
     // The reader's own photograph.
     std::fs::write(
@@ -63,7 +69,7 @@ fn every_example_of_the_command_line_guide_works() {
     let program = Path::new(env!("CARGO_BIN_EXE_mnemocode"));
     let path = std::env::var("PATH").unwrap();
     let output = Command::new("bash")
-        .args(["-euxo", "pipefail", "-c", &lines.join("\n")])
+        .args(["-euxo", "pipefail", "-c", &script.join("\n")])
         .env(
             "PATH",
             format!("{}:{path}", program.parent().unwrap().display()),
@@ -77,6 +83,11 @@ fn every_example_of_the_command_line_guide_works() {
     let end: Vec<&str> = said.lines().rev().take(12).collect();
     assert!(output.status.success(), "{end:#?}");
     let shown = String::from_utf8_lossy(&output.stdout);
-    let phrases = shown.matches(PUBLIC_MNEMONIC).count();
-    assert!(phrases >= restores, "{phrases} of {restores}");
+    for (line, part) in lines
+        .iter()
+        .filter(restores)
+        .zip(shown.split("NEXT").skip(1))
+    {
+        assert!(part.contains(PUBLIC_MNEMONIC), "{line}: {part}");
+    }
 }

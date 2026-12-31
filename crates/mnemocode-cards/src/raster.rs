@@ -448,3 +448,21 @@ fn with_jpeg_segment(image: &[u8], data: &[u8]) -> Option<WipingBuffer> {
     }
     Some(file)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The segment stands after the header and says its own length; one that a length of two bytes
+    /// cannot say is refused.
+    #[test]
+    fn a_segment_of_a_jpeg_says_its_length() {
+        let image = [&[1; JFIF_END][..], &[2, 3]].concat();
+        let file = with_jpeg_segment(&image, &[7; 300]).unwrap();
+        let length = 302_u16.to_be_bytes();
+        let segment = [&[0xff, 0xe1][..], &length, &[7; 300]].concat();
+        let expected = [&[1; JFIF_END][..], &segment, &[2, 3]].concat();
+        assert_eq!(&file.into_secret("a page image")[..], &expected[..]);
+        assert!(with_jpeg_segment(&image, &vec![0; 65_534]).is_none());
+    }
+}
