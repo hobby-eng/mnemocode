@@ -491,4 +491,13 @@ fn the_last_word_picks_the_phrase_of_original_seedshift_shares() {
         &over("sskr-combine", &["split.txt"], &word),
         "This backup gives one seed phrase and takes no last word.",
     );
+    // A word that fits no phrase is not told as another wallet alone.
+    fs::write(folder.join("word.txt"), "zoo\n").unwrap();
+    let wallet = ["--master-fingerprint", "73c5da0a"];
+    let options = [&masked[..], &word, &wallet].concat();
+    assert_refused(
+        &folder,
+        &over("sskr-combine", &["split.txt"], &options),
+        "does not match the wallet given. Check the last word too",
+    );
 }

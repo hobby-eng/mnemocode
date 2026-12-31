@@ -200,6 +200,9 @@ fn sets_of(phrases: &[UnmaskedPhrase]) -> Vec<Rc<ShareSet>> {
     sets
 }
 
+/// What a refusal by the wallet adds where a last word was given: it was compared first.
+const LAST_WORD_TOO: &str = " Check the last word too: another one gives another phrase.";
+
 /// The seed phrases of what `unmasked` gave of `sets`, each with the phrase its shares hold, what a
 /// repair filled in, its shares named by `places`, and the backup in the form of its shares; or why
 /// the dates do not fit, why none is the wallet's where one is `given`, and otherwise why none came
@@ -222,10 +225,13 @@ pub fn phrases_of(
     };
     if phrases.is_empty() {
         return match (wallet_given, last_word_given) {
-            (true, _) => RestoredPhrases::Mismatch(ShareSet::wallet_mismatch(
-                sets as u64,
-                searched_combinations,
-            )),
+            (true, last_word) => {
+                let mut mismatch = ShareSet::wallet_mismatch(sets as u64, searched_combinations);
+                if last_word {
+                    mismatch.push_str(LAST_WORD_TOO);
+                }
+                RestoredPhrases::Mismatch(mismatch)
+            }
             (false, true) => RestoredPhrases::NoPhrase(NoPhrase::LastWord),
             (false, false) => RestoredPhrases::NoPhrase(NoPhrase::Checksum),
         };

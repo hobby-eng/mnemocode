@@ -31,6 +31,7 @@
 - An unreadable or mistyped code is named by its place. The refusal used to speak of unknown English words.
 - Codes of a 24-word phrase with its repair words are told to need `--repair` or `--words`; they were refused by their count.
 - What the repair words replaced and filled is still shown once the result is cleared from the private screen.
+- Original Seedshift shares restored with a last word that do not match the wallet given: the refusal says to check the last word too.
 - Files of a folder that hold nothing MnemoCode reads are counted in a note.
 - Every QR code of a picture of shares is read, also one in shade or beside a larger one. A picture of several different codes is refused where one backup is read; before, one of them was taken.
 - The sheet for heirs of Shamir shares no longer sends an unclear digit of a date to a menu entry that refuses shares.
