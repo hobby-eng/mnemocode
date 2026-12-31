@@ -1,7 +1,7 @@
 {
   "version": 1,
   "warning": "PUBLIC TEST DATA ONLY: word indexes made up for the code, no wallet's phrase.",
-  "source": "The repair-word design agreed with Codex (bip_tools/msg/mnemocode-repair/007, 2026-11-13): computed by ShardCode, now reed-solomon-core, and independently by Codex in two ways.",
+  "source": "The repair words of docs/design/architect/adr/0013-repair-words.md, 2026-11-13: computed by reed-solomon-core and by two other programs written apart from it.",
   "code": {
     "field": "GF(2^11), x^11 + x^2 + 1 (0x805)",
     "threshold": "k + 1",

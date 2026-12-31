@@ -1,5 +1,5 @@
-//! The repair words of the library (`repair`) against vectors/repair-words-v1.json, the vectors of
-//! the design agreed with Codex, entry for entry, and the cases the file names.
+//! The repair words of the library (`repair`) against vectors/repair-words-v1.json, entry for entry,
+//! and the cases the file names.
 
 // Test code throughout, so that clippy's allow-*-in-tests keys cover the helpers too.
 #![cfg(test)]

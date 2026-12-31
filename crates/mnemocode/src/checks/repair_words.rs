@@ -1,6 +1,6 @@
-//! The self-test row of repair words (crate::repair): the vectors of the design agreed with Codex,
-//! computed apart by it, a wrong code and an unreadable one put right at the bound of three repair
-//! words, and a reading in the wrong mode named as such.
+//! The self-test row of repair words (crate::repair): its vectors, computed by three programs apart,
+//! a wrong code and an unreadable one put right at the bound of three repair words, and a reading in
+//! the wrong mode named as such.
 
 use super::{Row, ok};
 use crate::modes::Mode;

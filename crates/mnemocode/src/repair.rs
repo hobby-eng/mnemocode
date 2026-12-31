@@ -435,8 +435,8 @@ mod tests {
         assert_eq!(Redundancy::of(3).map(Redundancy::words), Some(3));
     }
 
-    /// The vectors of the design agreed with Codex (msg/mnemocode-repair/007): the stored words,
-    /// then the six repair words in `direct` and in `seedshift`, indexes in hex.
+    /// The vectors of vectors/repair-words-v1.json: the stored words, then the six repair words in
+    /// `direct` and in `seedshift`, indexes in hex.
     const VECTORS: [(&[u16], [u16; 6], [u16; 6]); 4] = [
         (
             &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x003],
