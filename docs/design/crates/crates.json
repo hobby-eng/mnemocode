@@ -61,7 +61,7 @@
         {
           "crate": "own code",
           "version": "-",
-          "notes": "Rejected by the owner (owner, 2026-10-27): no own BIP39 code. Two 2048-word tables as data (verified tables exist in mnemocode-rust/crates/mnemocode-core/src/word_table/), pinned by the SHA-256 known answers the startup self-test already checks; checksum with sha2; checked with the published BIP39 vectors."
+          "notes": "Rejected: no own BIP39 code. Two 2048-word tables as data (verified tables exist in mnemocode-rust/crates/mnemocode-core/src/word_table/), pinned by the SHA-256 known answers the startup self-test already checks; checksum with sha2; checked with the published BIP39 vectors."
         },
         {
           "crate": "bip39",
@@ -70,7 +70,7 @@
         }
       ],
       "recommendation": "bip39 =3.0.0 (default-features = false, features zeroize, chinese-traditional)",
-      "reason": "The owner's decision (owner, 2026-10-27): BIP39 comes from the ready crate, as in mhfe, never from own code. Its lists equal @scure/bip39 2.4.0 and the TS self-test hashes; the 985 recorded scure answers agree; typed phrases and search candidates go through parse_in_normalized (1.57 µs natively, 1.63 µs in WASM, no allocation), entropy through to_entropy_array and from_entropy_in. +4 crates to the core WASM, all in mhfe's tree. Tokens, count and place refusals, the share layouts' packing, sizes and messages stay MnemoCode's (work/bip39-crate)."
+      "reason": "BIP39 comes from the ready crate, as in mhfe, never from own code. Its lists equal @scure/bip39 2.4.0 and the TS self-test hashes; the 985 recorded scure answers agree; typed phrases and search candidates go through parse_in_normalized (1.57 µs natively, 1.63 µs in WASM, no allocation), entropy through to_entropy_array and from_entropy_in. +4 crates to the core WASM, all in mhfe's tree. Tokens, count and place refusals, the share layouts' packing, sizes and messages stay MnemoCode's (work/bip39-crate)."
     },
     {
       "need": "Unicode normalization: NFKD (phrase, passphrase, candidate lists), NFC (card texts)",
@@ -96,7 +96,7 @@
         }
       ],
       "recommendation": "unicode-normalization =0.1.26",
-      "reason": "Unicode 18 as the owner wants, shared with mhfe, 2 crates. Characters new in Unicode 18 normalize differently from the TS (Unicode 17): a RUST-14 difference to record."
+      "reason": "Unicode 18, shared with mhfe, 2 crates. Characters new in Unicode 18 normalize differently from the TS (Unicode 17): a RUST-14 difference to record."
     },
     {
       "need": "Unicode properties: Cc, Cf, Zl, Zp, M, Mn/Me, Script=Latin, Bidi_Control; terminal cell widths",
@@ -184,7 +184,7 @@
         }
       ],
       "recommendation": "bip39 =3.0.0 Mnemonic::to_seed_normalized; pbkdf2 0.13.0 only inside scrypt",
-      "reason": "BIP39's seed rule is the crate's (owner, 2026-10-27): 1.10 ms per seed natively and 1.61 ms in WASM, against 0.91 and 1.45 ms for pbkdf2 0.13 (work/bip39-crate/run2.log); taking pbkdf2 for the seed would be own BIP39 seed code and a second seed path. The tree does not change."
+      "reason": "BIP39's seed rule is the crate's: 1.10 ms per seed natively and 1.61 ms in WASM, against 0.91 and 1.45 ms for pbkdf2 0.13 (work/bip39-crate/run2.log); taking pbkdf2 for the seed would be own BIP39 seed code and a second seed path. The tree does not change."
     },
     {
       "need": "Hashes and MAC: SHA-256, SHA-512, HMAC-SHA256/512, RIPEMD-160 (HASH160), Keccak-256",
@@ -456,8 +456,8 @@
           "notes": "Own Shamir: refused by CORE-47 (secret sharing from the established dependency)."
         }
       ],
-      "recommendation": "vendored sskr =0.12.0 and bc-shamir =0.13.0 unchanged, bc-rand =0.5.0, rand_chacha =0.9.0, rand_core =0.9.5, linked into the WASM (no separate engine file, no pins); bc-crypto replaced by the workspace's own stand-in through [patch.crates-io] (d, owner, 2026-10-27); (b) and (c) were the alternatives; thiserror =2.0.21, as the vendored manifests pin it (the engine's error derive; thiserror-impl, syn, quote and proc-macro2 at build time)",
-      "reason": "CORE-47 and the published SSKR vectors keep the established engine. bc-crypto's defaults compile libsecp256k1 that nothing calls, and it is what ties today's build to the pinned clang and wasi-libc of Dockerfile.sskr. (d) removes it without touching a vendored file (ARCHITECTURE section 2, the owner's 2026-10-20 rule); (b) and (c) edit vendored files."
+      "recommendation": "vendored sskr =0.12.0 and bc-shamir =0.13.0 unchanged, bc-rand =0.5.0, rand_chacha =0.9.0, rand_core =0.9.5, linked into the WASM (no separate engine file, no pins); bc-crypto replaced by the workspace's own stand-in through [patch.crates-io] (d); (b) and (c) were the alternatives; thiserror =2.0.21, as the vendored manifests pin it (the engine's error derive; thiserror-impl, syn, quote and proc-macro2 at build time)",
+      "reason": "CORE-47 and the published SSKR vectors keep the established engine. bc-crypto's defaults compile libsecp256k1 that nothing calls, and it is what ties today's build to the pinned clang and wasi-libc of Dockerfile.sskr. (d) removes it without touching a vendored file (ARCHITECTURE section 2); (b) and (c) edit vendored files."
     },
     {
       "need": "Bytewords, compact UR (ur:sskr/...), deterministic CBOR heads of a share",
@@ -627,7 +627,7 @@
         }
       ],
       "recommendation": "qrcodegen =1.8.0 with segments built as npm qrcode builds them (own port of its segmentation) and boostecl false",
-      "reason": "No dependency, no unsafe. QrSegment::make_segments uses one mode for a whole text and the mask penalty may differ from npm qrcode: a test compares payload, version and error-correction level of every payload kind with the TS output; the mask may differ (the owner's parity level, owner, 2026-10-27)."
+      "reason": "No dependency, no unsafe. QrSegment::make_segments uses one mode for a whole text and the mask penalty may differ from npm qrcode: a test compares payload, version and error-correction level of every payload kind with the TS output; the mask may differ (PLAN, parity)."
     },
     {
       "need": "QR decoding (a person's PNG of a backup or share; read-back of every QR before saving)",
@@ -669,7 +669,7 @@
         }
       ],
       "recommendation": "rqrr =0.11.0 (default-features = false); inversion retry and the matrix check through rqrr's BitGrid as own code",
-      "reason": "Small, no unsafe, maintained. The refusal cli.qr-input.qr-segment-not-written goes: rqrr reports no segment modes, and a payload is admitted by its content (owner, 2026-10-27)."
+      "reason": "Small, no unsafe, maintained. The refusal cli.qr-input.qr-segment-not-written goes: rqrr reports no segment modes, and a payload is admitted by its content."
     },
     {
       "need": "PNG read and write (QR images, bundled business artwork), admission and inflate budget",
@@ -710,7 +710,7 @@
         }
       ],
       "recommendation": "png =0.18.1, behind the ported admission check",
-      "reason": "Forbids unsafe, decodes every colour type with memory limits, encodes. Byte parity with pngjs files is not possible (other deflate): parity of PNGs is decoded pixels (owner)."
+      "reason": "Forbids unsafe, decodes every colour type with memory limits, encodes. Byte parity with pngjs files is not possible (other deflate): parity of PNGs is decoded pixels."
     },
     {
       "need": "Deflate for PDF streams and the recoloured artwork",
@@ -822,7 +822,7 @@
         }
       ],
       "recommendation": "pdf-writer =0.15.0",
-      "reason": "5 crates, forbids unsafe, maintained, and writes exactly the program's subset of PDF with no metadata unless asked. Byte parity with pdf-lib output is not possible (owner)."
+      "reason": "5 crates, forbids unsafe, maintained, and writes exactly the program's subset of PDF with no metadata unless asked. Byte parity with pdf-lib output is not possible."
     },
     {
       "need": "PDF reading of the program's own pages (hosts without Poppler, page images)",
@@ -873,7 +873,7 @@
         {
           "crate": "harfrust",
           "version": "0.15.0",
-          "notes": "tree 19 crates native, 19 wasm32; no unsafe, forbids or denies unsafe_code; MIT, released 2026-10-22. HarfBuzz organisation; on the same read-fonts as skrifa. Not taken: ligatures dropped (owner, 2026-10-27)."
+          "notes": "tree 19 crates native, 19 wasm32; no unsafe, forbids or denies unsafe_code; MIT, released 2026-10-22. HarfBuzz organisation; on the same read-fonts as skrifa. Not taken: ligatures dropped."
         },
         {
           "crate": "subsetter",
@@ -902,7 +902,7 @@
         }
       ],
       "recommendation": "skrifa =0.49.0, subsetter =0.2.6 (default-features = false); no shaper",
-      "reason": "Maintained, forbid unsafe, one parsing layer. The owner dropped ligatures (owner, 2026-10-27), so glyphs come from the cmap and widths are the characters' hmtx advances; harfrust goes."
+      "reason": "Maintained, forbid unsafe, one parsing layer. The cards have no ligatures, so glyphs come from the cmap and widths are the characters' hmtx advances; harfrust goes."
     },
     {
       "need": "Raster drawing: page images (PNG with transparent paper, JPEG) at 300 dpi, artwork resampling",
@@ -930,7 +930,7 @@
         }
       ],
       "recommendation": "tiny-skia =0.12.0 (std, simd); resampling and recolouring own as the TS",
-      "reason": "Removes the external program that receives the backup (CAP-CARDS-PAGE-IMAGES security), so no command needs to start a program; the page gets the same images. Pixels differ from cairo's (owner)."
+      "reason": "Removes the external program that receives the backup (CAP-CARDS-PAGE-IMAGES security), so no command needs to start a program; the page gets the same images. Pixels differ from cairo's."
     },
     {
       "need": "Colour maths: OKLab, CIE Lab D65, sRGB transfer, HSV tints, BT.601 and BT.709 luma, colour forms",

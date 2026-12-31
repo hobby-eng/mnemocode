@@ -1,7 +1,7 @@
 //! What MnemoCode itself does on macOS at start (protections.md): it gives up its controlling
 //! terminal, through which code in the process could type commands into the terminal (TIOCSTI),
 //! which the sandbox does not refuse. The first program of a session cannot give it up: there each
-//! command runs in a copy of the program, which can (main.rs). A copy signed without the hardened
+//! command runs in a copy of the program, which can (lib.rs). A copy signed without the hardened
 //! runtime asks for no secret. Both are asked of secret-protection-core here, before the first
 //! question, and not at its isolation, which comes once outputs are made.
 

@@ -2,12 +2,12 @@
 
 ## Context
 
-The owner asked on 2026-11-03 for a backup that looks like an ordinary embroidery kit: any picture
+Wanted is a backup that looks like an ordinary embroidery kit: any picture
 as a DMC cross-stitch chart, the phrase hidden in its legend, readable without the picture. Six
 prototypes in Python (workspace `tmp/embroidery/`) and two reviews settled the format and the
 pattern: the legend sorted by DMC number as shop kits print it; symbols chosen from a fixed list
 without look-alike pairs; the last one or two digits of each stitch count; a pattern dithered as
-photo kits are, since flat colours turned the moon's sky into blotches (owner: unacceptable);
+photo kits are, since flat colours turned the moon's sky into blotches;
 residues modulo 128 or 256 saved one or two rows but moved two to three times more stitches, so
 decimal digits stay.
 
@@ -22,8 +22,8 @@ decimal digits stay.
   pages that offer embroidery; the rules of `mnemocode` never depend on it.
 - The front ends mask the phrase with MnemoCode's Seedshift, whose checksum stays valid, since the
   format is public. The person may decline it, as Encode allows, for a phrase protected some other
-  way; the check's domain says which, so Decode asks for dates only where they were used (owner,
-  2026-11-04). The original Seedshift is not offered: its result usually fails the checksum, and a
+  way; the check's domain says which, so Decode asks for dates only where they were used. The
+  original Seedshift is not offered: its result usually fails the checksum, and a
   legend holds only a valid phrase.
   - Superseded on 2026-11-17: a domain that told masked from unmasked phrases told a reader of the
     public format that dates protect the phrase. The check now has two domains, a whole phrase and
@@ -37,8 +37,8 @@ decimal digits stay.
 
 - Seedshift and BIP39Colors as crates of their own, or a `mnemocode-core` crate: they share the
   phrase, secret, refusal and text types of `mnemocode`, nothing else needs them alone, and the
-  `code-rules` layers keep their modules apart (owner, 2026-11-03). ADR 0001's reasons stand.
-- One thread in several rows with exact counts (the owner's idea): no stitch moves, but a thread
+  `code-rules` layers keep their modules apart. ADR 0001's reasons stand.
+- One thread in several rows with exact counts: no stitch moves, but a thread
   listed twice tells a reader of kits that something is odd; kept as a possible later mode.
 - A decorative border whose pattern carries the data, for flat logos with few colours: needs the
   chart as well as the legend; a possible later mode.
@@ -58,10 +58,10 @@ decimal digits stay.
   Decode reads a pattern from its PDF; a PDF that another program saves again may lose it, and the
   legend is then typed from the key.
 
-## The owner's review of the pattern, 2026-11-04 and 05
+## The review of the pattern, 2026-11-04 and 05
 
-The owner judged the patterns by eye on a photograph of a rabbit with a carrot, and compared them
-with KXStitch and PontoCrz on the same grid. These choices followed.
+The patterns were judged by eye on a photograph of a rabbit with a carrot, and compared with
+KXStitch and PontoCrz on the same grid. These choices followed.
 
 - **Size decides the likeness.** At 78 or 105 stitches across no method, ours or another
   program's, shows a photograph well; at 200 the program's dithered pattern reads as the photo. The
@@ -71,8 +71,8 @@ with KXStitch and PontoCrz on the same grid. These choices followed.
   method with a median per stitch, error passed on only where no thread fits and lone stitches
   removed looked cleaner at 78 stitches but turned fur and lawn into flat patches at 200 and 300;
   the moon's dark sky needs the dithering in any case.
-- **The picture is brightened** by saturation ×1.2 and contrast ×1.1 before it is converted. The
-  owner chose this middle between the program's own colours and ×1.4 and ×1.2, which made the fur
+- **The picture is brightened** by saturation ×1.2 and contrast ×1.1 before it is converted. This is
+  the middle between the program's own colours and ×1.4 and ×1.2, which made the fur
   livelier but the carrot garish. PontoCrz, with its small fixed palette, gave a bright carrot but
   lilac fur and a brown lawn; KXStitch gave grain and a greenish background like ours.
 - **A small object keeps its colour.** At 78 stitches with a 24-word phrase the carrot came out
@@ -80,14 +80,14 @@ with KXStitch and PontoCrz on the same grid. These choices followed.
   merged the carrot with its surroundings. The k-means now weights rare colours up, and hiding
   compares the first four numbers of threads that hold the phrase, by the mean seen difference plus
   a quarter of that of the worst 1% of stitches, preferring fewer threads within 5% of the nearest
-  (the owner found 40 threads cleaner than 48 at 78 stitches).
+  (40 threads looked cleaner than 48 at 78 stitches).
 - **At least one thread for every 1,000 stitches**, 12 to 40: 29 threads at 200 stitches left the
   fur poorer than 50.
 - **Format 2** adds the order of the rows, typed `symbol:DMC:stitches`, with its own check domains.
   It lets a 24-word phrase into a pattern of 60 stitches across, where format 1 has no room. It is
   used only where format 1 cannot hold the phrase: a key listed by DMC number is what most charts
-  print, and an unsorted one might look odd to someone who knows embroidery (owner: unlikely to
-  matter, "how many thieves cross-stitch").
+  print, and an unsorted one might look odd to someone who knows embroidery, which is unlikely to
+  matter.
 - **The PDF is camouflage, not a print**: a cover with the picture stitched on Aida, the floss key
   on one page however many threads, and the whole chart in full colour with symbols at half
   contrast, a bold line every ten stitches and arrows at the centre, on warm paper with a band in a
@@ -104,5 +104,4 @@ Rejected in that review:
   made left many quarter cells unstitched, which show the white fabric; more stitches or a finer
   fabric give the detail without that.
 - **Format 2 for every pattern**: it would put an unsorted key on every chart.
-- **A chart at actual size for water-soluble canvas**: the owner named the canvas as an example
-  only; nobody prints the pattern.
+- **A chart at actual size for water-soluble canvas**: nobody prints the pattern.

@@ -482,7 +482,7 @@ pub(crate) fn checked_outputs(parsed: &mut Parsed) -> Result<Vec<(bool, PathBuf)
 /// right to write beneath its new folders alone and none beside them (CORE-55). The QR image that
 /// goes with the PDF of one backup is reserved beside it; those of shares, named after the shares
 /// that the secret makes (`shares`), go into a new folder named after the PDF. The program makes
-/// the two steps apart (main.rs); the tests take them together.
+/// the two steps apart (lib.rs); the tests take them together.
 #[cfg(test)]
 pub(crate) fn preflight(parsed: &mut Parsed, shares: bool) -> Result<Needs, OutputError> {
     let checked = checked_outputs(parsed)?;

@@ -57,7 +57,7 @@ unicode-properties = { version = "=0.1.5", default-features = false, features = 
   "general-category",
 ] }
 unicode-script = "=0.5.9"
-# BIP39: words, lists, checksum, entropy and seed (owner, 2026-10-27: no own BIP39 code)
+# BIP39: words, lists, checksum, entropy and seed (no own BIP39 code)
 bip39 = { version = "=3.0.0", default-features = false, features = [
   "zeroize",
   "chinese-traditional",
@@ -94,7 +94,7 @@ png = "=0.18.1"
 miniz_oxide = "=0.9.1"
 jpeg-encoder = "=0.7.1"
 zune-jpeg = "=0.5.19"
-# WebP pictures of a cross-stitch pattern (owner, 2026-11-04): image-rs's pure-Rust decoder.
+# WebP pictures of a cross-stitch pattern: image-rs's pure-Rust decoder.
 image-webp = "=0.2.5"
 # Cards: PDF, fonts, raster, colour maths
 pdf-writer = "=0.16.0"
@@ -147,7 +147,7 @@ opt-level = 3
 inherits = "release"
 opt-level = "s"
 
-# Option (d) of the crates report, decided by the owner on 2026-10-27: bc-shamir 0.13.0 takes three
+# Option (d) of the crates report: bc-shamir 0.13.0 takes three
 # items from bc-crypto, whose crates.io defaults compile the C libsecp256k1; the stand-in gives those
 # three over hmac, sha2 and zeroize; vendor/*/UPSTREAM.json records the separate ownership patches. The `code-rules` gate
 # refuses a Cargo.lock that lists bc-crypto from a registry, since an unmatched patch only warns.

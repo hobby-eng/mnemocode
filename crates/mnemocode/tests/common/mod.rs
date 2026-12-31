@@ -128,7 +128,6 @@ pub(crate) fn form_named(name: &str) -> Form {
     Form::named(name).expect("a form")
 }
 
-/// The mode of a recorded name.
 /// The mode a recorded name gives; TS 0.1.0's "seedshift-legacy-valid" is the Original Seedshift,
 /// as 0.2.0 reads it in a record.
 pub(crate) fn mode_named(name: &str) -> Mode {

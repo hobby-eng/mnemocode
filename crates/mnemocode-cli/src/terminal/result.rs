@@ -20,7 +20,6 @@ const LONGEST_WORD: usize = 8;
 const WORD_GAP: usize = 3;
 /// The cells of a word's number and its point.
 const NUMBER_CELL: usize = 5;
-/// What every row of a phrase begins with.
 /// What the fingerprints are computed with.
 pub(crate) const FINGERPRINT_NOTE: &str = "empty BIP39 passphrase";
 

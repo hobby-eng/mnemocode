@@ -68,8 +68,8 @@ wipe (CAP-SSKR-ENGINE-MEMORY-WIPE).
   before it is freed. `realloc` and `alloc_zeroed` are never delegated to the system allocator:
   `realloc` allocates the new block, copies, then wipes and frees the old block through the
   wiping `dealloc` (`GlobalAlloc`'s default), shrinks included. No block is marked MADV_DONTDUMP:
-  once dumpable reads 0 the kernel makes no dump (platform report, L-DUMPABLE), and the owner
-  dropped that clause from RUST-13 on 2026-10-27. The executable and every WASM file register it.
+  once dumpable reads 0 the kernel makes no dump (platform report, L-DUMPABLE), and RUST-13 has had
+  no such clause since 2026-10-27. The executable and every WASM file register it.
 - The bip39 crate's `Mnemonic` (50 bytes, `ZeroizeOnDrop` with its `zeroize` feature) is a stack
   value, made inside one call of the `bip39` module and dropped there; the arrays from
   `to_entropy_array` and `to_seed_normalized` are copied into `Entropy` and `Seed` and wiped.

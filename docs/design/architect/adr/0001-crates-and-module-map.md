@@ -4,7 +4,8 @@
 
 The 244 capabilities form an acyclic graph whose five model domains are not layers: masking rules
 use the share-form choice, backup reading uses shares and marked codes, share restoring uses the
-date search (`model/graph.json`). The owner wants boundaries enforced by gates (requirement 4), a
+date search (`model/graph.json`). The requirements are boundaries enforced by gates (requirement 4),
+a
 library both front ends call (CORE-01, RUST-15), and no inflated structure (requirement 7). Cargo
 enforces direction between crates only; inside a crate any `pub(crate)` item is reachable.
 
@@ -12,7 +13,7 @@ enforces direction between crates only; inside a crate any `pub(crate)` item is 
 
 Four crates: `mnemocode` (every rule), `mnemocode-cards` (drawing), `mnemocode-cli` (the binary and
 its OS code), `mnemocode-wasm` (the bindings), plus the vendored SSKR crates unchanged, workspace
-members as in TS, and the bc-crypto stand-in `shims/bc-crypto` (owner, 2026-10-27)
+members as in TS, and the bc-crypto stand-in `shims/bc-crypto`
 (ARCHITECTURE.md §2). Inside a crate,
 modules follow the module map of ARCHITECTURE.md §3, kept in the repository as `module-map.json`
 and compared by the `code-rules` layers check with every `use` path. The same file lists each

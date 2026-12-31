@@ -168,7 +168,7 @@
     {
       "path": "mnemocode-rust/crates/mnemocode-core/src/word_table.rs",
       "verdict": "delete",
-      "reason": "The bip39 crate's find_word and lists take it (owner, 2026-10-27).",
+      "reason": "The bip39 crate's find_word and lists take it.",
       "evidence": [
         "mnemocode-rust/crates/mnemocode-core/src/word_table.rs:44-50",
         "tmp/rust-arch/model/capabilities.json CAP-PHRASE-FORMATS-WORD-TABLE-LOOKUP"
@@ -177,7 +177,7 @@
     {
       "path": "mnemocode-rust/crates/mnemocode-core/src/word_table/english.rs",
       "verdict": "delete",
-      "reason": "The bip39 crate's English list is equal entry for entry (owner, 2026-10-27: the crate, as mhfe).",
+      "reason": "The bip39 crate's English list is equal entry for entry (the crate, as mhfe).",
       "evidence": [
         "mnemocode-rust/docs/reference-wordlists.json:7-19",
         "mnemocode/package.json:400",
@@ -187,7 +187,7 @@
     {
       "path": "mnemocode-rust/crates/mnemocode-core/src/word_table/chinese_traditional.rs",
       "verdict": "delete",
-      "reason": "The bip39 crate's Traditional Chinese list is equal entry for entry (owner, 2026-10-27).",
+      "reason": "The bip39 crate's Traditional Chinese list is equal entry for entry.",
       "evidence": ["mnemocode-rust/docs/reference-wordlists.json:20-31"]
     },
     {
@@ -199,7 +199,7 @@
     {
       "path": "mnemocode-rust/crates/mnemocode-core/src/bip39_codec.rs",
       "verdict": "delete",
-      "reason": "The bip39 crate takes it (owner, 2026-10-27); 985 known answers pass against the crate.",
+      "reason": "The bip39 crate takes it; 985 known answers pass against the crate.",
       "evidence": [
         "mnemocode-rust/crates/mnemocode-core/src/bip39_codec.rs:25-50",
         "mnemocode-rust/crates/mnemocode-core/src/bip39_codec.rs:35",
@@ -265,7 +265,7 @@
     {
       "path": "mnemocode-rust/crates/mnemocode-native/src/isolation.rs",
       "verdict": "rework",
-      "reason": "seccomp with TSYNC is worth keeping; the namespace uses CLONE_NEWNET alone, which needs CAP_SYS_ADMIN (observed: not permitted); refuses on threads and inherited sockets against the owner's report-only rule (a tracer refuses by the owner's decision of 2026-10-27); calls beyond the current program's set (ptrace, bpf, recvmsg...).",
+      "reason": "seccomp with TSYNC is worth keeping; the namespace uses CLONE_NEWNET alone, which needs CAP_SYS_ADMIN (observed: not permitted); refuses on threads and inherited sockets against the report-only rule (a tracer refuses since 2026-10-27); calls beyond the current program's set (ptrace, bpf, recvmsg...).",
       "evidence": [
         "mnemocode-rust/crates/mnemocode-native/src/isolation/linux.rs:29",
         "mnemocode-rust/crates/mnemocode-native/src/isolation/linux.rs:61-89",
@@ -321,7 +321,7 @@
     {
       "path": "mnemocode-rust/docs/SECURITY.md",
       "verdict": "delete",
-      "reason": "True of the code but states the fail-closed plan the owner rejected; the namespace it names is never created for a normal user.",
+      "reason": "True of the code but states a fail-closed plan, which is rejected; the namespace it names is never created for a normal user.",
       "evidence": [
         "mnemocode-rust/docs/SECURITY.md:43",
         "mnemocode-rust/docs/SECURITY.md:57",
@@ -469,7 +469,7 @@
       "result": "exit 0: Network restrictions verified; namespace: not permitted"
     }
   ],
-  "recommendation": "Start over. The code finishes none of the 244 capabilities; its secret memory costs a locked mmap and an smaps parse per secret, fails the operation once the lock budget is used up, and puts an allocator parameter on every secret owner's constructor with no browser adapter; its fail-closed sandbox contradicts the owner's 2026-10-13 rule that missing sandbox parts are only reported; it runs no secret command off Linux and has no WASM binding or capability units. Base the protections and secret memory on mhfe's protect.rs and memory.rs, add this code's per-output Landlock rules and seccomp TSYNC, and carry over the listed files.",
+  "recommendation": "Start over. The code finishes none of the 244 capabilities; its secret memory costs a locked mmap and an smaps parse per secret, fails the operation once the lock budget is used up, and puts an allocator parameter on every secret owner's constructor with no browser adapter; its fail-closed sandbox contradicts the rule of 2026-10-13 that missing sandbox parts are only reported; it runs no secret command off Linux and has no WASM binding or capability units. Base the protections and secret memory on mhfe's protect.rs and memory.rs, add this code's per-output Landlock rules and seccomp TSYNC, and carry over the listed files.",
   "carryOver": [
     "mnemocode-rust/clippy.toml",
     "mnemocode-rust/.prettierrc.json",

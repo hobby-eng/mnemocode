@@ -11,7 +11,8 @@ plans its decoys twice, once per output (defect).
 ## Decision
 
 Templates and sheets draw into one scene (paths, text runs, images, QR modules). The scene is
-written to PDF with pdf-writer and the bundled font (skrifa, subsetter; no shaper, since the owner dropped ligatures on 2026-10-27) and drawn to
+written to PDF with pdf-writer and the bundled font (skrifa, subsetter; no shaper, since the cards
+have no ligatures) and drawn to
 pixels with tiny-skia, then encoded as PNG or JPEG; both come from the same plan. The browser gets
 pixels from the binding's `cards` module. pdftocairo, the pipe and the PDF reader go (crates
 report decision 5).
@@ -24,7 +25,7 @@ report decision 5).
 
 ## Consequences
 
-- PNG, JPEG and page pixels cannot be byte-equal to cairo's; their parity level is the owner's of 2026-10-27
+- PNG, JPEG and page pixels cannot be byte-equal to cairo's; their parity level is that of the plan
   (PLAN, "Parity with TS 0.1.0"): equal decoded pixels for other PNG files, a measured tolerance
   for page images, PNG or JPEG (RUST-14).
 - One plan per export; the CLI needs no child-process permission.

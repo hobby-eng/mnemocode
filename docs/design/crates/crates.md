@@ -1,6 +1,6 @@
 # Building blocks and crates of the Rust MnemoCode
 
-Proposals only: every runtime dependency needs the owner's agreement (CORE-25), pinned as
+Proposals only: every runtime dependency is decided on its own (CORE-25), pinned as
 `"=x.y.z"`. `crates.json` holds every block with its capabilities and all candidates; this page
 gives the decisions, the evidence and what is open.
 
@@ -33,7 +33,7 @@ gives the decisions, the evidence and what is open.
    bitcoin_hashes 0.14.101, a second SHA-256, SHA-512, HMAC and PBKDF2 that only the crate calls.
    bs58 without its `check` feature, which pulls sha2 0.10 (it does so in mhfe's
    `Cargo.lock`).
-2. **BIP39 is the bip39 crate 3.0.0**, as in mhfe (owner, 2026-10-27: no own BIP39 code), with
+2. **BIP39 is the bip39 crate 3.0.0**, as in mhfe (no own BIP39 code), with
    `default-features = false` and the features `zeroize` and `chinese-traditional`; off are `std`
    (it pulls serde), `alloc` (a second NFKD, into plain `String`s) and `rand` (CORE-46). The crate
    decides all that BIP39 defines: the English and Traditional Chinese lists, `find_word`, words
@@ -75,7 +75,7 @@ gives the decisions, the evidence and what is open.
    0.5.0 of 2025-12-05 are the newest and equal their repositories' master; bc-crypto is still on
    sha2 0.10 and hmac 0.12 with secp256k1 among its defaults; the defect is open upstream since
    2026-08-07 (<https://github.com/BlockchainCommons/bc-shamir-rust/issues/4>); no other Rust crate
-   implements BCR-2020-011 and none exposes these three items. Decided (d) (owner, 2026-10-27):
+   implements BCR-2020-011 and none exposes these three items. Decided (d):
    - (d) the workspace's `[patch.crates-io] bc-crypto = { path = "shims/bc-crypto" }`: our own crate
      `bc-crypto` 0.14.0 with those three items over hmac 0.13.0, sha2 0.11.1 and zeroize 1.9.1,
      unsafe forbidden, no features, since bc-shamir names none (`work/shim/bc-crypto`, 32 lines).
@@ -98,8 +98,7 @@ gives the decisions, the evidence and what is open.
      the `js` feature, which brings js-sys back;
    - (c) bc-crypto replaced by hmac and sha2 in 4 vendored source files and the manifest: core
      WASM 77, the same 4 duplicates as (d).
-   - (b) and (c) edit vendored files, which the owner's 2026-10-20 rule and ARCHITECTURE §2 keep
-     unchanged.
+   - (b) and (c) edit vendored files, which ARCHITECTURE §2 keeps unchanged.
 4. **age v1 is own code** over chacha20poly1305, hkdf, hmac, sha2, x25519-dalek, scrypt, base64ct
    and bech32, checked with the C2SP CCTV age vectors
    (<https://github.com/C2SP/CCTV/tree/main/age>). The age crate 0.12.1 has a tree of 136 crates
@@ -111,8 +110,8 @@ gives the decisions, the evidence and what is open.
    scene that pdf-writer writes. pdftocairo, the pipe that hands it the whole backup
    (CAP-CARDS-PAGE-IMAGES) and the reader of the program's own PDFs (CAP-CARDS-PDF-READER) go.
 6. **Fonts on fontations, without a shaper**: skrifa 0.49.0 and subsetter 0.2.6. ttf-parser and
-   rustybuzz are unmaintained (RUSTSEC-2026-0192, RUSTSEC-2026-0206). The owner dropped ligatures
-   (2026-10-27): each character is drawn as its own glyph from the cmap, so letters copied by hand
+   rustybuzz are unmaintained (RUSTSEC-2026-0192, RUSTSEC-2026-0206). The cards have no ligatures:
+   each character is drawn as its own glyph from the cmap, so letters copied by hand
    from a card stay apart, and harfrust 0.15.0 goes; ccmp and locl go with it, which for NFC card
    text changes only a combining mark with no precomposed glyph. fontkit applies the font's GSUB (ligatures ff, fi, fl, ffi, ffl; ccmp; locl)
    and measures widths as the hmtx advances of the substituted glyphs
@@ -120,7 +119,7 @@ gives the decisions, the evidence and what is open.
    fit" refusals; without the ligatures a width is the sum of
    the characters' advances, a difference the card parity level covers (PLAN).
 7. **Unicode**: NFKD and NFC from unicode-normalization 0.1.26 (Unicode 18.0.0,
-   `src/tables.rs:18`), as the owner wants. Properties from unicode-properties 0.1.5 and
+   `src/tables.rs:18`). Properties from unicode-properties 0.1.5 and
    unicode-script 0.5.9, of the same Unicode 18.0.0. They were held at 0.1.4 and 0.5.8, Unicode
    17.0.0, so that the card text rules refused what the TS did on Node.js 26.12.1; with the TS
    retired, every table is of one version.
@@ -269,7 +268,7 @@ are in `crates.json`.
 | PNG                                                   | pngjs 7.0.0, zlib                | png 0.18.1 behind the ported admission                                                                    | forbids unsafe, decoder limits                             |
 | Deflate                                               | pako, zlib                       | miniz_oxide 0.9.1                                                                                         | already in png's tree                                      |
 | JPEG                                                  | pdf-lib pass-through, pdftocairo | jpeg-encoder 0.7.1, zune-jpeg 0.5.15                                                                      | decision 5                                                 |
-| WebP                                                  | none                             | image-webp 0.2.4                                                                                          | owner, 2026-11-04                                          |
+| WebP                                                  | none                             | image-webp 0.2.4                                                                                          | 2026-11-04                                                 |
 | PDF write                                             | pdf-lib 1.17.1                   | pdf-writer 0.15.0                                                                                         | low level, no metadata unless written                      |
 | PDF read                                              | own reader over pdf-lib          | none                                                                                                      | decision 5                                                 |
 | Fonts, subset                                         | @pdf-lib/fontkit 1.1.1           | skrifa, subsetter; no shaper                                                                              | decision 6                                                 |
@@ -294,7 +293,7 @@ CAP-WALLET-BITCOIN-PROFILES, CAP-SSKR-FORM-CHOICE, CAP-CLI-SHELL-QUOTED-COMMAND;
 capabilities (CAP-CLI-LICENSE-NOTICES, -EXECUTABLE-VERIFICATION, -RELEASE-PIPELINE, -NPM-PACKAGE)
 need tools, not runtime crates.
 
-## Owner decisions
+## Decisions
 
 Decided on 2026-10-27: the runtime crates (CORE-25), now 38 with 17 new to the workspace;
 BIP39 from the bip39 crate (decision 2); ligatures dropped (decision 6); the parity levels

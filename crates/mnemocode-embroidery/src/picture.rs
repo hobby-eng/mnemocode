@@ -13,7 +13,7 @@ use crate::color::{self, Lab};
 
 /// The largest picture file read: 40 MiB.
 pub const MAX_FILE_BYTES: usize = 40 * 1024 * 1024;
-/// The most pixels a picture may hold: 60 megapixels, more than any phone camera takes.
+/// The most pixels a picture may hold: 60 megapixels.
 pub const MAX_PIXELS: usize = 60_000_000;
 /// The fewest stitches across a pattern.
 pub const MIN_WIDTH: usize = 40;

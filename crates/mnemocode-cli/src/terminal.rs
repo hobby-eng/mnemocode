@@ -258,7 +258,8 @@ pub(crate) fn paint(channel: Channel, code: &str, text: &str) -> String {
     }
 }
 
-/// Outside text for display only: each control, separator and direction mark becomes U+FFFD.
+/// Outside text for display only: each control, separator and direction mark is written as its
+/// escape, such as `\u{202e}`.
 pub(crate) fn printable(text: &str) -> String {
     displayable(text).into_owned()
 }

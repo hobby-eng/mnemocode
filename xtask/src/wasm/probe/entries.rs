@@ -337,7 +337,6 @@ fn called_entries(
     Ok((text, start, length))
 }
 
-/// The problems of the steps that did not answer as they should.
 /// The calls of `after_secret` in the binding's own files, as `src/<file>:<line>`: the secret
 /// entries, each of which the probe must reach (AUD-016-SEC002). The probe's files and the
 /// definition are left out.
@@ -392,6 +391,7 @@ fn unreached(walks: &[&Vec<String>]) -> Result<Vec<String>, Failure> {
     })
 }
 
+/// The problems of the steps that did not answer as they should.
 fn unanswered(told: &Told) -> Vec<String> {
     told.refused
         .iter()

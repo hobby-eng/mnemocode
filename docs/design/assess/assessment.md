@@ -32,8 +32,8 @@ Why:
    `crates/mnemocode-core/src/memory.rs:73-94,112,135`), and no browser adapter exists to pass.
    The model asks for "a zeroizing buffer with Drop and redacted Debug and Display"
    (CAP-PHRASE-FORMATS-SECRET-OWNERS).
-3. Fail-closed process policy contradicts an owner decision. "Missing sandbox parts (seccomp,
-   Landlock, Seatbelt, job object...) are never a refusal (owner, 2026-10-13): only reported"
+3. Fail-closed process policy contradicts a decision. "Missing sandbox parts (seccomp,
+   Landlock, Seatbelt, job object...) are never a refusal: only reported"
    (CAP-CLI-SECRET-GATE); only core dumps that cannot be switched off refuse a secret.
    mnemocode-rust refuses a secret command on a kernel below Landlock ABI 5
    (`output_policy/linux/sys.rs:11,86`), with an inherited socket, anonymous-inode or device
@@ -112,7 +112,7 @@ current program, and any process memory cap (neither sets RLIMIT_AS or RLIMIT_DA
 | `README.md`                          | stale, DOC-03                     | baseline `d4776f7` (:16-18); Rust 1.99.0 (:21) while mhfe and the SSKR crate pin 1.99.1; describes reviews and acceptances (:7-12)                                                                                                                                                                                                                                          |
 | `AGENTS.md`                          | stale                             | one Cargo worker and `../workingspace/cargo-target` (:11-12), 3 GiB reserve (:15); points at PORTING.md                                                                                                                                                                                                                                                                     |
 | `docs/PORTING.md`                    | stale, DOC-03                     | baseline (:3-6); "328 canonical option uses" (:8): now 341, `--dates-file` added to 7 commands, `--qr-dir` to 4, `--last-word-file` and `--old-dates-file` to re-encode (`mnemocode/dist/cli/command-options.js` `COMMAND_OPTIONS`); "twelve supported coins" (:18) still true (CAP-WALLET-COIN-REGISTRY); :33-218 is a dated check log; superseded by the capability model |
-| `docs/SECURITY.md`                   | true of the code, wrong as a plan | fail-closed (:43,78-79) against the owner decision above; "optional separate network namespace" (:57) is never created for a normal user; no swap warning                                                                                                                                                                                                                   |
+| `docs/SECURITY.md`                   | true of the code, wrong as a plan | fail-closed (:43,78-79) against the decision above; "optional separate network namespace" (:57) is never created for a normal user; no swap warning                                                                                                                                                                                                                         |
 | `docs/WALLET-TOOLS-MIGRATION.md`     | stale                             | "200-file TypeScript capsule" (:4): 217 files at `7d0d4ee` (`multi-chain-wallet-tools/packages/recovery-mnemocode/source.json`); asks bindings to keep opaque UTF-16 keys (:34-35,43-47), which in TypeScript is a storage detail (`mnemocode/src/core/secret-value.ts:207`) no Rust capability needs                                                                       |
 | `docs/BIP39-WORDLISTS.md`            | true                              | `@scure/bip39` still 2.4.0 (`mnemocode/package.json:400`); BIP39 lists do not change                                                                                                                                                                                                                                                                                        |
 | `docs/reference-cli.json`            | stale                             | 328 option uses against 341, the options above missing; pins `d4776f7` files                                                                                                                                                                                                                                                                                                |
@@ -148,17 +148,17 @@ As they are:
   to `mnemocode/vectors/`.
 
 Not carried: `word_table/english.rs`, `chinese_traditional.rs`, `docs/BIP39-WORDLISTS.md` and
-`vectors/word-tables-v1.bin`. The design takes `bip39 = "=3.0.0"` with its lists, as mhfe does
-(owner, 2026-10-27); the crate's lists equal them entry for entry
+`vectors/word-tables-v1.bin`. The design takes `bip39 = "=3.0.0"` with its lists, as mhfe does; the
+crate's lists equal them entry for entry
 (`design/crates/work/bip39-crate/lists.json`), and the self-test's list hashes repeat the vector.
 
 Adapted, not as they are: `output_policy/linux/sys.rs:92-143` (a Landlock rule per output),
 `syscall_filter.rs:82-104` (TSYNC install). Everything else is deleted after the coordinator archives the folder, including
 the ignored `output/` (about 150 logs, reviews and oracles).
 
-## Owner decisions
+## Decisions
 
-Decided on 2026-10-27 (`design/architect/PLAN.md`, "Owner decisions"):
+Decided on 2026-10-27 (`design/architect/PLAN.md`, "Decisions"):
 
 1. The 2026-10-13 rule holds for the Rust port: missing measures are reported, never refused,
    except core dumps that cannot be switched off and, now, a tracer attached on Linux; besides, a

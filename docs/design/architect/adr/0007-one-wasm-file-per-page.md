@@ -38,4 +38,4 @@ MnemoCode builds and verifies the files reproducibly; wallet-tools vendors them 
   drawing apart, for example in a worker, instantiates the same file again.
 - The artifact gate checks per profile that the exports match its modules and that no text of a
   left-out unit is in the bytes (CORE-31).
-- A new page or edition is a new profile line, agreed with the wallet-tools session.
+- A new page or edition is a new profile line, agreed with multi-chain-wallet-tools.

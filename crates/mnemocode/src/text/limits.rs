@@ -1,6 +1,6 @@
 //! The names of byte limits and the refusal of an input past its limit (TS
 //! `src/core/byte-units.ts`). TS has one limit, 1 MiB; the port gives each question its own
-//! (docs/design/architect/PLAN.md, "Owner decisions"), named in the largest unit that divides it.
+//! (docs/design/architect/PLAN.md, "Decisions"), named in the largest unit that divides it.
 
 use std::fmt;
 

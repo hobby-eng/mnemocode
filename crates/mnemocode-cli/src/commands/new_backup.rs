@@ -376,7 +376,7 @@ fn saved_where(
     own: &[String],
     set: Option<ShareSetChoice>,
 ) -> Result<Option<Vec<String>>, Stop> {
-    // Cards print the backup's own codes, without its repair words (owner, 2026-12-09).
+    // Cards print the backup's own codes, without its repair words.
     Ok(match (set, way) {
         (None, _) => ask_copy_destination(&way.places(), None)?.map(|saved| {
             let mut run = way.command(mode);

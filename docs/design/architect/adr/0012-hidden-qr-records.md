@@ -2,7 +2,8 @@
 
 ## Context
 
-The owner approved a QR export choice for existing PDF and PNG outputs and a standalone wrapper.
+The record is an export choice of the existing PDF and PNG outputs, and there is a standalone
+wrapper.
 Ordinary scanners show the printed contact or chosen public text; MnemoCode recovers the exact
 selected codes, share or SeedStitch legend. The investigation is retained outside the repository
 in workspace `tmp/colour-qr/`. Colour and microtext are outside this implementation.

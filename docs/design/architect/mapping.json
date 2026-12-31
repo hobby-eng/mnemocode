@@ -96,7 +96,7 @@
       "crate": "mnemocode-cards",
       "module": "details",
       "status": "port",
-      "reason": "Uniform choices from the Random port; consumption order as TS 0.1.0 (owner, 2026-10-27)."
+      "reason": "Uniform choices from the Random port; consumption order as TS 0.1.0."
     },
     {
       "id": "CAP-CARDS-MATERIAL-RENDER",
@@ -306,7 +306,7 @@
       "crate": "mnemocode-cli",
       "module": "os",
       "status": "redesign",
-      "reason": "Rights by ABI, TSYNC from ABI 8, TCP rights from ABI 4 (platform report): no rule granted for a command that saves nothing, as TS; a rule on the parent folder of each output, a missing parent made before the secret and left after a cancel, on the private screen too (CLI-SAVE-RETRY, re-encode; owner, 2026-10-27). Write rules need ABI 2 (REFER): on ABI 1 a command that saves applies no Landlock, and the Protection line says so (L-LANDLOCK-WRITES)."
+      "reason": "Rights by ABI, TSYNC from ABI 8, TCP rights from ABI 4 (platform report): no rule granted for a command that saves nothing, as TS; a rule on the parent folder of each output, a missing parent made before the secret and left after a cancel, on the private screen too (CLI-SAVE-RETRY, re-encode). Write rules need ABI 2 (REFER): on ABI 1 a command that saves applies no Landlock, and the Protection line says so (L-LANDLOCK-WRITES)."
     },
     {
       "id": "CAP-CLI-LINUX-NO-CORE-DUMPS",
@@ -320,7 +320,7 @@
       "crate": "mnemocode-cli",
       "module": "os",
       "status": "redesign",
-      "reason": "TSYNC filter: other architectures, x32, socket, socketpair, io_uring; no exec denial (owner, 2026-10-27; TS 0.1.0 denies execve), since a started program inherits the filter."
+      "reason": "TSYNC filter: other architectures, x32, socket, socketpair, io_uring; no exec denial (TS 0.1.0 denies execve), since a started program inherits the filter."
     },
     {
       "id": "CAP-CLI-LONG-SEARCH-CONTROL",
@@ -348,7 +348,7 @@
       "crate": "mnemocode-cli",
       "module": "os",
       "status": "redesign",
-      "reason": "sandbox_init denying the network; no exec denial (owner, 2026-10-27; TS 0.1.0 denies new programs), since a started program inherits the profile."
+      "reason": "sandbox_init denying the network; no exec denial (TS 0.1.0 denies new programs), since a started program inherits the profile."
     },
     {
       "id": "CAP-CLI-MENU-COMMAND-PROCESS",
@@ -432,7 +432,7 @@
       "crate": "none",
       "module": "none",
       "status": "drop",
-      "reason": "Only Node.js needs it: the Rust program ships as executables and per-page WASM files that wallet-tools vendors (ADR 0007); Node.js users of the library get no package unless the owner asks for one."
+      "reason": "Only Node.js needs it: the Rust program ships as executables and per-page WASM files that wallet-tools vendors (ADR 0007); Node.js users of the library get no package."
     },
     {
       "id": "CAP-CLI-NUMBERED-NAMES",
@@ -488,14 +488,14 @@
       "crate": "mnemocode-cli",
       "module": "terminal",
       "status": "redesign",
-      "reason": "Same alternate screen rules; without a terminal for it a secret result is refused when standard output is a terminal and written as TS to a file or a pipe (owner, 2026-10-27), and --ask-secrets is refused there (N-PRIVATE-SCREEN)."
+      "reason": "Same alternate screen rules; without a terminal for it a secret result is refused when standard output is a terminal and written as TS to a file or a pipe, and --ask-secrets is refused there (N-PRIVATE-SCREEN)."
     },
     {
       "id": "CAP-CLI-QR-IMAGE-INPUT",
       "crate": "mnemocode",
       "module": "qr",
       "status": "port",
-      "reason": "Decoding (admission, inflate budget, rqrr; rqrr reports no segment modes, so the TS refusal of Kanji and ECI segments goes, owner, 2026-10-27) in the library for both front ends; the CLI reads the file within 16 MiB."
+      "reason": "Decoding (admission, inflate budget, rqrr; rqrr reports no segment modes, so the TS refusal of Kanji and ECI segments goes) in the library for both front ends; the CLI reads the file within 16 MiB."
     },
     {
       "id": "CAP-CLI-QUESTIONS",
@@ -509,7 +509,7 @@
       "crate": "mnemocode-cli",
       "module": "terminal",
       "status": "redesign",
-      "reason": "Raw mode through the termios or console-mode calls of os; each answer in one buffer at its question's limit (PLAN, Owner decisions; TS: one 1 MiB limit, MAX_ANSWER_BYTES), which answer-too-long names, a SecretBytes at a secret question, locked within the lock budget (ADR 0003)."
+      "reason": "Raw mode through the termios or console-mode calls of os; each answer in one buffer at its question's limit (PLAN, Decisions; TS: one 1 MiB limit, MAX_ANSWER_BYTES), which answer-too-long names, a SecretBytes at a secret question, locked within the lock budget (ADR 0003)."
     },
     {
       "id": "CAP-CLI-RELEASE-PIPELINE",
@@ -551,14 +551,14 @@
       "crate": "mnemocode-cli",
       "module": "os",
       "status": "redesign",
-      "reason": "One report from the read-backs (N-REPORT): startup checks, Protection line, self-test rows; the TS labels without 'no other programs', since no program start is denied (owner, 2026-10-27)."
+      "reason": "One report from the read-backs (N-REPORT): startup checks, Protection line, self-test rows; the TS labels without 'no other programs', since no program start is denied."
     },
     {
       "id": "CAP-CLI-SAVE-RETRY",
       "crate": "mnemocode-cli",
       "module": "output",
       "status": "redesign",
-      "reason": "Same retry, but the new name is taken only in the folders ruled before the secret, so Landlock applies on the private screen (owner, 2026-10-27; ADR 0008)."
+      "reason": "Same retry, but the new name is taken only in the folders ruled before the secret, so Landlock applies on the private screen (ADR 0008)."
     },
     {
       "id": "CAP-CLI-SECRET-ANSWER-FILE-PATH",
@@ -579,14 +579,14 @@
       "crate": "mnemocode-cli",
       "module": "input",
       "status": "redesign",
-      "reason": "Bounded strict reads straight into a secret owner, at the limit of the question the file or standard input answers (owner, 2026-10-27; TS: 1 MiB, bounded-read.ts:15)."
+      "reason": "Bounded strict reads straight into a secret owner, at the limit of the question the file or standard input answers (TS: 1 MiB, bounded-read.ts:15)."
     },
     {
       "id": "CAP-CLI-SECRET-GATE",
       "crate": "mnemocode-cli",
       "module": "gate",
       "status": "redesign",
-      "reason": "Refuses a secret only when the core-dump protection does not read back or a tracer is attached on Linux (owner, 2026-10-27); everything else is reported."
+      "reason": "Refuses a secret only when the core-dump protection does not read back or a tracer is attached on Linux; everything else is reported."
     },
     {
       "id": "CAP-CLI-SECRET-PROMPT",
@@ -670,7 +670,7 @@
       "crate": "mnemocode-cli",
       "module": "os",
       "status": "redesign",
-      "reason": "The job object carries the memory cap (W-JOB-MEMORY) and no limit on child processes (owner, 2026-10-27; TS 0.1.0 has one)."
+      "reason": "The job object carries the memory cap (W-JOB-MEMORY) and no limit on child processes (TS 0.1.0 has one)."
     },
     {
       "id": "CAP-CLI-WINDOWS-MITIGATIONS",
@@ -719,7 +719,7 @@
       "crate": "mnemocode",
       "module": "dates",
       "status": "port",
-      "reason": "Same calendar rules, order and refusal codes; trimmed by the one rule, Unicode White_Space at the ends (owner, 2026-10-27; TS first)."
+      "reason": "Same calendar rules, order and refusal codes; trimmed by the one rule, Unicode White_Space at the ends (TS first)."
     },
     {
       "id": "CAP-PHRASE-FORMATS-DECODE-FROM-OPTIONS",
@@ -880,7 +880,7 @@
       "crate": "mnemocode",
       "module": "bip39::phrase",
       "status": "port",
-      "reason": "The bip39 crate 3.0.0 (owner, 2026-10-27): tokens, count and word places are MnemoCode's, the checksum and entropy the crate's (parse_in_normalized, to_entropy_array); a validated Phrase type, so later steps never re-check."
+      "reason": "The bip39 crate 3.0.0: tokens, count and word places are MnemoCode's, the checksum and entropy the crate's (parse_in_normalized, to_entropy_array); a validated Phrase type, so later steps never re-check."
     },
     {
       "id": "CAP-PHRASE-FORMATS-RE-ENCODE",
@@ -894,7 +894,7 @@
       "crate": "mnemocode-cli",
       "module": "commands::re_encode",
       "status": "redesign",
-      "reason": "Front end; the permission-model step it had is replaced by the protections the fresh process applies; it asks the new backup's outputs before the old phrase, so Landlock applies on the private screen too (owner, 2026-10-27; ADR 0008)."
+      "reason": "Front end; the permission-model step it had is replaced by the protections the fresh process applies; it asks the new backup's outputs before the old phrase, so Landlock applies on the private screen too (ADR 0008)."
     },
     {
       "id": "CAP-PHRASE-FORMATS-RECORD",
@@ -1076,7 +1076,7 @@
       "crate": "mnemocode",
       "module": "candidates::protection",
       "status": "port",
-      "reason": "Same choice; recipient and passphrase trimmed by the one rule (owner, 2026-10-27; TS first)."
+      "reason": "Same choice; recipient and passphrase trimmed by the one rule (TS first)."
     },
     {
       "id": "CAP-RECOVERY-DATE-CANDIDATES",
@@ -1503,7 +1503,7 @@
       "crate": "mnemocode-cli",
       "module": "input",
       "status": "redesign",
-      "reason": "File and prompt reading into a secret owner, bounded at 4 KiB, a question without a longest answer of its own (owner, 2026-10-27; TS: 1 MiB); a leading byte order mark kept as TS 0.1.0, with a warning (owner, 2026-10-27; TS first)."
+      "reason": "File and prompt reading into a secret owner, bounded at 4 KiB, a question without a longest answer of its own (TS: 1 MiB); a leading byte order mark kept as TS 0.1.0, with a warning (TS first)."
     },
     {
       "id": "CAP-WALLET-BIP39-SEED",
@@ -1629,14 +1629,14 @@
       "crate": "mnemocode",
       "module": "wallet::evidence",
       "status": "port",
-      "reason": "Same evidence; place options beside it refused, as beside the master evidence (owner, 2026-10-27; TS first)."
+      "reason": "Same evidence; place options beside it refused, as beside the master evidence (TS first)."
     },
     {
       "id": "CAP-WALLET-EVIDENCE-BITCOIN-ADDRESS",
       "crate": "mnemocode",
       "module": "wallet::evidence",
       "status": "port",
-      "reason": "Derives only the profile of the address's own type; an address of an unselected type refused before any secret (owner, 2026-10-27; TS first)."
+      "reason": "Derives only the profile of the address's own type; an address of an unselected type refused before any secret (TS first)."
     },
     {
       "id": "CAP-WALLET-EVIDENCE-CHECK",
@@ -1728,7 +1728,7 @@
     },
     {
       "defect": "CORE-23: MissingChecksumError (core/masking.ts) is the domain's only refusal outside an ErrorCatalog. Its code 'missing-checksum' has no namespace, unlike every other code.",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: the code gets the core.masking namespace inside the modes error enum (CORE-23); the wallet-tools session is told."
+      "how": "Decided (2026-10-27): fixed, TS first: the code gets the core.masking namespace inside the modes error enum (CORE-23)."
     },
     {
       "defect": "CORE-23: words.ts and word-table.ts each build an ErrorCatalog with the same namespace 'core.words'. Code uniqueness across the two modules holds only by convention.",
@@ -1740,7 +1740,7 @@
     },
     {
       "defect": "Code naming: core.dates.assert-calendar-date-refused and assert-calendar-date-refused-2 stand for 'year out of range' and 'month out of range', but their names do not say which, so a host cannot choose its words by the code.",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: core.dates.year-out-of-range and core.dates.month-out-of-range, variants YearOutOfRange and MonthOutOfRange; the wallet-tools session is told."
+      "how": "Decided (2026-10-27): fixed, TS first: core.dates.year-out-of-range and core.dates.month-out-of-range, variants YearOutOfRange and MonthOutOfRange."
     },
     {
       "defect": "One code covers two conditions: bitsToBytes refuses both a length that is not a multiple of 8 and a character other than 0/1 with core.bits.entropy-contain-whole-number-bytes. This goes against the catalog's own 'two conditions take two codes' rule, and its input always comes from the program's own bit strings.",
@@ -1748,7 +1748,7 @@
     },
     {
       "defect": "Inconsistent trimming: parseDate, isDatePattern, parseDatePattern, WordTable.lookup, serializeRecord/parseRecord and re-encode's last-word file use String.prototype.trim. white-space.ts makes trimWhiteSpace the one rule, and the two differ on U+FEFF and U+0085.",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: one rule everywhere, Unicode White_Space at the ends (TS trimWhiteSpace, Rust str::trim), written once in text::."
+      "how": "Decided (2026-10-27): fixed, TS first: one rule everywhere, Unicode White_Space at the ends (TS trimWhiteSpace, Rust str::trim), written once in text::."
     },
     {
       "defect": "Secret hygiene: seedshift.ts moves entropy through '0'/'1' JavaScript strings (bitsOfIndexes, bytesToBits, shiftedEntropyBits) that cannot be wiped. Every read of EncodedBackup.indexes also returns a fresh frozen copy that cannot be wiped. A Rust version should keep entropy and indexes in zeroizing buffers and lend them by reference.",
@@ -1768,7 +1768,7 @@
     },
     {
       "defect": "Color Unicode reading uses two separator rules: the hex path splits at white space, commas, semicolons and #, but the symbol path (colorUnicodePoints, colorSymbolsOf) drops white space only, so Private Use symbols separated by commas are refused.",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: one separator rule for both paths of forms::color_unicode (white space, commas, semicolons and #)."
+      "how": "Decided (2026-10-27): fixed, TS first: one separator rule for both paths of forms::color_unicode (white space, commas, semicolons and #)."
     },
     {
       "defect": "record.unsupported-mode is raised only by serializeRecord. parseRecord reports an unknown mode in a header as record.malformed-header, but an unknown format as record.unsupported-format.",
@@ -1776,7 +1776,7 @@
     },
     {
       "defect": "Front ends differ: EncodedForm.alwaysMasked (forms 1 and 2) is enforced only by the menu. 'encode --mode direct --format 1|2' is accepted on the command line.",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: the library refuses --mode direct with forms 1 and 2 for every front end, before any secret; the wallet-tools session is told."
+      "how": "Decided (2026-10-27): fixed, TS first: the library refuses --mode direct with forms 1 and 2 for every front end, before any secret."
     },
     {
       "defect": "In the library, Masking.of('seedshift-legacy-valid').encode works, although the mode is not encodable and EncodedBackup.assertEncodable refuses it.",
@@ -1784,7 +1784,7 @@
     },
     {
       "defect": "The message 'Unicode code N is not a BIP39 word.' (core.words.unicode-code-not-bip39-word) puts the code's place where a reader expects the code, so it reads as if N were the code.",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: the message names the place as a place ('The Unicode code at place N is not a BIP39 word.')."
+      "how": "Decided (2026-10-27): fixed, TS first: the message names the place as a place ('The Unicode code at place N is not a BIP39 word.')."
     },
     {
       "defect": "Misleading comments: self-test-vectors.ts and re-encoding-self-test.ts say the Unicode codes come from bip-0039/chinese_simplified.txt, while WordTable uses the Traditional Chinese list. The answers happen to match for 的 and 在, and MANUAL_RECOVERY.md forbids substituting the Simplified list.",
@@ -1796,7 +1796,7 @@
     },
     {
       "defect": "Bitcoin address evidence whose type is in none of the selected --bitcoin-profile values is accepted by assertWalletEvidence and can never match. Confirmed against dist/: the BIP84 address with profiles ['legacy'] passes the check and never matches, while ['native-segwit'] matches. A long search then reports 'not matched' for every candidate instead of refusing the evidence before any secret is typed (src/core/wallet-evidence.ts:697, 630).",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: evidence of an address type outside the selected profiles is refused before any secret, with a new code; the wallet-tools session is told. Since the owner's request of 2026-11-03 the Rust program has no profiles to select: an address's type names its own (PLAN.md, parity), so the defect cannot arise and its refusal is gone."
+      "how": "Decided (2026-10-27): fixed, TS first: evidence of an address type outside the selected profiles is refused before any secret, with a new code. Since 2026-11-03 the Rust program has no profiles to select: an address's type names its own (PLAN.md, parity), so the defect cannot arise and its refusal is gone."
     },
     {
       "defect": "LocatedEvidence.compare derives the branch key and every scanned child in every selected profile, even for 'address' evidence, where only the profile of the address's own type can match. That is up to 4x wasted BIP32 derivations per candidate, which also inflates the search-time estimates (src/core/wallet-evidence.ts:652).",
@@ -1804,15 +1804,15 @@
     },
     {
       "defect": "--account-xpub accepts --branch and --index, validates them, then silently ignores them. Place options beside a master fingerprint or master xpub are refused precisely because they 'would be ignored' (src/cli/bitcoin-options.ts:211, src/core/wallet-evidence.ts:679).",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: --branch and --index beside --account-xpub are refused, as beside the master evidence."
+      "how": "Decided (2026-10-27): fixed, TS first: --branch and --index beside --account-xpub are refused, as beside the master evidence."
     },
     {
       "defect": "The list passphrase (parseListPassphrase) and the Scanner recipient (parseRecipient) are trimmed with String.prototype.trim instead of the shared trimWhiteSpace, which follows Rust str::trim. The two differ on U+0085 and U+FEFF, so a Rust writer and a TypeScript reader can disagree on a list passphrase (src/core/candidate-encryption.ts:71, src/core/candidate-cipher.ts:168).",
-      "how": "Decided (owner, 2026-10-27): fixed with the trimming defect: the list passphrase and the recipient are trimmed by the one rule."
+      "how": "Decided (2026-10-27): fixed with the trimming defect: the list passphrase and the recipient are trimmed by the one rule."
     },
     {
       "defect": "--bip39-passphrase-file keeps a leading byte order mark, while the WIF file and the list-passphrase file strip it. A BOM added by an editor silently selects another wallet (src/cli/bitcoin-options.ts:228).",
-      "how": "Decided (owner, 2026-10-27): kept, since stripping it would select another wallet for an existing file; the program warns when the file starts with U+FEFF (TS first)."
+      "how": "Decided (2026-10-27): kept, since stripping it would select another wallet for an existing file; the program warns when the file starts with U+FEFF (TS first)."
     },
     {
       "defect": "Bip39Seed raises 'Invalid mnemonic' only for a wrong word count. It does not check the words or the checksum, so the public entry points masterFingerprint and matchWalletEvidence derive a seed from any 12-word text. This matches @scure/bip39 mnemonicToSeed but is misleading for a library entry (src/core/master-fingerprint.ts:93).",
@@ -1852,7 +1852,7 @@
     },
     {
       "defect": "Documentation and code differ: docs/CANDIDATES.md says 'rich|rice' needs at least two words, but 'zoo|zoo' is accepted as a known place.",
-      "how": "Decided (owner, 2026-10-27): fixed in the documents, TS first: 'zoo|zoo' stays accepted and CANDIDATES.md is corrected to the code (DOC-06)."
+      "how": "Decided (2026-10-27): fixed in the documents, TS first: 'zoo|zoo' stays accepted and CANDIDATES.md is corrected to the code (DOC-06)."
     },
     {
       "defect": "The two defaults for addresses compared from a place are a trap: the library default is 1 when `addresses` is omitted, the command-line and screen default is 20. A host that relies on the library default compares a single address.",
@@ -1900,11 +1900,11 @@
     },
     {
       "defect": "The TypeScript and Rust share readers disagree: TypeScript accepts a CBOR tag inside a UR, a non-shortest 0x58 byte-string head and, through JS 'iu' case folding, U+212A KELVIN SIGN as k anywhere and U+017F LONG S as s in the 'ur:sskr/' prefix; Rust refuses all of these. TypeScript canonicalises before the engine, so the looser rule wins end to end",
-      "how": "Decided (owner, 2026-10-27): kept: one Rust reader reproduces the looser TS 0.1.0 acceptance, so a share the TS reads, another tool's included, still restores; the engine checks every share."
+      "how": "Decided (2026-10-27): kept: one Rust reader reproduces the looser TS 0.1.0 acceptance, so a share the TS reads, another tool's included, still restores; the engine checks every share."
     },
     {
       "defect": "--format means the share form in sskr-split and sskr-export, but the complete masked backup in encode --sskr, where --share-format is the share form: one option with two meanings",
-      "how": "Decided (owner, 2026-10-27): kept: renaming options breaks the scripts and documents that use them."
+      "how": "Decided (2026-10-27): kept: renaming options breaks the scripts and documents that use them."
     },
     {
       "defect": "share_text.rs: u64::try_from(len).unwrap_or(u64::MAX) and u8::try_from(index).ok() over the 256-word list guard cases that cannot happen (CORE-54, minor)",
@@ -1912,19 +1912,19 @@
     },
     {
       "defect": "transport.ts readShare: a damaged Unicode-code share is refused with the colour reader's message, because colours come first among the hex forms",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: the refusal names the reader of the form the text is written in."
+      "how": "Decided (2026-10-27): fixed, TS first: the refusal names the reader of the form the text is written in."
     },
     {
       "defect": "transport.ts MAX_COLOR_TEXT_LENGTH (1024) counts numbers for word numbers but UTF-16 characters for colours and Unicode codes: inconsistent unit",
-      "how": "Decided (owner, 2026-10-27): kept: each limit a named constant with its unit in its name; the limits bound input, and one unit would change nothing a person sees."
+      "how": "Decided (2026-10-27): kept: each limit a named constant with its unit in its name; the limits bound input, and one unit would change nothing a person sees."
     },
     {
       "defect": "Inconsistent: --card-qr is silently ignored for share cards with --card-layout individual (no QR drawn, no refusal), while business-size seed-phrase cards refuse it (export.content-kinds.qr-code-printed-on-sheet-only-choose-size); src/export/sskr-render.ts:218",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: --card-qr with individual share cards is refused before any secret, as for business-size seed-phrase cards."
+      "how": "Decided (2026-10-27): fixed, TS first: --card-qr with individual share cards is refused before any secret, as for business-size seed-phrase cards."
     },
     {
       "defect": "CLI/library gap: ShareCardSet accepts a sheet title, but no share command offers --title (sskr-split refuses it in SSKR mode, SSKR_EXPORT_OPTIONS lacks it)",
-      "how": "Decided (owner, 2026-10-27): kept: adding the option is a feature, not a fix (CORE-54)."
+      "how": "Decided (2026-10-27): kept: adding the option is a feature, not a fix (CORE-54)."
     },
     {
       "defect": "NoCardTemplateError for a kind not in CARD_KIND_NAMES prints 'supports undefined cards'; the error and the CLI's noCardTemplateMessage/card-template-refused path are unreachable with the fixed 13-design catalog (src/export/template-catalog.ts:163)",
@@ -1932,7 +1932,7 @@
     },
     {
       "defect": "QR PNG export uses a 1-module quiet zone (qrcode margin: 1, src/export/qr-image.ts:31) while printed QR codes use the ISO/IEC 18004 4-module zone",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: the ISO/IEC 18004 4-module quiet zone, so saved and printed QR codes scan reliably; the QR known answers change."
+      "how": "Decided (2026-10-27): fixed, TS first: the ISO/IEC 18004 4-module quiet zone, so saved and printed QR codes scan reliably; the QR known answers change."
     },
     {
       "defect": "Material sample choice uses unrounded Math.cbrt/Math.hypot (src/export/material-artwork.ts:512,632), so decorative samples may differ between JS engines, contrary to card-palette.ts's rule of rounding to millionths for engine independence",
@@ -1944,11 +1944,11 @@
     },
     {
       "defect": "colorCardsFit skips Unicode-code cards (format 3) and Encode runs it only with --ask-secrets, so a typed detail too long for its card is refused at save time after the result is shown (src/cli/cards-fit.ts:41, src/cli/encode-command.ts:174)",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: every form's fit, Unicode-code cards included, is checked before any secret."
+      "how": "Decided (2026-10-27): fixed, TS first: every form's fit, Unicode-code cards included, is checked before any secret."
     },
     {
       "defect": "sskr-export without --format checks printability in colors only; Unicode shares with material-enclosure or material-tile (32/27 samples < 33 codes) are refused only after the shares are typed",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: the chosen share form's own cards are checked before the shares are typed."
+      "how": "Decided (2026-10-27): fixed, TS first: the chosen share form's own cards are checked before the shares are typed."
     },
     {
       "defect": "Two hide markers for a design text: '-' via CLI/overrides, '' via a host's whole presentation (checkedCardPresentation)",
@@ -2007,16 +2007,16 @@
       "how": "Each export holds its own plan by value; no shared pending plan and no empty owner used as a flag."
     },
     {
-      "defect": "CORE-54 owner decision: every QR matrix from qrcode is rasterised and decoded with jsQR before drawing (QrPngReader.checkedModules) - guards a dependency, a cause CORE-54 does not name, but documented as a product promise",
-      "how": "Kept as the owner's product promise: qr verifies every matrix by drawing and decoding it with rqrr before it is drawn or saved."
+      "defect": "CORE-54: every QR matrix from qrcode is rasterised and decoded with jsQR before drawing (QrPngReader.checkedModules) - guards a dependency, a cause CORE-54 does not name, but documented as a product promise",
+      "how": "Kept as a product promise: qr verifies every matrix by drawing and decoding it with rqrr before it is drawn or saved."
     },
     {
       "defect": "ExportDetails re-settles complete profiles and still consumes random choices (createCardIdentity picks a sector even with a given company) only to keep fixed-seed test output; a port need not copy it",
-      "how": "Decided (owner, 2026-10-27): kept, so fixed-seed outputs stay byte-equal; a leaner order changes nothing a person sees."
+      "how": "Decided (2026-10-27): kept, so fixed-seed outputs stay byte-equal; a leaner order changes nothing a person sees."
     },
     {
       "defect": "Security note: separate-card file names contain the printed secret code ('01-ABCDEF.pdf'), exposing codes in directory listings and file metadata (documented behaviour)",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: separate-card file names carry the card's number, not its code, and the documents say so."
+      "how": "Decided (2026-10-27): fixed, TS first: separate-card file names carry the card's number, not its code, and the documents say so."
     },
     {
       "defect": "Dead secret-value paths: argv refuses --mnemonic/--input/--share/--date/--dates/--old-date/--old-dates/--last-word before parsing (src/cli/arguments.ts:51, src/cli/command-line.ts:84), but code still reads their values: textInput direct text (src/cli/input.ts:74), dateInputText (src/cli/input.ts:272), share values (src/cli/share-repair.ts:163), the --dates/--old-dates list branch and flagOf (src/cli/arguments.ts:106,145)",
@@ -2024,7 +2024,7 @@
     },
     {
       "defect": "Misleading refusal: cli.input.provide-as-direct-text-file-through-ask-secrets offers 'direct text', which is always refused (src/cli/input.ts:50); provide-either-as-direct-text-file-but-not cannot happen from the command line",
-      "how": "Decided (owner, 2026-10-27): fixed, TS first: the message no longer offers direct text."
+      "how": "Decided (2026-10-27): fixed, TS first: the message no longer offers direct text."
     },
     {
       "defect": "CORE-54 guards against failures nobody can cause: cli.ask.question-after-failure-choice (src/cli/ask.ts:306), cli.ask.answer-question-stop-value (src/cli/ask.ts:351), cli.input-bytes.byte (src/cli/input-bytes.ts:23), cli.protection.mnemo-code-could-not-find-own-program-file (src/cli/protection.ts:97), core.defined.missing-value everywhere (src/core/defined.ts), cli.candidates-file.wiped (src/cli/candidates-file.ts:154), the rethrow of non-TypeError in strictUtf8Text (src/core/utf8-text.ts:27)",
@@ -2048,7 +2048,7 @@
     },
     {
       "defect": "Overloaded option names: --format is the code form in encode/decode/re-encode/recover-date but the share form in sskr-split/sskr-export, while encode --sskr calls that --share-format; --index is a word number (table) and an address index (wallet); --words, --all and --output each have two or three meanings",
-      "how": "Decided (owner, 2026-10-27): kept: renaming options breaks the scripts and documents that use them."
+      "how": "Decided (2026-10-27): kept: renaming options breaks the scripts and documents that use them."
     },
     {
       "defect": "Only SIGINT is handled (src/cli/interruption.ts:33). SIGHUP (terminal closed), SIGTERM, and SIGQUIT (Ctrl+\\ between questions) end the process without leaving the alternate screen or removing private staging folders, which may hold a copy of a secret export",
@@ -2072,7 +2072,7 @@
     },
     {
       "defect": "Inconsistent sandbox labels: Windows uses 'Windows: no other programs' (src/cli/sandbox-windows.ts:189), while Linux and macOS use 'kernel: ...' and 'sandbox: ...', and verify-executable.mjs matches these strings",
-      "how": "Decided (owner, 2026-10-27): kept: verify-executable matches the labels, and they change no protection. The Rust port prints no 'no other programs' label, since it denies no program start (owner, 2026-10-27)."
+      "how": "Decided (2026-10-27): kept: verify-executable matches the labels, and they change no protection. The Rust port prints no 'no other programs' label, since it denies no program start."
     },
     {
       "defect": "Unwipeable string copies of shown and read secrets (a JS limitation, do not copy): PrivatePage.text() decodes the page on each repaint (src/cli/private-page.ts:79), and file and typed secrets become strings (text-file.ts, bitcoin-options.ts:232)",

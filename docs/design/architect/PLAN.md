@@ -11,8 +11,8 @@ option at a time; it is complete when its last option's capability is.
 Start over, as the assessment decides (`design/assess/assessment.md`): 8 of 244 capabilities
 touched and none finished; a secret memory with a locked mmap and a full `/proc/self/smaps` parse
 per secret, the operation refused past the lock budget, and an allocator parameter on every
-constructor with no browser adapter to pass; a fail-closed sandbox against the owner's rule of
-2026-10-13; Linux only.
+constructor with no browser adapter to pass; a fail-closed sandbox against the rule of 2026-10-13,
+that a missing sandbox part is reported; Linux only.
 
 1. The coordinator archives `mnemocode-rust` (its Git repository is unborn: nothing else keeps it).
 2. The folder is emptied except the carry-over files of the assessment: `clippy.toml`,
@@ -32,7 +32,7 @@ constructor with no browser adapter to pass; a fail-closed sandbox against the o
    checks: the three JSON files are TS `7d0d4ee`'s own, byte for byte; the two binary ones come from
    TS `d4776f7` and are replaced in increment 3 by recordings of the TS repository's
    `pnpm record:rust-parity`. Not carried: the word tables, `docs/BIP39-WORDLISTS.md` and
-   `word-tables-v1.bin`; the lists are the bip39 crate's (owner, 2026-10-27), equal entry for entry
+   `word-tables-v1.bin`; the lists are the bip39 crate's, equal entry for entry
    and pinned by the Word lists row's two TS SHA-256 constants
    (`design/crates/work/bip39-crate/lists.json`); the lists' notice moves to
    `THIRD_PARTY_NOTICES.md`.
@@ -44,8 +44,8 @@ The new workspace lives in `mnemocode-rust` until the TS program is retired (las
 
 ## Parity with TS 0.1.0 (RUST-14)
 
-The TS repository records its known answers itself, in its own language (TOOL-01; owner,
-2026-10-27: no Node in this repository): `pnpm record:rust-parity <vectors-folder>` there builds the
+The TS repository records its known answers itself, in its own language (TOOL-01: no Node in this
+repository): `pnpm record:rust-parity <vectors-folder>` there builds the
 program at a clean commit, runs every recorder of its `scripts/rust-parity/` against the build and
 writes the data (DOC-04) into this repository's `vectors/ts-0.1.0/`, with `PROVENANCE.json` (the
 commit, Node.js, the SHA-256 of every recorder and every file), which `cargo xtask code-rules`
@@ -63,8 +63,8 @@ file at once:
 - card outputs with fixed details and choices (the TS's local `goldens/` folder is untracked and
   not used).
 
-Rust tests replay these files. Byte equality holds everywhere except at the parity levels the
-owner set on 2026-10-27:
+Rust tests replay these files. Byte equality holds everywhere except at the parity levels set on
+2026-10-27:
 
 - PNG files other than page images (QR images, recoloured artwork): equal decoded pixels; the file
   bytes may differ (another deflate).
@@ -77,9 +77,9 @@ owner set on 2026-10-27:
   tolerance of the TS pages, fixed from measurement in increment 9 (tiny-skia against cairo).
 - Glyphs and widths: no ligatures (crates report, decision 6).
 - NFKD and NFC: Unicode 18 against the TS's 17; they differ only for characters new in 18.
-- SeedStitch (owner, 2026-11-03; ADR 0010): the `stitch` command and a legend that Decode takes
+- SeedStitch (ADR 0010): the `stitch` command and a legend that Decode takes
   are new, so the overview of the help lists one command more than TS's.
-- Coins from the address (owner, 2026-11-03, through the mhfe session): an address is read as every
+- Coins from the address: an address is read as every
   coin whose form it has, so the question which coin it is for is gone and `--coin` only narrows;
   `--bitcoin-profile` is gone, an address's or a key's form naming its paths. An address asked on
   the private screen or in the menu is looked for on the network it names, so a testnet address is
@@ -98,12 +98,12 @@ owner set on 2026-10-27:
 
 The 25 defects whose fix changes a TS result are decided in `mapping.json` ("how" beginning
 with "Decided"): 17 are fixed, one in the documents only, and 8 kept, one with a new warning. A fix is made in the TS first, once reproduced, with
-its test and a note to the wallet-tools session where a code, option or message changes; the
+its test and a note to multi-chain-wallet-tools where a code, option or message changes; the
 capabilities it touches are recorded again from that TS commit, named in the provenance file,
 so the fixes add no exception to parity.
 
-Differences from TS 0.1.0 that the owner decided for the Rust program alone (RUST-14 lets the
-owner decide them): re-encode asks its new backup's outputs before the old phrase; a save retry
+Differences from TS 0.1.0 decided for the Rust program alone (RUST-14): re-encode asks its new
+backup's outputs before the old phrase; a save retry
 outside the ruled folders is refused; a secret result is refused on a terminal without a private
 screen; a tracer on Linux refuses secrets; a card text whose width lies within the ligatures'
 saving (ff, ffi and ffl are 31 units narrower than their letters in DejaVuSans-UI) may now be
@@ -134,8 +134,8 @@ difference written in by hand, naming this decision.
 
 1. Its library code, in the module `mapping.json` names, with unit tests for its published vectors,
    round trips, refusals, limits and edge cases (CORE-32).
-2. Its TS 0.1.0 known answers and refusals reproduced by tests, byte for byte or at the owner's
-   parity level (RUST-14).
+2. Its TS 0.1.0 known answers and refusals reproduced by tests, byte for byte or at the parity level
+   of "Parity with TS 0.1.0" (RUST-14).
 3. Its CLI options and commands: transcripts equal to the TS ones, interactive steps through the
    pty gate; each question it adds accepts its longest canonical answer and refuses one byte past
    its limit.
@@ -143,10 +143,10 @@ difference written in by hand, naming this decision.
    (CORE-27, CORE-30, CORE-31).
 5. Its binding module in `mnemocode-wasm`, its `cargo xtask wasm verify` checks in wasmi, the memory
    scan after it, the stack depth of each secret entry measured against the scrub size
-   (ARCHITECTURE.md §6), and its note to the wallet-tools session (workspace `AGENTS.md`, "Every
+   (ARCHITECTURE.md §6), and its note to multi-chain-wallet-tools (workspace `AGENTS.md`, "Every
    feature in the browser too").
 6. Every gate green (GATES.md), the CORE-45 walk, one independent review (CORE-53).
-7. Its status in `mapping.json` still true; a change of it is an owner decision recorded there.
+7. Its status in `mapping.json` still true; a change of it is a decision recorded there.
 
 ## Increments
 
@@ -159,9 +159,9 @@ difference written in by hand, naming this decision.
 | 4  | `forms`, `modes`, `backup`; `encode` without cards and shares                                                                                                                                                                                                                                                                 | 24       | `mnemocode-v1.json`; representation matrix; MNC1 and JSON byte-equal; codes transcripts; rows Core integrity, Public vectors, Representation matrix, Re-encoding, Word hints                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 5  | `wallet` with the 12 coins; binding `wallet`                                                                                                                                                                                                                                                                                  | 30       | each coin's known answers; evidence refusals; wallet-option transcripts; rows Wallet evidence, Coin addresses; the `dash-community` profile builds and holds no other coin's text                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 6  | `qr`, `candidates`; bindings `qr`, `candidates`; the Scanner's profile                                                                                                                                                                                                                                                        | 13       | PNG admission fixtures; QR write and read back; C2SP CCTV age vectors; `candidates-v1.json`; the encryption gate; `--qr-file` and `--qr` transcripts; rows PNG admission, QR adapter, Candidate lists; the memory cap measured and tested under the largest encrypted candidate list                                                                                                                                                                                                                                                                                                                                             |
-| 7  | `sskr` with the engine bridge and the 6 share forms, `shims/bc-crypto` ((d), owner, 2026-10-27); binding `sskr`                                                                                                                                                                                                               | 31       | `sskr-v1.json`, BCR vectors of SSKR, Bytewords and UR; share-form known answers; restore of every split; the engine leaves no copy (memory scan); rows SSKR integrity, Share split and restore, Share repair                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 7  | `sskr` with the engine bridge and the 6 share forms, `shims/bc-crypto` ((d)); binding `sskr`                                                                                                                                                                                                                                  | 31       | `sskr-v1.json`, BCR vectors of SSKR, Bytewords and UR; share-form known answers; restore of every split; the engine leaves no copy (memory scan); rows SSKR integrity, Share split and restore, Share repair                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 8  | `recovery` with the backup reading, the three searches and the share restore flows; `decode`, `recover-date`, `recover-word` from their options; binding `recovery`                                                                                                                                                           | 21       | candidate order and counts of every search as TS; a stopped search returns a partial outcome; transcripts of searches with fixed pace; rows Backup reading, Marked codes search, Word search, Backup check, Share unmasking                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 9  | `mnemocode-cards` with the 13 templates; card options, `preview`, images; binding `cards` in the Deriver's profile                                                                                                                                                                                                            | 52       | card outputs at the owner's parity level; page count and size rows; heir-sheet text byte-equal; template order; colour maths known answers; every command now complete; rows Heir sheet, Share cards, Card sets, Card export assets; the memory cap checked under the largest card export                                                                                                                                                                                                                                                                                                                                        |
+| 9  | `mnemocode-cards` with the 13 templates; card options, `preview`, images; binding `cards` in the Deriver's profile                                                                                                                                                                                                            | 52       | card outputs at their parity level; page count and size rows; heir-sheet text byte-equal; template order; colour maths known answers; every command now complete; rows Heir sheet, Share cards, Card sets, Card export assets; the memory cap checked under the largest card export                                                                                                                                                                                                                                                                                                                                              |
 | 10 | the start menu                                                                                                                                                                                                                                                                                                                | 13       | every menu entry in the pty against TS sessions; shell quoting cases (POSIX, cmd and PowerShell); each command a fresh, protected process                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 11 | release tooling                                                                                                                                                                                                                                                                                                               | 6        | the reproducible rebuild (GATES `reproducible`); notices; executable verification on the three systems; the signing script's dry run; the release workflow; artifacts per page profile                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
@@ -252,7 +252,7 @@ CLI-MENU-SPLIT, CLI-MENU-TABLE, CLI-SHELL-QUOTED-COMMAND, CLI-START-MENU.
 11: CLI-EXECUTABLE-VERIFICATION, CLI-LICENSE-NOTICES, CLI-RELEASE-PIPELINE, CLI-RELEASE-SIGNING,
 CLI-SINGLE-EXECUTABLE, SSKR-ENGINE-REPRODUCIBLE-BUILD.
 
-## Owner decisions
+## Decisions
 
 Decided on 2026-10-27:
 
@@ -282,7 +282,7 @@ Decided on 2026-10-27:
 - Windows: `x86_64-pc-windows-gnu`, as mhfe, with the KnownDLL import gate (W-DLL-SEARCH): the
   stored list names the KnownDLLs the executable relies on, each confirmed in the \KnownDlls
   directory of the CI's Windows runners; an import outside it, such as std's
-  `bcryptprimitives.dll` if a runner lacks it there, brings the target back to the owner.
+  `bcryptprimitives.dll` if a runner lacks it there, opens the choice of the target again.
   rust-lld's `--dependent-load-flag` cannot help: the pinned MinGW-w64 libraries define no
   `_load_config_used` (increment 0's probe).
 - Answer limits: each question, and the file or standard input that answers it, has its own
@@ -316,28 +316,29 @@ Nothing is open.
 ## Retiring the TS program
 
 The TS program stays the reference until every capability not dropped is done and the release
-gates pass on the three systems. Then the Rust workspace replaces the TS repository: the owner
-decided the names on 2026-10-27, `hobby-eng/mnemocode` renamed `mnemocode_typescript` and the Rust
+gates pass on the three systems. Then the Rust workspace replaces the TS repository: the names were
+decided on 2026-10-27, `hobby-eng/mnemocode` renamed `mnemocode_typescript` and the Rust
 workspace published as `mnemocode`. GitHub redirects a renamed repository's old address only until
 another repository takes the name, so every link to the TS releases (v0.1.0, wallet-tools' capsule
 provenance) is moved to the new name first. Heir sheets printed by v0.1.0 send heirs to
 `https://github.com/hobby-eng/mnemocode`, its Releases and its guide for heirs
 (`src/cli/heir-sheet.ts:92-94`), and the program prints README anchors (`src/cli/terminal.ts:412-416`),
 so the rename waits for the switch, and the repository under that name keeps from then on a release
-that reads every v0.1.0 backup, the guide for heirs and those anchors. The owner also decides when wallet-tools switches from
+that reads every v0.1.0 backup, the guide for heirs and those anchors. Still to decide is when
+wallet-tools switches from
 the TS capsule (`multi-chain-wallet-tools/packages/recovery-mnemocode`) to the WASM file of each page.
 
 ## Progress
 
 - Increment 0, 2026-10-27: `mnemocode-rust` archived (`tmp/mnemocode-rust-archive-2026-10-27/` of
-  the owner's workspace, SHA-256 `c24e5317…4b7d`) and emptied but for the five vector files and the
+  the workspace, SHA-256 `c24e5317…4b7d`) and emptied but for the five vector files and the
   configuration the assessment carries over; the carry-over code (`text_rules.rs`, `bip39_shape.rs`)
   is taken from the archive by increments 1 and 3, and the two binary vectors (`bip39-codec-v1.bin`,
   `date-schedules-v1.bin`, recorded from TS `d4776f7` by scripts the archive lacks) are replaced in
   increment 3 by recordings of the TS repository's `pnpm record:rust-parity`. Built: the workspace
   of ARCHITECTURE.md §2 with empty crates, the vendored engine byte-equal to `UPSTREAM.json`, the
   `bc-crypto` stand-in, `module-map.json`, the gates of `cargo xtask check` (Node gate scripts at
-  first, rewritten as the `xtask` crate on 2026-10-27 at the owner's word; the `pty` gate comes with
+  first, rewritten as the `xtask` crate on 2026-10-27; the `pty` gate comes with
   the terminal in increment 2; `features`, `artifacts`, `reproducible` and `executable` with the
   release tooling of increment 11), `ci.yml` and `audit.yml`, the TS recorder, and these documents.
   The Windows probe: no `_load_config_used` in the pinned MinGW-w64, so no `--dependent-load-flag`;
@@ -417,8 +418,8 @@ the TS capsule (`multi-chain-wallet-tools/packages/recovery-mnemocode`) to the W
   optimize the dependencies, so that scrypt's 2^18 takes seconds in the tests. Moved: `--qr-file`
   to increment 8 with `decode`, the command that reads it; the bindings `qr` and `candidates` and
   the Scanner's profile to the binding commit that follows. The binding modules are designed for
-  MnemoCode's own needs, and wallet-tools adapts to MnemoCode's releases (the owner, through the
-  wallet-tools session, 2026-10-27), so no module waits for it. Open: the transcripts of
+  MnemoCode's own needs, and wallet-tools adapts to MnemoCode's releases, so no module waits for it.
+  Open: the transcripts of
   the command line (increment 4's `encode`, this one's `--qr`) need the TS recorder to record them,
   once the decided TS fixes, which change some outputs, are in.
 - The binding of increments 3 to 6, 2026-10-27: `browser-phrase` (an encoded backup with its
@@ -479,7 +480,7 @@ the TS capsule (`multi-chain-wallet-tools/packages/recovery-mnemocode`) to the W
   77 KiB down, past the 16 KiB kept from TS, so the scrub is
   128 KiB, and the gate refuses a row that reaches it. wasmi takes its portable dispatch, whose
   stack does not grow as it runs. The review found the assessment of marked shares unstoppable,
-  unlike TS's, so it is stepped as a search is. Under RUST-13, kept by the owner on 2026-11-02: the
+  unlike TS's, so it is stepped as a search is. Accepted under RUST-13 on 2026-11-02: the
   algebra's vectors are redacted and wiped on free but not locked, and `Branch.particular`,
   `visible` and `hidden`, `ReadingSpace.particular` and `basis` and `ReadingUnits.values` stay
   for a whole search, one set of them for each branch and share. Kept the same way: a card's

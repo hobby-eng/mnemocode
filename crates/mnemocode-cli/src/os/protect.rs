@@ -6,10 +6,10 @@
 //!   on macOS the controlling terminal given up;
 //! - [`Protection::restrict`], or [`Protection::rule_writes`] where the answers name the folders:
 //!   the isolation, entered once before any secret, with the memory cap, granting only the new
-//!   folders made for the outputs. Every protection the system can give is required, and nothing may be open but the
-//!   program's own descriptors; otherwise no secret is asked or read. Just before it, the system is
-//!   asked for a hold against going to sleep, so that hibernation writes no image of its memory to
-//!   a disk; on Linux a Ctrl+C that comes as a signal can end it before the command cleaned up.
+//!   folders made for the outputs. Every protection the system can give is required, and nothing
+//!   may be open but the program's own descriptors; otherwise no secret is asked or read. Just
+//!   before it, the system is asked for a hold against going to sleep, so that hibernation writes
+//!   no image of its memory to a disk; on Linux a Ctrl+C that comes as a signal can end it before the command cleaned up.
 
 use std::io;
 use std::path::PathBuf;

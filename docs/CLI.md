@@ -308,7 +308,7 @@ Without `--table-format`, the default number/English/Unicode-code table uses tab
 
 **Full set**, or `table --word-lists-dir PATH`, saves all four numbered tables and `manual-recovery.md` together in a new folder. An existing folder is kept; MnemoCode chooses a numbered folder name.
 
-The guide explains reading printed cards, color codes, Color Unicode and cross-stitch legends, date sorting, the repeating year/month/day shifts, modular addition and subtraction, MnemoCode Seedshift's shorter last-word modulus, checksum calculation, and the Original Seedshift both as the original program writes it and as MnemoCode writes it, with a last word that passes the checksum. It includes standalone Python helpers, for the phrase and for a cross-stitch legend, that need no MnemoCode installation. Print the full mapping too. Combining SSKR shares still requires a compatible SSKR implementation.
+The guide explains reading printed cards, color codes, Color Unicode and cross-stitch legends, date sorting, the repeating year/month/day shifts, modular addition and subtraction, MnemoCode Seedshift's shorter last-word modulus, checksum calculation, and the Original Seedshift both as the original program writes it and as MnemoCode writes it, with a last word that passes the checksum. It includes standalone Python helpers, for the phrase, for a cross-stitch legend and for repair words, that need no MnemoCode installation. Print the full mapping too. Combining SSKR shares still requires a compatible SSKR implementation.
 
 ## Representation details
 

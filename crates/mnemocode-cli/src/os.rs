@@ -23,7 +23,7 @@ mod linux;
 mod macos;
 
 /// Whether this process keeps a controlling terminal it cannot give up, as the first program of a
-/// session on macOS: a command then runs in a copy of it (main.rs).
+/// session on macOS: a command then runs in a copy of it (lib.rs).
 pub(crate) fn leads_session() -> bool {
     #[cfg(target_os = "macos")]
     return macos::leads_session();

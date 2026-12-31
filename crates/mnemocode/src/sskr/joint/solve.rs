@@ -324,7 +324,7 @@ fn split_by_digest(
 }
 
 /// The work a [`LabelWalk`] may still do for the choices of thresholds and member numbers: payload
-/// evaluations, about a microsecond each.
+/// evaluations, some microseconds each, those of the digest not counted.
 #[derive(Debug)]
 pub(crate) struct WorkBudget {
     /// The evaluations still allowed.

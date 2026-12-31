@@ -1,5 +1,5 @@
-//! An answer as the line editor edits it (MnemoCode TS 0.1.0's `typed-answer.ts`): its bytes in a
-//! fixed locked buffers replaced as input grows, each wiped when released; the cursor,
+//! An answer as the line editor edits it (MnemoCode TS 0.1.0's `typed-answer.ts`): its bytes in
+//! locked buffers of a fixed size, each replaced as input grows and wiped when released; the cursor,
 //! always at the start of a character; and, for a visible answer, what the terminal shows, which
 //! wraps a long answer onto further rows, a wide character whole onto the next, and the hint for the
 //! word being typed below it.

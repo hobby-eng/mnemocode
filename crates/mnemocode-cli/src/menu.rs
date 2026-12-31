@@ -45,8 +45,6 @@ use typed_line::{command_display, same_as_label};
 
 /// What Ctrl+C ends a command with.
 const CANCELLED_EXIT_CODE: i32 = 130;
-/// What a shell reports for a process that a signal stopped: more than this.
-/// What stands between the two samples beside the answer that types the codes.
 /// Said once when the entries that ask for a secret are no longer offered.
 const SECRET_ENTRIES_LEFT_OUT: &str =
     "The entries that ask for a seed phrase or a share are not offered.";

@@ -8,7 +8,8 @@ refusal and primary sources, is in `protections.json` (66 measures: 32 required,
 ## Since 2026-11-26: secret-protection-core
 
 [ADR 0014](../architect/adr/0014-secret-protection-core.md) replaced the program's own layer with
-secret-protection-core, 0.2.0 then, 0.3.1 since 2026-12-01 and 0.4.1 since 2026-12-07. The measures below stay the record
+secret-protection-core, 0.2.0 then, 0.3.1 since 2026-12-01, 0.4.1 since 2026-12-07 and 0.5.0 since
+2026-12-22. The measures below stay the record
 of what each protection is for; who carries them out changed, and where the record rejects a measure
 or orders the start otherwise, this section holds:
 
@@ -52,13 +53,13 @@ or orders the start otherwise, this section holds:
 1. **Refusal policy.** A secret command refuses to start when a protection its system requires
    does not read back, as secret-protection-core's strict check reads them (`os/protect.rs`
    `required`): the core-dump protection, `RLIMIT_CORE` not {0, 0} (Linux, macOS) and
-   `PR_GET_DUMPABLE` not 0 (Linux), no tracer (`TracerPid` 0, Linux; owner, 2026-10-27), the
+   `PR_GET_DUMPABLE` not 0 (Linux), no tracer (`TracerPid` 0, Linux), the
    sandbox's measures, and since 2026-12-01 the memory cap (Linux, Windows) and the controlling
    terminal given up (macOS). Every other measure that the system refuses
    is reported in the startup checks, on the Protection line and in the self-test, never assumed
-   (owner rule of 2026-10-13, CAP-CLI-SECRET-GATE; RUST-11). A refused memory lock warns once. Apart
+   (rule of 2026-10-13, CAP-CLI-SECRET-GATE; RUST-11). A refused memory lock warns once. Apart
    from the protections, a command whose result is secret refuses on a terminal without a private
-   screen (`N-PRIVATE-SCREEN`, owner, 2026-10-27).
+   screen (`N-PRIVATE-SCREEN`).
 2. **A fresh process per secret command** (`N-FRESH-PROCESS`). The menu starts each command as a
    new process of the same executable, as the TypeScript program does. Landlock before ABI 8 binds only the calling thread, and no_new_privs, the seccomp filter, the Landlock domain, the Seatbelt profile and the job bind the process for good, so a menu that ran a command in a thread would stay bound by it.
    Order at start, before
@@ -85,19 +86,19 @@ or orders the start otherwise, this section holds:
    those descriptors; no existing folder gets a rule (CORE-55: a right beneath the home folder would
    let a dependency plant a shell start-up file or an autostart entry that runs later outside the
    sandbox). A process ending before it saves cannot remove what it made, which is named. The
-   preflight makes a missing parent, with any missing folders above it, before the secret (owner, 2026-10-27;
-   TS makes them at publication, `private-file.ts:271`), and those stay after a cancel, since a
+   preflight makes a missing parent, with any missing folders above it, before the secret (TS makes
+   them at publication, `private-file.ts:271`), and those stay after a cancel, since a
    Landlocked process cannot remove the folder its rule sits on. It applies on the private screen too: re-encode asks its outputs before
    the old phrase, a second Landlock restriction rules them before that phrase is read, and the save retry keeps to the ruled folders. With `--configure`, Encode, Embroidery and Split ask the output paths before the Seedshift dates: no isolation stands while they are asked, and `rule_writes` then enters it once, granting only the new folder of the task's files, before the dates and the seed phrase are typed; re-encode's new backup does the same before its dates. Shift+Tab from the dates or the seed phrase back to these settings keeps that restriction: another folder is refused (`cli.output-questions.folder-locked`). Dates stay in secret owners outside the command arguments. No network namespace: on the release targets it closes no path the socket
-   filter leaves open (owner, 2026-10-27; RUST-10 amended). No `execve` denial on Linux or in Seatbelt, and no
+   filter leaves open (RUST-10 amended). No `execve` denial on Linux or in Seatbelt, and no
    limit on child processes in the Windows job: filters, Landlock domains, the Seatbelt profile and the job
-   pass to a started program, which gains nothing the process lacks (owner, 2026-10-27; TS 0.1.0 has all three).
-5. **Memory limits** (owner requirement 2): a free-memory check before any large work area on all
+   pass to a started program, which gains nothing the process lacks (TS 0.1.0 has all three).
+5. **Memory limits** (requirement 2): a free-memory check before any large work area on all
    three systems, and a hard cap, `RLIMIT_DATA` on Linux and a job object's process-memory limit on
    Windows, set to one named value: the measured peak of the heaviest operation (an age-encrypted candidate
    list at its largest, about 0.6 GiB, and the largest card export) plus a quarter, rounded up to
    a multiple of 64 MiB (about 0.7 GiB if the list is the heaviest); a test runs that operation
-   under it (owner, 2026-10-27). macOS enforces neither
+   under it. macOS enforces neither
    limit reliably and gets none. Since 2026-12-01 secret-protection-core sets the cap at the
    isolation (`Options::limit_memory`), and the strict check requires it.
 6. **Crash reporting.** On Linux, dumpable read back as 0 makes the kernel drop every dump before
@@ -119,7 +120,7 @@ or orders the start otherwise, this section holds:
    end the search that TS suspends (`CAP-CLI-LONG-SEARCH-CONTROL`, RUST-14). Windows: the console
    handler sets the same flag and, for a closed console, waits for the cleanup within the system's
    5 s. Without a private screen a secret result is refused when standard output is a terminal and
-   written as TS to a file or a pipe (`N-PRIVATE-SCREEN`, owner, 2026-10-27).
+   written as TS to a file or a pipe (`N-PRIVATE-SCREEN`).
 
 ## Required measures
 
@@ -166,8 +167,8 @@ Rejected: `L-CRASH-HANDLER`, `L-DONTDUMP-SECRETS` and `L-DONTDUMP-WORK` (no dump
 code or a trusted parent, CORE-54), `L-MLOCKALL` (fails past the lock limit), `L-RLIMIT-AS` (counts
 reservations), `M-MEMORY-LIMIT` (not enforced), `N-SLEEP-INHIBIT` (idle sleep only),
 `L-SECCOMP-EXEC`, `M-SEATBELT-EXEC` and `W-JOB-NO-CHILDREN` (a child gains nothing the process
-lacks; owner, 2026-10-27), `L-NETNS` (no path left open by the socket filter on the release targets;
-owner, 2026-10-27), `W-MEMORY-READERS` (the owner keeps WRITE_DAC; PPL needs Microsoft signing),
+lacks), `L-NETNS` (no path left open by the socket filter on the release targets),
+`W-MEMORY-READERS` (the owner keeps WRITE_DAC; PPL needs Microsoft signing),
 `W-NETWORK-SANDBOX` (AppContainer needs a broker, a profile and brokered files),
 `L-LANDLOCK-SCOPES`, `N-UMASK`, `B-COOP-COEP`.
 
@@ -240,16 +241,16 @@ cannot send headers.
 ## Changes for the coding guide
 
 - RUST-09: read back after any credential change.
-- RUST-10: the network namespace is out (owner, 2026-10-27, done in the guide); still to name the
-  exemptions: Windows has no unprivileged network or write restriction; macOS has Seatbelt for the
-  network only.
+- RUST-10: the network namespace is out (done in the guide); still to name the
+  exemptions of the time: Windows had no unprivileged network or write restriction before the worker
+  of ADR 0014, and macOS had Seatbelt for the network only.
 - RUST-13: the swap warning is for Linux (macOS encrypts swap, Windows cannot tell); zram counts
   only without `backing_dev`; Windows locks with `VirtualLock` after raising the working set;
   locks are counted per page, since one `munlock` unlocks a page for every secret on it (ADR 0003).
 - A memory cap (`RLIMIT_DATA`, job memory limit) and a free-memory check before large areas,
-  answering owner requirement 2, are in no rule yet.
+  answering requirement 2, are in no rule yet.
 
-## Owner decisions and release checks
+## Decisions and release checks
 
 1. Decided on 2026-10-27: a tracer refuses secrets on Linux (`L-TRACER`).
 2. Decided on 2026-10-27: no `execve` denial in `CAP-CLI-LINUX-SECCOMP` and
@@ -257,10 +258,10 @@ cannot send headers.
    keeps the memory cap; `CAP-CLI-WINDOWS-MITIGATIONS` stays as TS (port), its measure `W-MITIGATIONS` optional.
 3. Decided on 2026-10-27: no network namespace; its clause left RUST-10.
 4. Decided on 2026-10-27: the cap of decision 5 plus the free-memory check.
-5. A release check, not an owner decision: on each new macOS (27 now), whether `sandbox_init`
+5. A release check, not a decision: on each new macOS (27 now), whether `sandbox_init`
    with a custom profile still runs; if Apple removes it, macOS has no network block left
    (`M-SEATBELT-NETWORK`).
-6. Decided on 2026-10-27: card images rasterised in process, at the owner's parity level (PLAN).
+6. Decided on 2026-10-27: card images rasterised in process, at the parity level of the plan (PLAN).
 7. Decided on 2026-10-27: `x86_64-pc-windows-gnu`, as mhfe, with the KnownDLL import gate
    (`W-DLL-SEARCH`), checked on an empty executable in increment 0, and rust-lld's --dependent-load-flag
    beside it where increment 0 finds it works.

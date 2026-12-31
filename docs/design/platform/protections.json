@@ -2,8 +2,8 @@
   "legend": {
     "platform": "linux | macos | windows | native (all three command-line systems) | browser",
     "verdict": "required: answers a named requirement or a nameable cause at a reasonable cost; optional: may be added, nothing nameable breaks without it; rejected: not built, for the reason given",
-    "onRefusal": "what the program does when the system refuses or cannot read the measure back; 'refuse secrets' means every command that reads a secret stops before it asks (owner rule of 2026-10-13, CAP-CLI-SECRET-GATE)",
-    "evidence": "repository paths are relative to the workspace that holds the MnemoCode, mhfe and multi-chain-wallet-tools repositories; 'local:' is a reading on the owner's Ubuntu machine, kernel 7.0.0-38, on 2026-10-27"
+    "onRefusal": "what the program does when the system refuses or cannot read the measure back; 'refuse secrets' means every command that reads a secret stops before it asks (rule of 2026-10-13, CAP-CLI-SECRET-GATE)",
+    "evidence": "repository paths are relative to the workspace that holds the MnemoCode, mhfe and multi-chain-wallet-tools repositories; 'local:' is a reading on an Ubuntu machine, kernel 7.0.0-38, on 2026-10-27"
   },
   "measures": [
     {
@@ -70,7 +70,7 @@
       "readBack": "madvise returns 0; a refusal is recorded for the memory row of the self-test.",
       "onRefusal": "not applied",
       "verdict": "rejected",
-      "reason": "The owner dropped this clause from RUST-13 on 2026-10-27: once dumpable reads 0 the kernel makes no dump of any kind (L-DUMPABLE); the zeroing allocator still wipes every freed block.",
+      "reason": "RUST-13 has had no such clause since 2026-10-27: once dumpable reads 0 the kernel makes no dump of any kind (L-DUMPABLE); the zeroing allocator still wipes every freed block.",
       "sources": [
         "https://man7.org/linux/man-pages/man2/madvise.2.html",
         "mhfe/src/engine/ffi.rs:224-237",
@@ -145,7 +145,7 @@
       "mechanism": "Read TracerPid from /proc/self/status after L-DUMPABLE.",
       "privileges": "none",
       "readBack": "The reading itself.",
-      "onRefusal": "refuse secrets, naming the tracer's process id (owner, 2026-10-27)",
+      "onRefusal": "refuse secrets, naming the tracer's process id",
       "verdict": "required",
       "reason": "Dumpable 0 stops new attaches only. One file read. On macOS PT_DENY_ATTACH ends a traced process, so both systems would refuse a traced run.",
       "sources": [
@@ -232,7 +232,7 @@
       "id": "W-DLL-SEARCH",
       "platform": "windows",
       "threat": "A DLL planted beside the executable (a browser's download folder, where a person runs it) loads into the process and reads the phrase: Microsoft's DLL planting. It needs no code execution, only an earlier download.",
-      "mechanism": "The GNU target, as mhfe (owner, 2026-10-27): SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) first in main for later loads, and a release gate that every import of the executable is in the stored KnownDLL list or an API set. The list (xtask/knowndlls.json) names the KnownDLLs the executable relies on, each confirmed in the \\KnownDlls object directory of the CI's Windows runners, windows-2022 and windows-2025 (GitHub hosts no client Windows 10 or 11). mhfe's GNU build imports kernel32, ntdll, msvcrt, WS2_32, bcryptprimitives (std's ProcessPrng) and one API set; CI reads the list on every Windows runner (cargo xtask knowndlls) and checks the executable's imports against it (cargo xtask windows-imports); an import outside the list brings the target back to the owner. /DEPENDENTLOADFLAG:0x800 (LOAD_LIBRARY_SEARCH_SYSTEM32 for static imports) is set by link.exe and lld-link, and rust-lld's MinGW driver accepts it as --dependent-load-flag, which acts only when the CRT provides _load_config_used. Increment 0's probe (2026-10-27): the MinGW-w64 libraries of the pinned Ubuntu noble toolchain (gcc-mingw-w64 13.2.0, mingw-w64 11) define no _load_config_used, so the flag would have no effect and the gate stands alone; an empty executable built so imports KERNEL32, msvcrt, ntdll and api-ms-win-core-synch-l1-2-0, each in the stored list or an API set.",
+      "mechanism": "The GNU target, as mhfe: SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) first in main for later loads, and a release gate that every import of the executable is in the stored KnownDLL list or an API set. The list (xtask/knowndlls.json) names the KnownDLLs the executable relies on, each confirmed in the \\KnownDlls object directory of the CI's Windows runners, windows-2022 and windows-2025 (GitHub hosts no client Windows 10 or 11). mhfe's GNU build imports kernel32, ntdll, msvcrt, WS2_32, bcryptprimitives (std's ProcessPrng) and one API set; CI reads the list on every Windows runner (cargo xtask knowndlls) and checks the executable's imports against it (cargo xtask windows-imports); an import outside the list opens the choice of the target again. /DEPENDENTLOADFLAG:0x800 (LOAD_LIBRARY_SEARCH_SYSTEM32 for static imports) is set by link.exe and lld-link, and rust-lld's MinGW driver accepts it as --dependent-load-flag, which acts only when the CRT provides _load_config_used. Increment 0's probe (2026-10-27): the MinGW-w64 libraries of the pinned Ubuntu noble toolchain (gcc-mingw-w64 13.2.0, mingw-w64 11) define no _load_config_used, so the flag would have no effect and the gate stands alone; an empty executable built so imports KERNEL32, msvcrt, ntdll and api-ms-win-core-synch-l1-2-0, each in the stored list or an API set.",
       "privileges": "none",
       "readBack": "Release gate: the import list against the stored KnownDLL list, and DependentLoadFlags where the flag is set; at start, SetDefaultDllDirectories returns nonzero.",
       "onRefusal": "the release gate fails; a refused call is reported",
@@ -464,7 +464,7 @@
       "readBack": "The reading.",
       "onRefusal": "refuse the operation, naming both sizes; when the system does not say, go on and say so",
       "verdict": "required",
-      "reason": "Answers owner requirement 2 (memory limits) for the one large area; the code exists in mhfe.",
+      "reason": "Answers requirement 2 (memory limits) for the one large area; the code exists in mhfe.",
       "sources": [
         "mhfe/src/engine/native.rs:45-48",
         "mhfe/src/engine/ffi.rs:387-491",
@@ -475,12 +475,12 @@
       "id": "L-RLIMIT-DATA",
       "platform": "linux",
       "threat": "Runaway allocation (a decoder, a search or a dependency past its bounds) grows the process until the system swaps; the cap ends the process first, and the abort writes no core.",
-      "mechanism": "setrlimit(RLIMIT_DATA, {cap, cap}) at start; the cap is one named value: the measured peak of the heaviest operation (an age-encrypted candidate list at its largest: about 0.6 GiB from the list's owner, scrypt's 256 MiB area at log N 18 and the encrypted copy; the largest card export) plus a quarter, rounded up to a multiple of 64 MiB (about 0.7 GiB if the list is the heaviest); a test runs that operation under it (owner, 2026-10-27).",
+      "mechanism": "setrlimit(RLIMIT_DATA, {cap, cap}) at start; the cap is one named value: the measured peak of the heaviest operation (an age-encrypted candidate list at its largest: about 0.6 GiB from the list's owner, scrypt's 256 MiB area at log N 18 and the encrypted copy; the largest card export) plus a quarter, rounded up to a multiple of 64 MiB (about 0.7 GiB if the list is the heaviest); a test runs that operation under it.",
       "privileges": "none (lowering)",
       "readBack": "getrlimit(RLIMIT_DATA), by secret-protection-core's limit_memory at the isolation.",
       "onRefusal": "refuse secrets (required since 2026-12-01); an existing lower hard limit is kept",
       "verdict": "required",
-      "reason": "Owner requirement 2 names memory limits. Since Linux 4.7 the limit covers mmap, so it holds for every private writable mapping.",
+      "reason": "Requirement 2 names memory limits. Since Linux 4.7 the limit covers mmap, so it holds for every private writable mapping.",
       "sources": ["https://man7.org/linux/man-pages/man2/getrlimit.2.html"]
     },
     {
@@ -504,7 +504,7 @@
       "readBack": "IsProcessInJob and QueryInformationJobObject (as the TypeScript program reads its job), by secret-protection-core's limit_memory at the isolation.",
       "onRefusal": "refuse secrets (required since 2026-12-01)",
       "verdict": "required",
-      "reason": "Owner requirement 2; the job object the TypeScript program already creates, with this limit instead of ActiveProcessLimit.",
+      "reason": "Requirement 2; the job object the TypeScript program already creates, with this limit instead of ActiveProcessLimit.",
       "sources": [
         "https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_extended_limit_information",
         "https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs",
@@ -561,7 +561,7 @@
       "mechanism": "seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, filter) refusing with EACCES: other architectures (AUDIT_ARCH of x86-64 or aarch64), x32 calls, socket, socketpair, io_uring_setup, io_uring_enter, io_uring_register.",
       "privileges": "none with no_new_privs",
       "readBack": "Probes in the calling thread: a UDP socket and an io_uring_setup both fail with EACCES; /proc/self/status shows Seccomp 2.",
-      "onRefusal": "report (missing sandbox parts never refuse: owner, 2026-10-13)",
+      "onRefusal": "report (missing sandbox parts never refuse: rule of 2026-10-13)",
       "verdict": "required",
       "reason": "RUST-10. TSYNC costs nothing and covers a thread a dependency started early, which a per-thread filter would miss.",
       "sources": [
@@ -581,7 +581,7 @@
       "readBack": "-",
       "onRefusal": "-",
       "verdict": "rejected",
-      "reason": "With no_new_privs the seccomp filter and the Landlock domain pass to the started program, which gains nothing the process lacks. Dropped from the port (owner, 2026-10-27; TS 0.1.0 has it).",
+      "reason": "With no_new_privs the seccomp filter and the Landlock domain pass to the started program, which gains nothing the process lacks. Dropped from the port (TS 0.1.0 has it).",
       "sources": [
         "https://man7.org/linux/man-pages/man2/seccomp.2.html",
         "https://docs.kernel.org/userspace-api/landlock.html",
@@ -592,7 +592,7 @@
       "id": "L-LANDLOCK-WRITES",
       "platform": "linux",
       "threat": "A bug or a dependency writes a secret to a file other than the outputs asked for (RUST-10).",
-      "mechanism": "A ruleset that handles every file-changing right of the kernel's ABI (ABI 1: WRITE_FILE, REMOVE_DIR, REMOVE_FILE, MAKE_CHAR, MAKE_DIR, MAKE_REG, MAKE_SOCK, MAKE_FIFO, MAKE_BLOCK, MAKE_SYM; ABI 2: REFER; ABI 3: TRUNCATE). A command's outputs get a path-beneath rule on the parent folder of each output, the folder the preflight checks (links resolved), opened before the secret: for a file output its parent, which must exist; for a new folder output its parent, which the preflight makes, with any missing folders above it, before the secret (owner, 2026-10-27; TS makes them at publication), so that staging beside the destination and the final mkdir work as TS. The folders made stay after a cancel: a Landlocked process cannot remove the folder its rule sits on, since REMOVE_DIR covers a ruled folder's content only. The rule grants what the private-file publication needs (MAKE_REG, MAKE_DIR, WRITE_FILE, REMOVE_FILE, REMOVE_DIR, REFER, TRUNCATE). It applies on the private screen too: re-encode asks its new backup's outputs before the old phrase, and the save retry keeps to the ruled folders (owner, 2026-10-27). landlock_restrict_self before the first thread, with LANDLOCK_RESTRICT_SELF_TSYNC from ABI 8. On ABI 1, which always denies REFER, a command that saves gets no Landlock, since its staging folder is published across folders.",
+      "mechanism": "A ruleset that handles every file-changing right of the kernel's ABI (ABI 1: WRITE_FILE, REMOVE_DIR, REMOVE_FILE, MAKE_CHAR, MAKE_DIR, MAKE_REG, MAKE_SOCK, MAKE_FIFO, MAKE_BLOCK, MAKE_SYM; ABI 2: REFER; ABI 3: TRUNCATE). A command's outputs get a path-beneath rule on the parent folder of each output, the folder the preflight checks (links resolved), opened before the secret: for a file output its parent, which must exist; for a new folder output its parent, which the preflight makes, with any missing folders above it, before the secret (TS makes them at publication), so that staging beside the destination and the final mkdir work as TS. The folders made stay after a cancel: a Landlocked process cannot remove the folder its rule sits on, since REMOVE_DIR covers a ruled folder's content only. The rule grants what the private-file publication needs (MAKE_REG, MAKE_DIR, WRITE_FILE, REMOVE_FILE, REMOVE_DIR, REFER, TRUNCATE). It applies on the private screen too: re-encode asks its new backup's outputs before the old phrase, and the save retry keeps to the ruled folders. landlock_restrict_self before the first thread, with LANDLOCK_RESTRICT_SELF_TSYNC from ABI 8. On ABI 1, which always denies REFER, a command that saves gets no Landlock, since its staging folder is published across folders.",
       "privileges": "none with no_new_privs; Linux 5.13+ with Landlock enabled",
       "readBack": "Probe: opening /dev/null for writing fails with EACCES.",
       "onRefusal": "report",
@@ -648,7 +648,7 @@
       "readBack": "/proc/self/net/dev lists only lo and /proc/self/net/route holds no route (mhfe).",
       "onRefusal": "-",
       "verdict": "rejected",
-      "reason": "Dropped, with its clause in RUST-10 (owner, 2026-10-27). Where the socket filter holds (x86-64 and aarch64, the release targets) it closes no further path, since sockets made earlier keep their namespace. mhfe leaves it out for commands that write, on the premise that an unmapped owner cannot create files (protect.rs:588-590), which the local probe refutes. mnemocode-rust's unshare(CLONE_NEWNET) alone needs CAP_SYS_ADMIN and never succeeds for a normal user.",
+      "reason": "Dropped, with its clause in RUST-10. Where the socket filter holds (x86-64 and aarch64, the release targets) it closes no further path, since sockets made earlier keep their namespace. mhfe leaves it out for commands that write, on the premise that an unmapped owner cannot create files (protect.rs:588-590), which the local probe refutes. mnemocode-rust's unshare(CLONE_NEWNET) alone needs CAP_SYS_ADMIN and never succeeds for a normal user.",
       "sources": [
         "https://man7.org/linux/man-pages/man2/unshare.2.html",
         "https://man7.org/linux/man-pages/man7/user_namespaces.7.html",
@@ -706,7 +706,7 @@
       "readBack": "-",
       "onRefusal": "-",
       "verdict": "rejected",
-      "reason": "New processes inherit their parent's sandbox. Dropped from the port (owner, 2026-10-27; TS 0.1.0 has it).",
+      "reason": "New processes inherit their parent's sandbox. Dropped from the port (TS 0.1.0 has it).",
       "sources": [
         "https://leancrew.com/all-this/man/man7/sandbox.html",
         "mnemocode/src/cli/sandbox-macos.ts:78"
@@ -749,7 +749,7 @@
       "readBack": "-",
       "onRefusal": "-",
       "verdict": "rejected",
-      "reason": "The process itself keeps the network and file access a child would have, so a child gains nothing. Dropped from the port (owner, 2026-10-27; TS 0.1.0 has it).",
+      "reason": "The process itself keeps the network and file access a child would have, so a child gains nothing. Dropped from the port (TS 0.1.0 has it).",
       "sources": ["mnemocode/src/cli/sandbox-windows.ts:158-190"]
     },
     {
@@ -775,7 +775,7 @@
       "mechanism": "The alternate screen (ESC[?1049h and clear; on leaving, clear then ESC[?1049l), only when standard input and standard error are terminals and TERM is not dumb, as TS terminalAvailable.",
       "privileges": "none",
       "readBack": "None reliable: DECRQM for mode 1049 is answered by some terminals only. Leaving clears first, so a terminal without an alternate screen keeps nothing visible.",
-      "onRefusal": "without such a terminal, a command whose result is secret refuses before any secret when standard output is a terminal (owner, 2026-10-27; mhfe AUD-007-SEC001), and writes the result as TS 0.1.0 when standard output is a file or a pipe; --ask-secrets is refused there (CAP-CLI-SECRET-PROMPT).",
+      "onRefusal": "without such a terminal, a command whose result is secret refuses before any secret when standard output is a terminal (mhfe AUD-007-SEC001), and writes the result as TS 0.1.0 when standard output is a file or a pipe; --ask-secrets is refused there (CAP-CLI-SECRET-PROMPT).",
       "verdict": "required",
       "reason": "Existing behaviour (CAP-CLI-PRIVATE-SCREEN).",
       "sources": [
@@ -881,7 +881,7 @@
       "readBack": "Review: no secret reaches a started program.",
       "onRefusal": "-",
       "verdict": "required",
-      "reason": "Removes the child process, the PATH search and the pipe limits of CAP-CARDS-PAGE-IMAGES; the cards design decides how, and the owner whether images may differ from pdftocairo's (RUST-14).",
+      "reason": "Removes the child process, the PATH search and the pipe limits of CAP-CARDS-PAGE-IMAGES; the cards design decides how, and RUST-14 whether images may differ from pdftocairo's.",
       "sources": [
         "https://man7.org/linux/man-pages/man2/PR_SET_DUMPABLE.2const.html",
         "tmp/rust-arch/model/capabilities.json: CAP-CARDS-PAGE-IMAGES"
@@ -1028,7 +1028,7 @@
       "readBack": "The module's memory limits.",
       "onRefusal": "-",
       "verdict": "optional",
-      "reason": "The browser's counterpart of owner requirement 2, but the browser already ends a tab that runs out; one link flag.",
+      "reason": "The browser's counterpart of requirement 2, but the browser already ends a tab that runs out; one link flag.",
       "sources": ["https://lld.llvm.org/WebAssembly.html"]
     }
   ]

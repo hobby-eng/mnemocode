@@ -3,10 +3,10 @@
 ## Context
 
 Hosts tell refusals apart by stable codes (CAP-PHRASE-FORMATS-REFUSAL-CODES, CORE-23); wallet-tools
-pages and recorded scripts depend on them; RUST-14 keeps formats, messages and options unless the
-owner decides otherwise. RUST-04 asks for an error type per module whose `Display` is the one place
-its messages are written. The TS has odd codes (`missing-checksum`,
-`assert-calendar-date-refused-2`, bare `answer-too-long`) and catalog checks against its own data.
+pages and recorded scripts depend on them; RUST-14 keeps formats, messages and options. RUST-04 asks
+for an error type per module whose `Display` is the one place its messages are written. The TS has
+odd codes (`missing-checksum`, `assert-calendar-date-refused-2`, bare `answer-too-long`) and catalog
+checks against its own data.
 
 ## Decision
 
@@ -19,7 +19,7 @@ that the port writes there or in the port's own list, and refuses one code in tw
 
 ## Rejected alternatives
 
-- New, consistent codes: breaks wallet-tools pages and RUST-14 without the owner's decision.
+- New, consistent codes: breaks wallet-tools pages and RUST-14.
 - One crate-wide error enum: a host could not take a module alone (RUST-04).
 - Messages built in the front ends: two sources (CORE-10).
 
@@ -30,8 +30,8 @@ that the port writes there or in the port's own list, and refuses one code in tw
   them: `core.secret-value.text` for a secret that is not text, and `core.secret-value.wiped` for
   the session key used after its `wipe()`. It adds one of its own, `wasm.recovery.no-wallet`, for a
   search by the wallet on a `Recovery` that holds none, where TS's signature needs a wallet.
-- Renaming a code, or fixing an odd message, is an owner decision applied in one place, the
-  module's `code()` or `Display`. On 2026-10-27 the owner took such fixes, made in the TS first
+- Renaming a code, or fixing an odd message, is decided once and applied in one place, the
+  module's `code()` or `Display`. Such fixes were decided on 2026-10-27, made in the TS first
   (`mapping.json`, defects "Decided"): `missing-checksum` gets its namespace (CORE-23), the two
   calendar codes say year and month, three messages are reworded, and the decided fixes add refusals (a new code where the fix names
   one).

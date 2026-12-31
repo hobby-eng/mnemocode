@@ -37,4 +37,4 @@ Reports keep the paths of the day they were written: an `AUD-NNN-<date>.md` repo
 | [AUD-026](0.3.0.md#aud-026) | [0.3.0](0.3.0.md) | 2026-12-09 | `d5300c8` | FAIL | 1 new medium, 2 new low. AUD-026-FUN001 and AUD-020-BLD001 block release. |
 | [AUD-027](0.3.0.md#aud-027) | [0.3.0](0.3.0.md) | 2026-12-09 | `23fa530` | FAIL | 2 verified, 2 fixed. AUD-020-BLD001 remains release-blocking. |
 
-A report's own verdict describes the snapshot it reviewed; each record's register gives every finding's last disposition. 0.2.0 was released from `02c903c`; 0.3.0 is not released.
+A report's own verdict describes the snapshot it reviewed; each record's register gives every finding's last disposition. 0.2.0 was released from `02c903c`; 0.3.0 from `adab897`.

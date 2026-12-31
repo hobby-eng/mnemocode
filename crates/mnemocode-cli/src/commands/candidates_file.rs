@@ -246,7 +246,7 @@ impl CandidatesFile {
             return Ok(None);
         };
         // A file that the outputs reserved before the secret was checked then and is this command's
-        // own (main.rs), where the isolation may no longer let its folder be looked at for
+        // own (lib.rs), where the isolation may no longer let its folder be looked at for
         // writing; any other must be new.
         if !os::is_reserved(&resolved(path)) {
             check_new_file(path, false)?;

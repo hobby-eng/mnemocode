@@ -4,7 +4,7 @@ The workspace `AGENTS.md` and its coding guide apply. This repository adds:
 
 - The design comes first: `docs/design/architect/` (architecture, gates, plan, ADRs) and
   `module-map.json`. A change that departs from them changes them in the same commit.
-- Every tool, gate and check is Rust (TOOL-01; owner, 2026-10-27: no Node in this repository),
+- Every tool, gate and check is Rust (TOOL-01: no Node in this repository),
   a task of the `xtask` crate. The fast gates of CORE-43: `cargo xtask check` (rustfmt, dprint,
   clippy for every crate and for the binding's wasm32 build with each module alone, doc, tests,
   code-rules, copies, Markdown lists, notices, action pins, every page's WebAssembly file built and
