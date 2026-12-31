@@ -436,13 +436,13 @@ pub(crate) fn answered_text(
 
 /// Reads the backup that the files at a path hold, such as the codes of cards or a pattern's
 /// legend line; none where they hold none. The commands give it, so that input needs none of them.
-pub(crate) type FilesReader = fn(&Path) -> Result<Option<SecretText>, InputError>;
+pub(crate) type FilesReader<'h> = &'h dyn Fn(&Path) -> Result<Option<SecretText>, InputError>;
 
 /// The backup of the files that `answer` names as a path, read by `files` where a question takes
 /// them; none for any other answer.
 fn files_answer(
     answer: &str,
-    files: Option<FilesReader>,
+    files: Option<FilesReader<'_>>,
 ) -> Result<Option<SecretText>, InputError> {
     let Some(read) = files else {
         return Ok(None);
@@ -576,7 +576,7 @@ pub(crate) struct Ask<'h> {
     /// Accept a local text file path too; this name, never the path, appears in file refusals.
     pub(crate) text_file: Option<&'static str>,
     /// Take the backup that the files at such a path hold, read by this.
-    pub(crate) files: Option<FilesReader>,
+    pub(crate) files: Option<FilesReader<'h>>,
     /// Pass the path of a local folder on as it is typed, for the caller to read.
     pub(crate) folders: bool,
     /// A line above the prompt that says what the answer may be.

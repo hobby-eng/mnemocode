@@ -116,7 +116,9 @@ fn share_ask<'h>(prompt: &str, what: &str, hints: &'h dyn crate::terminal::Hints
     Ask {
         text_file: Some(SHARE_FILE),
         // A pattern of a share gives its legend line, which holds the share.
-        files: Some(super::card_files::answered_files),
+        files: Some(&|path| {
+            super::card_files::answered_files(path, super::card_files::Wanted::Any)
+        }),
         hints: Some(hints),
         pasted_line_break: Some(SHARE_SEPARATOR_BYTE),
         ..secret_ask(prompt, what, SHARE_SET_LIMIT)
@@ -135,21 +137,17 @@ enum SharesAnswer {
 fn shares_or_folder(
     input: &ShareInput,
     answer: &str,
-    told: (bool, Option<bool>),
+    adding: bool,
 ) -> Result<SharesAnswer, String> {
     match crate::input::folder_answer(answer) {
         Some(folder) => Ok(SharesAnswer::Folder(folder)),
-        None => shares_in(input, answer, told).map(SharesAnswer::Texts),
+        None => shares_in(input, answer, adding).map(SharesAnswer::Texts),
     }
 }
 
 /// The shares of `answer`, each legend line of a pattern taken for the share it holds, checked as
 /// [`ShareInput::shares_of_answer`] checks them: alone, or `adding` them to those typed.
-fn shares_in(
-    input: &ShareInput,
-    answer: &str,
-    (adding, _): (bool, Option<bool>),
-) -> Result<Vec<String>, String> {
+fn shares_in(input: &ShareInput, answer: &str, adding: bool) -> Result<Vec<String>, String> {
     let legends = super::stitch::shares_of_legends(answer).map_err(|stop| stop.message())?;
     let answer = legends.as_ref().map_or(answer, SecretText::as_str);
     input
@@ -167,26 +165,22 @@ pub(crate) struct TypedShares {
     pub(crate) input: ShareInput,
     /// Whether the last share came from a QR code image, so that the next is offered from one too.
     from_qr: bool,
-    /// Whether the restore takes the phrase as masked, which a pattern's legend must agree with;
-    /// none where the shares are only written again.
-    masked: Option<bool>,
 }
 
 impl TypedShares {
-    /// No shares yet, of a phrase `masked` or not where a restore says so.
-    fn new(masked: Option<bool>) -> Self {
+    /// No shares yet.
+    fn new() -> Self {
         Self {
             input: ShareInput::new(DECODE_ENTRY),
             from_qr: false,
-            masked,
         }
     }
 
     /// The shares after `first`, one given where another question asked (Decode): it is checked as
     /// a typed share is, shown when it came from a QR code image, and the others are asked for when
     /// the restore finds it too few.
-    pub(crate) fn starting_with(first: &FirstShare, masked: Option<bool>) -> Result<Self, Stop> {
-        let mut shares = Self::new(masked);
+    pub(crate) fn starting_with(first: &FirstShare) -> Result<Self, Stop> {
+        let mut shares = Self::new();
         let legends = super::stitch::shares_of_legends(first.text.as_str())?;
         let first_text = legends.as_ref().unwrap_or(&first.text);
         let parts = shares.input.shares_of_answer(first_text.as_str(), false)?;
@@ -200,13 +194,15 @@ impl TypedShares {
     }
 
     /// The shares of the options, the files and the QR images.
-    fn given(parsed: &Parsed, masked: Option<bool>) -> Result<Self, Stop> {
+    fn given(parsed: &Parsed) -> Result<Self, Stop> {
         let files = values(parsed, "share-file");
         if files.iter().filter(|path| **path == "-").count() > 1 {
             return Err(ShareSourceError::StandardInputOnce.into());
         }
-        let mut shares = Self::new(masked);
+        let mut shares = Self::new();
         shares.input.add(&values(parsed, "share"))?;
+        // The files of a damaged share alone: the restore counts the whole ones of the others.
+        let mut damaged: Vec<Stop> = Vec::new();
         for path in files {
             // Cards give the shares their files keep; a pattern's PDF the legend line it keeps.
             let pattern = match path {
@@ -218,9 +214,16 @@ impl TypedShares {
                         crate::terminal::can_redraw(crate::terminal::Channel::Error),
                         true,
                     ),
-                )? {
-                    Some(codes) => Some(codes),
-                    None => crate::input::pattern_legend(Path::new(path))?,
+                ) {
+                    Ok(Some(codes)) => Some(codes),
+                    Ok(None) => crate::input::pattern_legend(Path::new(path))?,
+                    Err(Stop::Refused(refusal))
+                        if refusal.code() == super::card_files::NO_WHOLE_SHARE =>
+                    {
+                        damaged.push(Stop::Refused(refusal));
+                        continue;
+                    }
+                    Err(stop) => return Err(stop),
                 },
             };
             let text = match pattern {
@@ -241,19 +244,24 @@ impl TypedShares {
                 .add(&[legend.as_ref().unwrap_or(&text).as_str()])?;
         }
         if shares.input.list().is_empty() {
-            return Err(ShareSourceError::NoShare.into());
+            return Err(damaged
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| ShareSourceError::NoShare.into()));
+        }
+        for left_out in damaged {
+            crate::terminal::lasting_warning(&left_out.message());
         }
         Ok(shares)
     }
 
-    /// Asks on the private screen or reads the options; a restore says whether it takes the phrase
-    /// as `masked`.
-    pub(crate) fn read(parsed: &Parsed, masked: Option<bool>) -> Result<Self, Stop> {
+    /// Asks on the private screen or reads the options.
+    pub(crate) fn read(parsed: &Parsed) -> Result<Self, Stop> {
         if !is_on(parsed, "ask-secrets") {
-            return Self::given(parsed, masked);
+            return Self::given(parsed);
         }
         assert_asked_not_given(parsed, &SHARE_SOURCE_OPTIONS)?;
-        let mut shares = Self::new(masked);
+        let mut shares = Self::new();
         shares.ask_all()?;
         Ok(shares)
     }
@@ -318,11 +326,8 @@ impl TypedShares {
     /// looked in for patterns of shares, which the person confirms, or the question comes again.
     fn shares_or_patterns(&self, ask: &Ask<'_>, adding: bool) -> Result<Vec<String>, Stop> {
         let input = &self.input;
-        let masked = self.masked;
         loop {
-            let answer = secret_until(ask, |answer: &str| {
-                shares_or_folder(input, answer, (adding, masked))
-            })?;
+            let answer = secret_until(ask, |answer: &str| shares_or_folder(input, answer, adding))?;
             match answer {
                 SharesAnswer::Texts(texts) => return Ok(texts),
                 SharesAnswer::Folder(folder) => {
@@ -333,8 +338,7 @@ impl TypedShares {
                         (true, true),
                     );
                     match cards {
-                        Ok(Some(codes)) => match shares_in(input, codes.as_str(), (adding, masked))
-                        {
+                        Ok(Some(codes)) => match shares_in(input, codes.as_str(), adding) {
                             Ok(texts) => return Ok(texts),
                             Err(problem) => {
                                 crate::terminal::notice(
@@ -379,7 +383,7 @@ impl TypedShares {
                 |answer: &str| -> Result<Vec<String>, String> {
                     let text =
                         read_qr_path(&dropped_path(answer), true).map_err(|stop| stop.message())?;
-                    shares_in(input, text.as_str(), (true, self.masked))
+                    shares_in(input, text.as_str(), true)
                 },
             )?;
             if let Some(texts) = texts {
@@ -444,9 +448,9 @@ impl TypedShares {
                 pasted_line_break: None,
                 ..share_ask(&prompt, &what, &hints)
             };
-            let (input, masked) = (&self.input, self.masked);
+            let input = &self.input;
             let text = secret_until(&ask, |answer: &str| -> Result<String, String> {
-                let mut parts = shares_in(input, answer, (false, masked))?;
+                let mut parts = shares_in(input, answer, false)?;
                 if parts.len() != 1 {
                     return Err(
                         "Give one share here, or a text file containing just that share."

@@ -90,6 +90,7 @@ pub fn read_backup_file(bytes: &[u8]) -> Result<BackupFile, JsValue> {
         return Err(refused(&FileRefusal::TooLarge));
     }
     after_secret(|| match read_file(bytes) {
+        (Some(_), Held::Several(_)) => Err(refused(&mnemocode::qr::QrError::Several)),
         (Some(kind), held) => {
             // Told here, under the scrub, since it reads the codes (AUD-017-SEC005).
             let codes = match &held {
@@ -119,8 +120,9 @@ impl BackupFile {
                 .into_iter()
                 .next()
                 .and_then(|found| found.parts.into_iter().next())
-                .and_then(Result::ok),
-            Held::Nothing => None,
+                .and_then(|part| part.codes.ok()),
+            // A picture of several codes was refused as the file was read.
+            Held::Several(_) | Held::Nothing => None,
         }
     }
 }

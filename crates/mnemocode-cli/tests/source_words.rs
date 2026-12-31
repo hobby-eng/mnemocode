@@ -246,3 +246,46 @@ fn bare_codes_named_where_codes_are_typed_are_held_to_the_words_given_with_repai
     session.wait_for("Original fingerprint 73c5da0a");
     ended(session);
 }
+
+/// The legend of a pattern in the file that the options name is held to --words, as without
+/// --ask-secrets: the 24-word example is refused for 12 words (AUD-028-FUN006).
+#[test]
+fn a_legend_file_is_held_to_the_words_given() {
+    let dir = common::folder("source-words-legend");
+    let legend = dir.join("legend.txt");
+    std::fs::write(&legend, mnemocode_embroidery::legend::EXAMPLE).expect("a legend");
+    let legend = legend.to_str().expect("a path");
+    let args = [
+        "decode",
+        "--ask-secrets",
+        "--words",
+        "12",
+        "--input-file",
+        legend,
+        "--mode",
+        "direct",
+    ];
+    let mut session = Session::start(PROGRAM, &args);
+    session.wait_for("24 words, not the 12");
+    session.press("\x03");
+    let (status, written) = session.end();
+    assert_eq!(status, 130, "{written}");
+}
+
+/// --find holds for a folder named on the private screen as for one the options name: QR codes are
+/// not read where printed cards are asked for (AUD-028-UI017).
+#[test]
+fn find_holds_for_a_folder_named_where_codes_are_typed() {
+    let qr = repaired_qr("source-words-find", str::to_owned);
+    let folder = qr.parent().expect("its folder");
+    let args = [
+        "decode",
+        "--ask-secrets",
+        "--mode",
+        "direct",
+        "--find",
+        "cards",
+    ];
+    let session = qr_named(&args, folder);
+    refused(session, "These files hold no printed card");
+}

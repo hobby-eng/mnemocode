@@ -351,22 +351,35 @@ pub struct Found {
     pub files: Vec<usize>,
     /// The set identifier of its shares, as their references print it; none for a backup.
     pub set: Option<String>,
-    /// The backup's codes, or each share's, as a person types them: in the order of their
-    /// numbers, separated by spaces, a colour as #RRGGBB; or why they are not complete.
-    pub parts: Vec<Result<SecretText, PrintedError>>,
+    /// The backup, or each share.
+    pub parts: Vec<Part>,
+}
+
+/// A backup, or a share of a set, as its cards hold it.
+pub struct Part {
+    /// The reference its cards print; none for a backup.
+    pub share: Option<String>,
+    /// Its codes as a person types them: in the order of their numbers, separated by spaces, a
+    /// colour as #RRGGBB; or why they are not complete.
+    pub codes: Result<SecretText, PrintedError>,
 }
 
 /// What the files read into `files`, a list of each file's pages, hold: each backup once, by its
 /// document ID, and each set of shares once, by its identifier, in the order first found.
 #[must_use]
 pub fn found_in(files: &[Vec<Page>]) -> Vec<Found> {
-    // Each part's codes by their number, and what is wrong.
-    type Part<'a> = (BTreeMap<usize, &'a str>, Option<PrintedError>);
+    // Each part's reference, its codes by their number, and what is wrong.
+    #[derive(Default)]
+    struct Codes<'a> {
+        share: Option<&'a str>,
+        numbered: BTreeMap<usize, &'a str>,
+        trouble: Option<PrintedError>,
+    }
     // Each backup or set, with its parts by their document or share reference.
     struct Gathered<'a> {
         set: Option<String>,
         files: Vec<usize>,
-        parts: BTreeMap<String, Part<'a>>,
+        parts: BTreeMap<String, Codes<'a>>,
     }
     let mut gathered: Vec<Gathered<'_>> = Vec::new();
     // Where each backup or set lies in `gathered`, by its key.
@@ -397,11 +410,12 @@ pub fn found_in(files: &[Vec<Page>]) -> Vec<Found> {
             if found.files.last() != Some(&file) {
                 found.files.push(file);
             }
-            let (numbered, trouble) = found.parts.entry(part).or_default();
+            let part = found.parts.entry(part).or_default();
+            part.share = page.share.as_deref();
             for (number, code) in &page.codes {
-                match numbered.entry(*number) {
+                match part.numbered.entry(*number) {
                     Entry::Occupied(known) if *known.get() != code.as_str() => {
-                        trouble.get_or_insert(PrintedError::Different(*number));
+                        part.trouble.get_or_insert(PrintedError::Different(*number));
                     }
                     Entry::Occupied(_) => {}
                     Entry::Vacant(slot) => {
@@ -419,9 +433,12 @@ pub fn found_in(files: &[Vec<Page>]) -> Vec<Found> {
             parts: found
                 .parts
                 .into_values()
-                .map(|(numbered, trouble)| match trouble {
-                    Some(trouble) => Err(trouble),
-                    None => in_order(&numbered),
+                .map(|part| Part {
+                    share: part.share.map(str::to_owned),
+                    codes: match part.trouble {
+                        Some(trouble) => Err(trouble),
+                        None => in_order(&part.numbered),
+                    },
                 })
                 .collect(),
         })

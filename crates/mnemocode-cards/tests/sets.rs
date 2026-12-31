@@ -826,7 +826,8 @@ fn one_export_shares_its_document_id_and_another_has_its_own() {
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].files, [0, 1]);
         assert_eq!(found[1].files, [2]);
-        assert!(found.iter().all(|one| one.parts.iter().all(Result::is_ok)));
+        let mut parts = found.iter().flat_map(|one| &one.parts);
+        assert!(parts.all(|part| part.codes.is_ok() && part.share.is_none()));
     }
 }
 

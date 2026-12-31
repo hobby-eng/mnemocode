@@ -6,6 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use mnemocode::backup::Backup;
+use mnemocode::backup::re_encoding::ReEncodingError;
 use mnemocode::candidates::format::LIST_KEEP;
 use mnemocode::dates::Date;
 use mnemocode::dates::answer::DatesAnswer;
@@ -33,14 +34,14 @@ use super::date_search::{
     wallet_explanation, with_date_progress,
 };
 use super::decode::{LastWordAnswer, ask_original_last_word};
-use super::given::{DATES_OPTION, dates, transform_mode};
+use super::given::{DATES_OPTION, check_date_input, dates, given_mode, transform_mode};
 use super::restored_output::show_restored_phrases;
 use super::searching::ask_to_search;
 use super::share_repair::{
     FirstShare, TypedShares, ask_share_fix, assess_shares, mend_shares, search_limit,
     search_share_repair,
 };
-use super::wallet_options::{GivenWallet, given_wallet};
+use super::wallet_options::{GivenWallet, check_given_wallet, given_wallet, wallet_evidence_given};
 use super::wallet_question::{WalletAnswer, ask_wallet_evidence, change_wallet_answer};
 use crate::args::{
     Given, Parsed, REPEATABLE_OPTIONS, assert_asked_not_given, assert_single_values, is_on, value,
@@ -138,6 +139,8 @@ pub(crate) struct Recovery {
     pub(crate) interactive: bool,
     /// Changed on the private screen when the person says that Seedshift was, or was not, used.
     pub(crate) mode: Mode,
+    /// Whether neither an option nor an answer named the mode: shares do not say it.
+    pub(crate) unnamed_mode: bool,
     /// How far a search goes without a question.
     pub(crate) limits: SearchLimits,
     /// The wallet, given or asked on the private screen, and the owner of the BIP39 passphrase.
@@ -162,6 +165,7 @@ impl std::fmt::Debug for Recovery {
 pub(crate) struct RecoverySettings {
     pub(crate) interactive: bool,
     pub(crate) mode: Mode,
+    pub(crate) unnamed_mode: bool,
     pub(crate) limits: SearchLimits,
     pub(crate) wallet: GivenWallet,
     pub(crate) dates: Option<Rc<DatesAnswer>>,
@@ -182,6 +186,7 @@ impl RecoverySettings {
         Recovery {
             interactive: self.interactive,
             mode: self.mode,
+            unnamed_mode: self.unnamed_mode,
             limits: self.limits,
             wallet: self.wallet,
             listing,
@@ -197,6 +202,24 @@ fn share_mode(parsed: &Parsed) -> Result<Mode, Stop> {
     Ok(transform_mode(parsed, None)?)
 }
 
+/// The options of a restore that hold a secret, asked on the private screen with --ask-secrets.
+const SECRET_OPTIONS: [&str; 3] = [DATES_OPTION, "dates-file", "last-word-file"];
+
+/// The checks of [`recovery_settings`] for a command that makes its outputs before it reads a
+/// secret: the secret files named are only looked at. The mode, and whether a wallet is given.
+pub(crate) fn check_recovery_settings(parsed: &Parsed) -> Result<(Mode, bool), Stop> {
+    let mode = share_mode(parsed)?;
+    assert_asked_not_given(parsed, &SECRET_OPTIONS)?;
+    if value(parsed, "last-word-file").is_some() && !mode.gives_several() {
+        return Err(ReEncodingError::LastWordNotTaken.into());
+    }
+    check_date_input(parsed, mode, DateWords::Recovery)?;
+    check_given_wallet(parsed)?;
+    search_limit(parsed)?;
+    max_candidates_of(parsed)?;
+    Ok((mode, wallet_evidence_given(parsed)))
+}
+
 /// Reads and checks the options that a restore uses, before any question: the mode, the dates, the
 /// wallet and where it is looked for, the BIP39 passphrase and --max-tries.
 pub(crate) fn recovery_settings(parsed: &Parsed) -> Result<RecoverySettings, Stop> {
@@ -204,9 +227,12 @@ pub(crate) fn recovery_settings(parsed: &Parsed) -> Result<RecoverySettings, Sto
     let interactive = is_on(parsed, "ask-secrets");
     // Dates are secret: with --ask-secrets they are asked on the private screen, as every command
     // that takes them does, and never also taken from the command line.
-    assert_asked_not_given(parsed, &[DATES_OPTION, "dates-file", "last-word-file"])?;
+    assert_asked_not_given(parsed, &SECRET_OPTIONS)?;
     let given = dates(parsed)?;
     let last_word = super::given::last_word_option(parsed)?;
+    if last_word.is_some() && !mode.gives_several() {
+        return Err(ReEncodingError::LastWordNotTaken.into());
+    }
     mode.check_date_count(given.len(), interactive, DateWords::Recovery)?;
     let wallet = given_wallet(parsed)?;
     let limits = SearchLimits {
@@ -217,6 +243,7 @@ pub(crate) fn recovery_settings(parsed: &Parsed) -> Result<RecoverySettings, Sto
     Ok(RecoverySettings {
         interactive,
         mode,
+        unnamed_mode: given_mode(parsed)?.is_none(),
         limits,
         wallet,
         dates,
@@ -662,6 +689,7 @@ fn other_mode(r: &mut Recovery) -> Result<Step, Stop> {
         Chosen::Cancelled => return Err(Stop::Cancelled),
     };
     r.mode = mode;
+    r.unnamed_mode = false;
     r.last_word = None;
     if !mode.masked() {
         r.dates = None;
@@ -769,35 +797,48 @@ pub(crate) fn restore_from_share(
     share: FirstShare,
     purpose: Option<RestoredUse<'_>>,
 ) -> Result<Restored, Stop> {
-    let named = value(handed, "mode").and_then(|name| Mode::named(name).ok());
-    let mode = match named {
-        Some(mode) => mode,
-        None => {
-            let asked = ListQuestion {
-                question: SHARE_SEEDSHIFT_QUESTION,
-                label: "Seedshift",
-                quit: "goes back",
-                explanation: None,
-            };
-            match choose(&asked, None, &share_seedshift_choices())? {
-                Chosen::One(mode) => mode,
-                Chosen::Back => return Ok(Restored::Back),
-                Chosen::Cancelled => return Err(Stop::Cancelled),
-            }
-        }
-    };
     let mut options = handed.clone();
     options.insert("ask-secrets".to_owned(), Given::On);
-    options.remove("mode");
-    if mode.masked() {
-        options.insert("mode".to_owned(), Given::One(mode.id().to_owned()));
+    if !name_mode(&mut options, "goes back")? {
+        return Ok(Restored::Back);
     }
     use_restored_shares(&options, Some(&share), purpose)
 }
 
-/// Runs the command.
+/// Asks whether the phrase was masked before it was split, and how, where `options` name no mode:
+/// shares do not say it, and a masked phrase would be shown as the wallet's. False where the person
+/// goes back, which `quit` says.
+fn name_mode(options: &mut Parsed, quit: &'static str) -> Result<bool, Stop> {
+    if given_mode(options)?.is_some() {
+        return Ok(true);
+    }
+    let asked = ListQuestion {
+        question: SHARE_SEEDSHIFT_QUESTION,
+        label: "Seedshift",
+        quit,
+        explanation: None,
+    };
+    match choose(&asked, None, &share_seedshift_choices())? {
+        Chosen::One(mode) => {
+            options.insert("mode".to_owned(), Given::One(mode.id().to_owned()));
+            Ok(true)
+        }
+        Chosen::Back => Ok(false),
+        Chosen::Cancelled => Err(Stop::Cancelled),
+    }
+}
+
+/// Runs the command; the private screen asks for a mode that no option names, once the options are
+/// checked.
 pub(crate) fn run(parsed: &Parsed) -> Result<(), Stop> {
-    use_restored_shares(parsed, None, None).map(|_| ())
+    let mut options = parsed.clone();
+    if is_on(parsed, "ask-secrets") {
+        check_recovery_settings(parsed)?;
+        if !name_mode(&mut options, "cancels")? {
+            return Err(Stop::Cancelled);
+        }
+    }
+    use_restored_shares(&options, None, None).map(|_| ())
 }
 
 /// After too few shares: more are asked for, or the problem ends the command.
@@ -820,8 +861,8 @@ fn use_restored_shares(
         CandidatesFile::check_listable(settings.wallet.passphrase())?;
     }
     let shares = match first {
-        Some(first) => TypedShares::starting_with(first, Some(settings.mode.masked()))?,
-        None => TypedShares::read(parsed, Some(settings.mode.masked()))?,
+        Some(first) => TypedShares::starting_with(first)?,
+        None => TypedShares::read(parsed)?,
     };
     let mut r = settings.with_shares(shares, target.is_some());
     if let Some(target) = &mut target {

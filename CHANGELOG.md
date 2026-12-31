@@ -24,11 +24,15 @@
 - The sheet for heirs leads a backup with repair words past the answer that cuts them off, and says of an unmasked phrase that its repair words are never typed into a wallet. Make the sheet again if you saved one with repair words.
 - The sheet for heirs of a cross-stitch pattern names the answer to the question about Seedshift. The legend does not say which was used, and another answer gives another phrase with a valid checksum. Make the sheet again if you saved one for a pattern.
 - Files of shares kept in different folders are restored together: a folder or an image that holds too few shares of a set is read and counted with the others given. A damaged share in a folder is named and left out.
+- `sskr-combine --ask-secrets` without `--mode` asks whether Seedshift was used, since shares do not tell. Before, the masked phrase was shown as the wallet's. Without questions, the result says that no mode was given.
+- A damaged share, or a share of which only one card was named, no longer stops a restore that has enough whole shares; it is named and left out.
 - Where marked Original Seedshift codes stand for two phrases, a search by the wallet shows the one the wallet matched. Before, both were offered.
 - Decode compares the phrase of complete codes with the wallet given on the command line; it ignored the wallet.
 - An unreadable or mistyped code is named by its place. The refusal used to speak of unknown English words.
 - Codes of a 24-word phrase with its repair words are told to need `--repair` or `--words`; they were refused by their count.
 - What the repair words replaced and filled is still shown once the result is cleared from the private screen.
+- Files of a folder that hold nothing MnemoCode reads are counted in a note.
+- Every QR code of a picture of shares is read. A picture of several different codes is refused where one backup is read; before, one of them was taken.
 - Codes of fewer words than `--words` says are refused; they were read as a shorter phrase.
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
 - `--list-candidates` for Original Seedshift codes counts the phrases, not the sets of codes: a list of a few phrases was refused as one of hundreds. Marks that leave no phrase are said to leave none.

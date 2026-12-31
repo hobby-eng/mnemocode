@@ -348,10 +348,13 @@ impl BackupSource<'_> {
             keep_context(lines, Lifetime::Question);
         }
         let hints = LineWordHints::new(codes_list, |line| line);
+        // --find holds for a folder named here as for one the options name.
+        let wanted = super::card_files::Wanted::of_option(self.parsed)?;
+        let files = |path: &std::path::Path| super::card_files::answered_files(path, wanted);
         let ask = Ask {
             hints: Some(&hints),
             text_file: Some(ENCODED_INPUT_FILE),
-            files: Some(super::card_files::answered_files),
+            files: Some(&files),
             pasted_line_break: Some(if self.shares {
                 SHARE_SEPARATOR_BYTE
             } else {
@@ -475,6 +478,10 @@ pub(crate) fn ask_encoded_backup(question: BackupQuestion<'_>) -> Result<ReadBac
         // A legend's phrase has no repair words, nor have printed cards, whose last codes are
         // decoys (AUD-017-UI002).
         let repairable = typed.is_none() && !cards;
+        // Those said for a file that the options name are its own (AUD-028-FUN006).
+        let said = words
+            .said
+            .filter(|_| typed.is_some() && source.kind != SourceKind::Typed);
         // Nor has a legend decoys: the words said for printed cards do not cut its phrase.
         let words = if typed.is_some() {
             AnswerWords {
@@ -488,6 +495,13 @@ pub(crate) fn ask_encoded_backup(question: BackupQuestion<'_>) -> Result<ReadBac
             // The legend goes to the restore as typed, which checks what it says of Seedshift.
             Ok(ReadBackup::Share(_, from_qr)) if let Some(typed) = typed => {
                 return Ok(ReadBackup::Share(typed, from_qr));
+            }
+            Ok(ReadBackup::Codes(backup, _))
+                if let Some(given) = said.filter(|&said| said != backup.words()) =>
+            {
+                question_ended();
+                let held = backup.words();
+                problem = Some(BackupError::WordsDiffer { given, held }.to_string());
             }
             Ok(read) => return Ok(read),
             Err(Again(reason)) => {

@@ -5,6 +5,7 @@
 
 use std::fmt;
 
+use mnemocode::modes::Mode;
 use mnemocode::modes::phrase_words::{
     MASKED, ORIGINAL_FINGERPRINT, REPAIRED_MASKED, REPAIRED_UNKNOWN,
 };
@@ -30,7 +31,8 @@ use super::share_output::{
 };
 use super::share_repair::{TypedShares, add_more_shares, mend_shares, report_repairs};
 use super::sskr_combine::{
-    AfterFew, Recovery, RestoreRules, Restoring, recovery_settings, restore_phrases,
+    AfterFew, Recovery, RestoreRules, Restoring, check_recovery_settings, recovery_settings,
+    restore_phrases,
 };
 use crate::args::{Parsed, REPEATABLE_OPTIONS, assert_single_values, value};
 use crate::gate::Stop;
@@ -457,7 +459,17 @@ fn restored_places(restored: &Restoring) -> &[usize] {
 
 /// The checks of the command's own options, which read no secret, before its outputs are made.
 pub(crate) fn check(parsed: &Parsed) -> Result<(), Stop> {
-    checked_options(parsed).map(drop)
+    checked_options(parsed)?;
+    let (mode, wallet) = check_recovery_settings(parsed)?;
+    check_repairable(mode, wallet)
+}
+
+/// Refuses a mode and a wallet, given or not, by which a repair could not tell the right shares.
+fn check_repairable(mode: Mode, wallet: bool) -> Result<(), Stop> {
+    match repair_refusal(mode, wallet) {
+        Some(refusal) => Err(ExportError::Refused(refusal.to_owned()).into()),
+        None => Ok(()),
+    }
 }
 
 /// The form given and the cards, every option of the export checked before a share is read.
@@ -486,11 +498,8 @@ fn checked_options(parsed: &Parsed) -> Result<(Option<ShareFormat>, Option<Share
 pub(crate) fn run(parsed: &Parsed) -> Result<(), Stop> {
     let (given, checked) = checked_options(parsed)?;
     let settings = recovery_settings(parsed)?;
-    // Refused before the shares are asked.
-    if let Some(refusal) = repair_refusal(settings.mode, settings.wallet.check.is_some()) {
-        return Err(ExportError::Refused(refusal.to_owned()).into());
-    }
-    let shares = TypedShares::read(parsed, None)?;
+    check_repairable(settings.mode, settings.wallet.check.is_some())?;
+    let shares = TypedShares::read(parsed)?;
     let mut r = settings.with_shares(shares, false);
     let mut output = ExportOutput {
         given,

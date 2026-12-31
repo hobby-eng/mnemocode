@@ -63,6 +63,7 @@ secret-protection-core.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+png.workspace = true
 serde_json.workspace = true
 portable-pty.workspace = true
 

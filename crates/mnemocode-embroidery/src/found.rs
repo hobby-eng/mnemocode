@@ -15,6 +15,7 @@ use mnemocode::secret::SecretText;
 use mnemocode::sskr::forms::read_share;
 use mnemocode::sskr::share::{Share, ShareInfo};
 use mnemocode::text::displayable_os;
+use mnemocode_cards::export::share_reference;
 use mnemocode_cards::printed::{Found, MOST_FILE_CODES, Page, found_in, pages_bounded};
 
 use crate::{chart, legend, phrase};
@@ -58,6 +59,8 @@ pub enum Held {
     Cards(Vec<Page>),
     /// A share, and the text it was read from: a pattern's legend line or a QR code's codes.
     Share(Share, SecretText),
+    /// A picture of several QR codes: what each that MnemoCode reads holds.
+    Several(Vec<Self>),
     /// A whole backup: a pattern's legend line, or the record of a QR code.
     Whole(SecretText),
     /// Nothing MnemoCode reads.
@@ -121,13 +124,13 @@ fn looks_like_backup(line: &str) -> bool {
     placed || colored || (MissingCodes::marked(line) && !MissingCodes::forms(line).is_empty())
 }
 
-/// The text of a QR code image: its hidden record, or else what it shows.
-fn qr_text(bytes: &[u8]) -> Option<SecretText> {
-    match qr::hidden::read_png(bytes) {
-        Ok(record) => Some(record),
-        Err(QrError::NoHiddenRecord) => qr::read_png(bytes).ok(),
-        Err(_) => None,
+/// The texts of the QR codes of an image: their hidden records, or else what they show.
+fn qr_texts(bytes: &[u8]) -> Vec<SecretText> {
+    match qr::hidden::read_all_png(bytes) {
+        Err(QrError::NoHiddenRecord) => qr::read_all_png(bytes),
+        read => read,
     }
+    .unwrap_or_default()
 }
 
 /// What the file of `bytes` holds, and its kind: the pages of cards where it keeps them, else a
@@ -155,16 +158,26 @@ fn read_file_within(
         }
         Some(_) => {}
     }
-    let (kind, text, records) = if bytes.starts_with(STARTS[0]) {
-        (FileKind::Pattern, chart::legend_of_pdf(bytes), false)
+    let (kind, texts, records) = if bytes.starts_with(STARTS[0]) {
+        let legend = chart::legend_of_pdf(bytes);
+        (FileKind::Pattern, legend.into_iter().collect(), false)
     } else if bytes.starts_with(STARTS[1]) {
-        (FileKind::Qr, qr_text(bytes), true)
+        (FileKind::Qr, qr_texts(bytes), true)
     } else {
         return (None, Held::Nothing, false);
     };
-    match text.map(|text| held_in_text(&text, records, among_others)) {
-        Some(Held::Nothing) | None => (None, Held::Nothing, false),
-        Some(held) => (Some(kind), held, false),
+    let mut held: Vec<Held> = texts
+        .iter()
+        .map(|text| held_in_text(text, records, among_others))
+        .filter(|held| !matches!(held, Held::Nothing))
+        .collect();
+    match (held.pop(), held.is_empty()) {
+        (None, _) => (None, Held::Nothing, false),
+        (Some(only), true) => (Some(kind), only, false),
+        (Some(last), false) => {
+            held.push(last);
+            (Some(kind), Held::Several(held), false)
+        }
     }
 }
 
@@ -256,6 +269,9 @@ pub struct Item {
     /// What is wrong with files of it that are left out, such as a damaged share beyond the
     /// threshold; none where nothing is, or where the set cannot be read at all.
     pub warning: Option<String>,
+    /// The shares of its set that cannot be read and of which no whole copy was found, by the
+    /// reference their cards print.
+    pub damaged: Vec<String>,
     /// How many cards a backup's cards are, decoys included; none for anything else.
     pub cards: Option<usize>,
     /// The kind of its codes, as [`codes_of`] says it.
@@ -317,8 +333,9 @@ struct Set {
     found: Vec<(ShareInfo, Share, SecretText)>,
     /// Two different shares with one group and member number: (group, member), from 1.
     conflicts: Vec<(usize, usize)>,
-    /// Why parts of it could not be read, such as a share's card missing.
-    damage: Vec<String>,
+    /// Why parts of it could not be read, such as a share's card missing, each with the reference
+    /// that the share's cards print.
+    damage: Vec<(String, String)>,
     kinds: Vec<FileKind>,
 }
 
@@ -479,6 +496,7 @@ impl Collector {
                 members: Vec::new(),
                 groups: Vec::new(),
                 warning: None,
+                damaged: Vec::new(),
                 cards: None,
                 codes: Some(codes_of(&text)),
                 format: Some(format_of(&text)),
@@ -493,6 +511,11 @@ impl Collector {
                 set.files.push(file);
                 set.kinds.push(kind);
                 set.take(share, text);
+            }
+            (kind, Held::Several(all)) => {
+                for held in all {
+                    self.add_held(file.clone(), kind, held);
+                }
             }
             _ => self.other += 1,
         }
@@ -539,13 +562,15 @@ impl Collector {
             .iter()
             .map(|&file| self.card_files[file].clone())
             .collect();
-        let damage: Vec<String> = found
-            .parts
-            .iter()
-            .filter_map(|part| part.as_ref().err().map(ToString::to_string))
-            .collect();
-        let texts: Vec<SecretText> = found.parts.into_iter().filter_map(Result::ok).collect();
         let Some(id) = found.set else {
+            let mut texts = Vec::new();
+            let mut trouble = None;
+            for part in found.parts {
+                match part.codes {
+                    Ok(text) => texts.push(text),
+                    Err(error) => trouble = trouble.or_else(|| Some(error.to_string())),
+                }
+            }
             let cards = texts
                 .iter()
                 .map(|text| text.as_str().split(' ').count())
@@ -553,13 +578,14 @@ impl Collector {
             self.items.push(Item {
                 label: "Cards of a backup".to_owned(),
                 note: String::new(),
-                trouble: damage.into_iter().next(),
+                trouble,
                 short: false,
                 set: None,
                 needed: None,
                 members: Vec::new(),
                 groups: Vec::new(),
                 warning: None,
+                damaged: Vec::new(),
                 cards: Some(cards),
                 codes: texts.first().map(codes_of),
                 format: texts.first().map(format_of),
@@ -574,15 +600,17 @@ impl Collector {
         set.files.extend(files);
         set.kinds.push(FileKind::Cards);
         // A damaged share is reported, and keeps the set from being read only where the others
-        // are too few.
-        set.damage.extend(damage);
-        // Codes in order that make no share are damage too, as a gap in their numbers is.
-        for text in texts {
-            match read_share(text.as_str()) {
-                Ok(read) => set.take(read.share, text),
-                Err(_) => set
-                    .damage
-                    .push("the codes of a share do not read".to_owned()),
+        // are too few. Codes in order that make no share are damage too, as a gap in their numbers.
+        for part in found.parts {
+            let share = part.share.unwrap_or_default();
+            match part.codes {
+                Ok(text) => match read_share(text.as_str()) {
+                    Ok(read) => set.take(read.share, text),
+                    Err(_) => set
+                        .damage
+                        .push((share, "the codes of a share do not read".to_owned())),
+                },
+                Err(error) => set.damage.push((share, error.to_string())),
             }
         }
     }
@@ -659,7 +687,9 @@ fn set_item(set: Set, several: bool, root: &Path) -> Item {
         Some("shares that do not belong to one set".to_owned())
     } else if !set.enough() {
         Some(match set.damage.first() {
-            Some(damage) => format!("{what}; {damage}"),
+            // Where no share is whole, what is wrong with them says it all.
+            Some((_, damage)) if set.found.is_empty() => damage.clone(),
+            Some((_, damage)) => format!("{what}; {damage}"),
             None => what.clone(),
         })
     } else {
@@ -669,13 +699,29 @@ fn set_item(set: Set, several: bool, root: &Path) -> Item {
         trouble.is_some() && set.conflicts.is_empty() && !set.found.is_empty() && set.consistent();
     let read = trouble.is_none() || short;
     let warning = (read && !set.damage.is_empty()).then(|| {
+        let said: Vec<&str> = set
+            .damage
+            .iter()
+            .map(|(_, damage)| damage.as_str())
+            .collect();
         format!(
             "{} damaged{}: {}",
-            set.damage.len(),
+            said.len(),
             if short { "" } else { ", not needed" },
-            set.damage.join("; ")
+            said.join("; ")
         )
     });
+    let whole: Vec<String> = set
+        .found
+        .iter()
+        .map(|(_, share, _)| share_reference(share))
+        .collect();
+    let mut damaged = Vec::new();
+    for (share, _) in &set.damage {
+        if !whole.contains(share) && !damaged.contains(share) {
+            damaged.push(share.clone());
+        }
+    }
     let texts: Vec<SecretText> = set.found.iter().map(|(_, _, text)| text.clone()).collect();
     let mut formats: Vec<&str> = texts.iter().map(format_of).collect();
     formats.dedup();
@@ -718,6 +764,7 @@ fn set_item(set: Set, several: bool, root: &Path) -> Item {
             .map(|(info, _, _)| info.group_index + 1)
             .collect(),
         warning,
+        damaged,
         cards: None,
         codes: codes.first().copied(),
         format,

@@ -62,6 +62,9 @@ impl Wanted {
     }
 }
 
+/// The code of [`CardsError::NoWholeShare`], which a reader of several files passes over.
+pub(crate) const NO_WHOLE_SHARE: &str = "cli.card-files.no-whole-share";
+
 /// Why the files give nothing to read.
 #[derive(Debug)]
 pub(crate) enum CardsError {
@@ -69,6 +72,8 @@ pub(crate) enum CardsError {
     File(Box<InputError>),
     /// The one backup or set they hold is not complete, as said.
     Incomplete(String),
+    /// They hold shares, and none of them whole: the file or folder, and why.
+    NoWholeShare(String, String),
     /// They hold several complete backups or sets, listed.
     Several(String),
     /// They hold nothing of the kind asked for, named.
@@ -87,6 +92,9 @@ impl std::fmt::Display for CardsError {
         match self {
             Self::File(error) => error.fmt(f),
             Self::Incomplete(what) => write!(f, "The backup is not complete: {what}."),
+            Self::NoWholeShare(place, why) => {
+                write!(f, "{place} holds no share that can be read whole: {why}.")
+            }
             Self::Several(listed) => write!(
                 f,
                 "These files hold several backups: {listed}. Give the file of one, or a folder that holds only its files."
@@ -117,6 +125,7 @@ impl Refusal for CardsError {
         match self {
             Self::File(error) => error.code(),
             Self::Incomplete(_) => "cli.card-files.incomplete",
+            Self::NoWholeShare(..) => NO_WHOLE_SHARE,
             Self::Several(_) => "cli.card-files.several",
             Self::NoneOfKind(_) => "cli.card-files.none-of-kind",
             Self::PictureHoldsNothing => "cli.card-files.picture-holds-nothing",
@@ -259,12 +268,9 @@ fn noted(read: FileRead) {
 /// left out of it is told.
 fn taken(item: &Item, words: Option<usize>) -> SecretText {
     if let Some(damage) = &item.warning {
-        crate::terminal::keep_context(
-            crate::terminal::notice_lines(
-                &format!("{}: {damage}.", item.label),
-                crate::terminal::NoticeKind::Warning,
-            ),
-            crate::terminal::Lifetime::Question,
+        crate::terminal::lasting_note(
+            &format!("{}: {damage}.", item.label),
+            crate::terminal::NoticeKind::Warning,
         );
     }
     noted(FileRead {
@@ -383,11 +389,13 @@ impl From<InputError> for Ended {
 }
 
 /// The backup of the files at `path` that an answer names: the codes of cards, a QR code or a
-/// pattern found there, else a pattern's legend line; several complete backups are refused.
-pub(crate) fn answered_files(path: &Path) -> Result<Option<SecretText>, InputError> {
-    match card_codes_unasked(path, Wanted::Any)
-        .map_err(|error| InputError::Files(Box::new(error)))?
-    {
+/// pattern found there, of the kind `wanted`, else a pattern's legend line; several complete
+/// backups are refused.
+pub(crate) fn answered_files(
+    path: &Path,
+    wanted: Wanted,
+) -> Result<Option<SecretText>, InputError> {
+    match card_codes_unasked(path, wanted).map_err(|error| InputError::Files(Box::new(error)))? {
         Some(codes) => Ok(Some(codes)),
         // A pattern holds all its codes, as a QR code does.
         None => crate::input::pattern_legend(path).inspect(|line| {
@@ -438,6 +446,46 @@ pub(crate) fn card_codes(
     }
 }
 
+/// The set of the one share that the file at `path` holds, `only`, with the shares found beside it;
+/// none where they add nothing. Refused where the share named is damaged and they are too few
+/// without it.
+fn set_beside(path: &Path, only: &Item) -> Result<Option<Item>, Ended> {
+    let (Some(parent), Some(set), true) = (path.parent(), &only.set, only.trouble.is_some()) else {
+        return Ok(None);
+    };
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    let beside = match items_at(parent) {
+        Ok((beside, _)) => beside,
+        Err(InputError::Signal) => return Err(InputError::Signal.into()),
+        // A folder that cannot be searched, such as a large one, keeps the share named itself.
+        Err(error) => {
+            crate::terminal::keep_context(
+                crate::terminal::notice_lines(
+                    &format!("The other shares were not looked for beside this file. {error}"),
+                    crate::terminal::NoticeKind::Info,
+                ),
+                crate::terminal::Lifetime::Question,
+            );
+            return Ok(None);
+        }
+    };
+    let more = beside
+        .into_iter()
+        .find(|item| item.set.as_ref() == Some(set) && (is_read(item) || !only.short));
+    if let Some(more) = &more
+        && let Some(trouble) = &more.trouble
+        // One that its other cards beside make whole is taken.
+        && only.damaged.iter().any(|share| more.damaged.contains(share))
+    {
+        return Err(CardsError::Incomplete(trouble.clone()).into());
+    }
+    Ok(more)
+}
+
 /// [`card_codes`], its refusals kept apart from the person leaving the choice.
 fn read(
     path: &Path,
@@ -463,40 +511,10 @@ fn read(
         .into_iter()
         .filter(|item| fits(item) || (none_of_kind && wanted != Wanted::Shares))
         .collect();
-    // One file of a share: the other shares of its set are looked for beside it.
-    if let ([only], None, Some(parent)) = (items.as_slice(), local_folder(path), path.parent())
-        && only.trouble.is_some()
-        && let Some(set) = only.set.clone()
+    if let ([only], None) = (items.as_slice(), local_folder(path))
+        && let Some(more) = set_beside(path, only)?
     {
-        let parent = if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        };
-        let short = only.short;
-        match items_at(parent) {
-            Ok((beside, _)) => {
-                if let Some(more) = beside
-                    .into_iter()
-                    .find(|item| item.set.as_ref() == Some(&set) && (is_read(item) || !short))
-                {
-                    // The share named is damaged, and those beside it are too few without it.
-                    if let (false, Some(trouble)) = (short, &more.trouble) {
-                        return Err(Ended::Refused(CardsError::Incomplete(trouble.clone())));
-                    }
-                    items = vec![more];
-                }
-            }
-            Err(InputError::Signal) => return Err(InputError::Signal.into()),
-            // A folder that cannot be searched, such as a large one, keeps the share named itself.
-            Err(error) => crate::terminal::keep_context(
-                crate::terminal::notice_lines(
-                    &format!("The other shares were not looked for beside this file. {error}"),
-                    crate::terminal::NoticeKind::Info,
-                ),
-                crate::terminal::Lifetime::Question,
-            ),
-        }
+        items = vec![more];
     }
     let readable: Vec<&Item> = items.iter().filter(|item| is_read(item)).collect();
     match (items.len(), readable.as_slice()) {
@@ -520,27 +538,40 @@ fn read(
         // below offers several, and taken only when the person chooses it.
         (1, [only]) if !none_of_kind => {
             if asking {
-                // What was taken is said on the next screen, with the files that hold nothing.
-                let mut said = format!("Found {}: {}.", in_a_sentence(&only.label), only.note);
-                if let Some(other) = other_files(other) {
-                    said = format!("{said} {other}");
-                }
+                // What was taken is said on the next screen.
+                let said = format!("Found {}: {}.", in_a_sentence(&only.label), only.note);
                 crate::terminal::keep_context(
                     crate::terminal::notice_lines(&said, crate::terminal::NoticeKind::Info),
                     crate::terminal::Lifetime::Question,
                 );
-                let words = ask_words_of(only, words_given)?;
-                return Ok(Some(taken(only, words)));
             }
-            Ok(Some(taken(only, None)))
+            // A damaged file of the backup may be among those that hold nothing.
+            if let Some(other) = other_files(other) {
+                crate::terminal::lasting_note(&other, crate::terminal::NoticeKind::Info);
+            }
+            let words = if asking {
+                ask_words_of(only, words_given)?
+            } else {
+                None
+            };
+            Ok(Some(taken(only, words)))
         }
-        (_, []) => Err(Ended::Refused(CardsError::Incomplete(
-            items
+        (_, []) => {
+            let why = items
                 .iter()
                 .filter_map(|item| item.trouble.clone())
                 .collect::<Vec<_>>()
-                .join("; "),
-        ))),
+                .join("; ");
+            let none_whole = items
+                .iter()
+                .all(|item| item.is_shares() && item.shares().is_empty());
+            Err(Ended::Refused(if none_whole {
+                let place = crate::output::shown_path(&path.to_string_lossy());
+                CardsError::NoWholeShare(place, why)
+            } else {
+                CardsError::Incomplete(why)
+            }))
+        }
         _ if !asking => Err(Ended::Refused(CardsError::Several(
             items
                 .iter()

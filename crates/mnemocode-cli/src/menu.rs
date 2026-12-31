@@ -338,14 +338,9 @@ fn ask_shares_masked() -> Result<Option<Mode>, Stop> {
     )
 }
 
-/// The --mode of sskr-combine and sskr-export for shares of a phrase masked with `mode` before
-/// splitting, and none for shares of an unmasked phrase, as those commands read it.
-fn shares_mode_option(mode: Mode) -> Vec<String> {
-    if mode.masked() {
-        vec!["--mode".to_owned(), mode.id().to_owned()]
-    } else {
-        Vec::new()
-    }
+/// `mode` as the --mode of a command that takes it.
+fn mode_option(mode: Mode) -> Vec<String> {
+    vec!["--mode".to_owned(), mode.id().to_owned()]
 }
 
 /// Entry 5: the seed phrase rebuilt from typed Shamir shares.
@@ -355,7 +350,7 @@ fn restore_action() -> Result<Action, Stop> {
     };
     Ok(Action::run(joined(
         &["sskr-combine", "--ask-secrets"],
-        shares_mode_option(mode),
+        mode_option(mode),
     )))
 }
 
@@ -525,7 +520,9 @@ fn share_repair_action() -> Result<Action, Stop> {
     let Some(mode) = ask_shares_masked()? else {
         return Ok(Action::Back);
     };
-    let mut run = joined(&export, shares_mode_option(mode));
+    // Shares of an unmasked phrase are written without a mode, as sskr-export reads them.
+    let masked = mode.masked().then(|| mode_option(mode));
+    let mut run = joined(&export, masked.unwrap_or_default());
     run.extend(wallet);
     Ok(Action::run(run))
 }

@@ -608,6 +608,13 @@ pub(crate) fn lasting_warning(message: &str) {
     notice(message, NoticeKind::Warning);
 }
 
+/// A note shown beside the next question and, as [`lasting_warning`], in the summary: a result that
+/// comes with no question between would clear it unread.
+pub(crate) fn lasting_note(message: &str, kind: NoticeKind) {
+    private::add_summary(kind, message, None);
+    keep_context(notice_lines(message, kind), private::Lifetime::Question);
+}
+
 /// A checked fact after its mark (status_line), on standard error.
 pub(crate) fn status(label: &str, value: &str, good: bool) {
     error_line(&status_line(label, value, good));

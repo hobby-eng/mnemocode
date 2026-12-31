@@ -12,6 +12,7 @@ use mnemocode::wallet::evidence::MASTER_KEY_PATH;
 
 use super::encode::encoded_output_label;
 use super::found::{report_original_fingerprint, show_original_phrase};
+use super::given::unnamed_mode_note;
 use super::share_repair::report_repairs;
 use super::sskr_combine::{PhrasesAt, Recovery};
 use crate::gate::Stop;
@@ -28,6 +29,8 @@ struct RestoredPlace<'a> {
     places: &'a [usize],
     /// The wallet given, in the words of its option, which the phrase matched.
     evidence: Option<&'a str>,
+    /// Whether neither a mode nor a wallet says that the phrase is the wallet's.
+    unsure: bool,
     set: SetSaid,
 }
 
@@ -46,6 +49,11 @@ pub(crate) fn show_restored_phrases(restored: &PhrasesAt, r: &Recovery) -> Resul
     let phrases = &restored.found.phrases;
     // The result is a step of its own: the questions and the search are cleared away.
     let cleared = clear_private_screen();
+    // A phrase that the wallet given matches is the wallet's, whatever the mode.
+    let unsure = r.unnamed_mode && r.wallet.check.is_none();
+    if unsure {
+        notice(&unnamed_mode_note("shares", r.mode), NoticeKind::Info);
+    }
     if phrases.len() > 1 {
         notice(
             &format!(
@@ -89,6 +97,7 @@ pub(crate) fn show_restored_phrases(restored: &PhrasesAt, r: &Recovery) -> Resul
                 of: phrases.len(),
                 places: &restored.places,
                 evidence: r.wallet.label.as_deref(),
+                unsure,
                 set: said,
             },
         )?;
@@ -177,7 +186,13 @@ fn show_restored_parts(
     mode: Mode,
     place: &RestoredPlace<'_>,
 ) -> Result<(), Stop> {
-    let mut facts = vec![super::backup_questions::seedshift_fact(mode)];
+    let (label, used) = super::backup_questions::seedshift_fact(mode);
+    let used = if place.unsure {
+        format!("no mode given, read as {used}")
+    } else {
+        used
+    };
+    let mut facts = vec![(label, used)];
     if let Some(dates) = &phrase.unmasked.dates {
         facts.push(("Dates", dates.as_str().to_owned()));
     }
@@ -259,12 +274,14 @@ fn show_restored_plain(
         format!(" ({})", notes.join(", "))
     };
     let text = phrase.unmasked.phrase.text();
+    let label = if place.unsure {
+        "Seed phrase of these shares"
+    } else {
+        ORIGINAL_LABEL
+    };
     print(
         Channel::Output,
-        &[
-            format!("{ORIGINAL_LABEL}{noted}:"),
-            text.as_str().to_owned(),
-        ],
+        &[format!("{label}{noted}:"), text.as_str().to_owned()],
     );
     report_original_fingerprint(&phrase.unmasked.phrase)
 }

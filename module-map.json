@@ -266,7 +266,8 @@
       "devDependencies": [
         "serde_json",
         "portable-pty",
-        "landlock"
+        "landlock",
+        "png"
       ],
       "ioModules": [
         "src/os.rs",
@@ -625,6 +626,7 @@
     "core.bip32.depth-exceeded": "BIP32 public library admission: a child beyond the one-byte depth cannot be serialized truthfully.",
     "export.qr-image.capacity": "Hidden QR records (ADR 0012): the visible and hidden UTF-8 texts exceed level-M version-40 capacity.",
     "export.qr-image.no-hidden-record": "Hidden QR records (ADR 0012): no valid checked hidden envelope was found.",
+    "cli.card-files.no-whole-share": "Restore from files: a file or folder holds shares of which none is whole, as one damaged card; told apart so that the other files given are still read.",
     "cli.input.marked-codes": "Decode by options: codes marked with ? where every code is needed; says which command searches them.",
     "cli.input.repair-words-counted": "Decode by options: more codes than a phrase has, as many as one with its repair words, without --repair.",
     "core.backup-reading.codes-marked": "Codes that read but for those marked with ?, named by their places instead of a refusal of the whole text.",
