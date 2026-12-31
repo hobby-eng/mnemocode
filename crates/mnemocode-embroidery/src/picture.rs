@@ -388,6 +388,11 @@ fn jpeg_pixels(file: &[u8]) -> Result<Pixels, PictureError> {
         .decode_headers()
         .map_err(|_| PictureError::NotAPicture)?;
     let (width, height) = decoder.dimensions().ok_or(PictureError::NotAPicture)?;
+    // A height of 0 means that the image data names it later: the decoder would take memory for the
+    // highest picture allowed (AUD-029-SEC002).
+    if height == 0 {
+        return Err(PictureError::NotAPicture);
+    }
     if width.saturating_mul(height) > MAX_PIXELS {
         return Err(PictureError::TooManyPixels);
     }
@@ -484,6 +489,24 @@ mod tests {
         assert_eq!((grid.width(), grid.height()), (40, 20));
         assert!(grid.colors()[0].l < 0.01);
         assert!((grid.colors()[39].l - 100.0).abs() < 0.01);
+    }
+
+    /// AUD-029-SEC002: a JPEG of 80 by 40 pixels whose header leaves the height out, for the image
+    /// data to name, made the decoder take 14 GB.
+    #[test]
+    fn a_jpeg_without_a_height_is_refused_before_memory_is_taken() {
+        let mut file = Vec::new();
+        jpeg_encoder::Encoder::new(&mut file, 90)
+            .encode(&[128; 80 * 40], 80, 40, jpeg_encoder::ColorType::Luma)
+            .unwrap();
+        assert_eq!(upright_size(&file), Ok((80, 40)));
+        // The frame's header: its marker, its length, the bits of a sample, then the height.
+        let frame = file.windows(2).position(|pair| pair == [0xFF, 0xC0]);
+        let height = frame.unwrap() + 5;
+        assert_eq!(file[height..height + 4], [0, 40, 0, 80]);
+        file[height + 1] = 0;
+        assert_eq!(upright_size(&file), Err(PictureError::NotAPicture));
+        assert_eq!(grid(&file, 40), Err(PictureError::NotAPicture));
     }
 
     #[test]

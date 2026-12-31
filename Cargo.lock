@@ -809,6 +809,7 @@ name = "mnemocode-embroidery"
 version = "0.3.0"
 dependencies = [
  "image-webp",
+ "jpeg-encoder",
  "libm",
  "mnemocode",
  "mnemocode-cards",

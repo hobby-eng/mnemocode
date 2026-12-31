@@ -202,7 +202,9 @@
           "zune-jpeg"
         ]
       },
-      "devDependencies": [],
+      "devDependencies": [
+        "jpeg-encoder"
+      ],
       "library": [
         "foundation",
         "bip39",

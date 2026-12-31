@@ -43,6 +43,7 @@
 - `--page-size` with separate cards only, and `stitch --qr-hidden` without a QR code, are refused before anything is asked; so is `--last-word-file` for shares in a mode that takes no last word, which was ignored.
 - Every command that saves refuses wrong options, a secret that no option names and a folder in the place of a file before it makes the new files; it left empty ones.
 - The legend of a pattern typed with `?` is refused with how to type it: a row as well as it can be read.
+- For a pattern, a damaged JPEG that gives no height in its header is refused; a small one could take gigabytes of memory.
 - `qr-hide` and `qr-open` say where the file was saved, a folder that holds no backup is refused as one, and `--name=value` is refused by the option's name.
 - Codes read without `--mode` get a line that says how they were read: another mode gives another phrase.
 - A marked share of a set whose shares each restore it alone, repaired with a wallet, is refused with the true reason: it is repaired without the wallet.

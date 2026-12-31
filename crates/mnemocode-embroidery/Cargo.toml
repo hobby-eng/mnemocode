@@ -18,6 +18,9 @@ sha2.workspace = true
 zeroize.workspace = true
 zune-jpeg.workspace = true
 
+[dev-dependencies]
+jpeg-encoder.workspace = true
+
 [features]
 default = []
 # Patterns of SSKR shares, one share to a legend: written and read back as shares.
