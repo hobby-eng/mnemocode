@@ -33,7 +33,7 @@
 - What the repair words replaced and filled is still shown once the result is cleared from the private screen.
 - Original Seedshift shares restored with a last word that do not match the wallet given: the refusal says to check the last word too.
 - Files of a folder that hold nothing MnemoCode reads are counted in a note.
-- Every QR code of a picture of shares is read, also one in shade or beside a larger one. A picture of several different codes is refused where one backup is read; before, one of them was taken.
+- All readable QR codes of a picture of shares are read, also one in shade or beside a larger one. A picture of several different codes is refused where one backup is read; before, one of them was taken.
 - The sheet for heirs of Shamir shares no longer sends an unclear digit of a date to a menu entry that refuses shares.
 - Codes of fewer words than `--words` says are refused; they were read as a shorter phrase.
 - A search of Original Seedshift codes marked with `?` by the wallet gives the phrase where two sets of codes stand for the same one.
@@ -65,7 +65,7 @@
 - `secret::SecretBytes::read_from(label, reader, most)` reads a secret of at most `most` bytes to its end, straight into locked buffers; `read_exact_from(label, reader, bytes)` reads one of a known size into a single buffer.
 - `secret::with_scrubbed_stack(work)` runs `work` and then clears the stack it used, on every target. It replaces `secret::scrub_stack`.
 - secret-protection-core 0.5.0 and reed-solomon-core 0.5.1, taken from their repositories by the tags of their releases. They replace the library's own store of wiped pages, its normal form of phrases and its arithmetic of SSKR shares.
-- The libraries wipe their working copies of a share's letters and words, of codes compared or read with marks, of the colors and images of cards and of a pattern's legend, also in a program that does not use the library's allocator.
+- The libraries wipe their working copies of a share's letters and words, of codes compared or read with marks, of the colors and page images of cards and of a pattern's legend, also in a program that does not use the library's allocator. The packages that compress a PNG or PDF free their own buffers as they are; the allocator wipes those.
 - wasm-bindgen 0.2.131, pdf-writer 0.16.0, zune-jpeg 0.5.19 and libc 0.2.192.
 
 ## 0.3.0
